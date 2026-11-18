@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>复旦大学 SimCore · RISC-V 全系统教学模拟器</title>
+  <title>复旦大学 SimCore · RISC-V 全系统教学与前沿体系结构工作台</title>
   <link rel="stylesheet" href="style.css" />
 </head>
 <body>
@@ -29,25 +29,49 @@
           </button>
         </div>
         <div class="brand-subtitle">
-          RV64IMAC · Zicsr · Sv39 虚存 · CLINT/PLIC/UART0/VirtIO · OpenEuler 教学剖析工作台
+          RV64IMAC · SMP 多核 · Sv39 虚存 · SysC 编译 · 5级/双发射流水线 · TAGE/RPT/MESI/DiffTest · 时光倒流调试
         </div>
       </div>
     </div>
 
     <div class="controls-group">
       <div class="lab-selector-wrap">
-        <label for="labSelect" class="ctrl-label">教学实验</label>
+        <label for="hartSelect" class="ctrl-label">核心</label>
+        <select id="hartSelect" class="hart-select mono" aria-label="切换 SMP 处理器核心 (Hart)">
+          <option value="0">Hart 0</option>
+          <option value="1">Hart 1</option>
+          <option value="2">Hart 2</option>
+          <option value="3">Hart 3</option>
+        </select>
+
+        <label for="labSelect" class="ctrl-label">实验</label>
         <select id="labSelect" class="lab-select" aria-label="选择操作系统教学实验">
           <option value="lab1_hello_uart">Lab 1: 裸机启动与 UART 串口驱动</option>
         </select>
         <button id="btnToggleLabInfo" class="btn btn-ghost btn-sm" title="展开/收起当前实验教学指引">
-          实验导读
+          导读
         </button>
       </div>
 
       <div class="exec-divider" aria-hidden="true"></div>
 
-      <div class="exec-buttons" role="group" aria-label="模拟器执行控制">
+      <!-- Time-Travel Reverse Debugging Controls -->
+      <div class="timetravel-buttons" role="group" aria-label="时光倒流反向调试控制">
+        <button id="btnStepBack1" class="btn btn-rewind" title="时光倒流：精确倒退 1 条指令 (恢复 4KB 脏页快照并重放)">
+          ⏪ 倒退1步
+        </button>
+        <button id="btnStepBack10" class="btn btn-rewind" title="时光倒流：倒退 10 条指令">
+          ⏪ 倒退10步
+        </button>
+        <button id="btnStepBackTrap" class="btn btn-rewind" title="时光倒流：直接回退至最近一次 Trap/异常/中断触发时刻">
+          ⏪ 回退至上次Trap
+        </button>
+      </div>
+
+      <div class="exec-divider" aria-hidden="true"></div>
+
+      <!-- Forward Execution Controls -->
+      <div class="exec-buttons" role="group" aria-label="模拟器正向执行控制">
         <button id="btnStep1" class="btn btn-primary" title="单步执行 1 条指令 (快捷键: F10)">
           <span class="btn-icon">▸</span> 单步
         </button>
@@ -75,19 +99,19 @@
     </div>
 
     <div class="telemetry-group">
-      <div class="stat-chip" title="当前程序计数器 (Program Counter)">
-        <span class="stat-k">PC</span>
+      <div class="stat-chip" title="当前选中核心与程序计数器 (PC)">
+        <span id="topHartTag" class="stat-k mono">H0·PC</span>
         <span id="topPc" class="stat-v mono">0x80000000</span>
       </div>
       <div class="stat-chip" title="当前 RISC-V 处理器特权级">
         <span class="stat-k">特权级</span>
         <span id="topPriv" class="priv-badge priv-m">M-Mode</span>
       </div>
-      <div class="stat-chip" title="总时钟周期与退休指令计数">
+      <div class="stat-chip" title="总时钟周期与退休指令计数 (支持时光倒流回退)">
         <span class="stat-k">周期/指令</span>
         <span class="stat-v mono"><span id="topCycles">0</span> / <span id="topInstret">0</span></span>
       </div>
-      <div class="stat-chip" title="处理器运行状态">
+      <div class="stat-chip" title="处理器运行状态与检查点">
         <span id="topRunState" class="run-pill ready">就绪</span>
       </div>
       <button id="btnThemeToggle" class="btn btn-ghost btn-icon-only" title="切换暗色 / 亮色主题" aria-label="切换主题">
@@ -104,22 +128,25 @@
       <span id="labGuideDesc" class="lab-guide-desc">加载中…</span>
     </div>
     <div class="lab-guide-actions">
-      <button id="btnOpenAsmFromGuide" class="btn btn-xs btn-ghost">查看/编辑汇编源码</button>
+      <button id="btnOpenAsmFromGuide" class="btn btn-xs btn-ghost">查看/编辑源码</button>
       <button id="btnCloseLabGuide" class="icon-btn subtle" title="收起实验导读" aria-label="收起导读">✕</button>
     </div>
   </section>
 
   <!-- Three-Column Developer & OS Teaching Workbench -->
   <main class="workbench">
-    <!-- ==================== LEFT PANE: Disassembly & Live Assembler ==================== -->
-    <section class="pane pane-left" aria-label="反汇编与在线汇编器">
+    <!-- ==================== LEFT PANE: Disassembly, RV64 Assembler, SysC Compiler ==================== -->
+    <section class="pane pane-left" aria-label="反汇编、汇编器与SysC编译器">
       <div class="pane-tabs" role="tablist">
         <button class="pane-tab active" role="tab" aria-selected="true" data-pane="left" data-target="tabDisasm">
           反汇编与断点调试
           <span id="bpCountBadge" class="tab-badge hidden">0</span>
         </button>
         <button class="pane-tab" role="tab" aria-selected="false" data-pane="left" data-target="tabAsmEditor">
-          在线 RISC-V 汇编编辑器
+          在线 RISC-V 汇编器
+        </button>
+        <button class="pane-tab" role="tab" aria-selected="false" data-pane="left" data-target="tabSysC">
+          SysC 高级语言编译器
         </button>
       </div>
 
@@ -130,7 +157,7 @@
             <button id="btnJumpPc" class="btn btn-xs btn-secondary" title="滚动定位至当前 PC 所在指令行">
               ⌖ 定位 PC
             </button>
-            <span class="toolbar-hint">点击行首槽位切换硬件断点 <span class="bp-dot-sample">●</span></span>
+            <span class="toolbar-hint">点击行首切换断点 <span class="bp-dot-sample">●</span></span>
           </div>
           <div class="toolbar-right">
             <input id="disasmFilter" type="text" class="input-xs mono" placeholder="过滤地址/助记符…" aria-label="过滤反汇编" />
@@ -185,23 +212,92 @@
         </div>
 
         <div class="asm-footer">
-          <span>支持伪指令 (<code>li</code>, <code>la</code>, <code>mv</code>, <code>j</code>, <code>ret</code>, <code>call</code>)、标签跳转、<code>.asciz</code>/<code>.word</code> 数据段与特权指令 (<code>csrrw</code>, <code>ecall</code>, <code>mret</code>, <code>sret</code>, <code>sfence.vma</code>)</span>
-          <span class="mono">快捷键: Ctrl+Enter</span>
+          <span>支持伪指令 (<code>li</code>, <code>la</code>, <code>mv</code>, <code>j</code>, <code>ret</code>, <code>call</code>)、数据段与特权指令 (<code>csrrw</code>, <code>ecall</code>, <code>mret</code>, <code>sret</code>, <code>sfence.vma</code>)</span>
+          <span class="mono">Ctrl+Enter</span>
+        </div>
+      </div>
+
+      <!-- Left Tab 3: SysC Optimizing C-Subset Compiler -->
+      <div id="tabSysC" class="tab-panel" role="tabpanel">
+        <div class="panel-toolbar sysc-toolbar">
+          <div class="toolbar-left">
+            <select id="syscTemplateSelect" class="select-xs" aria-label="选择 SysC 示例程序">
+              <option value="uart_packet">示例: 结构体封包与 UART 驱动</option>
+              <option value="strength_opt">示例: 强度削减与常量折叠对比</option>
+              <option value="csr_probe">示例: CSR 内建函数与内核校验</option>
+            </select>
+            <div class="seg-group" id="syscOptGroup" role="group" aria-label="编译优化等级">
+              <button class="seg-btn" data-opt="0">-O0</button>
+              <button class="seg-btn" data-opt="1">-O1</button>
+              <button class="seg-btn active" data-opt="2">-O2</button>
+            </div>
+          </div>
+          <div class="toolbar-right">
+            <button id="btnCompileSysC" class="btn btn-xs btn-primary" title="编译 SysC 源码为优化 TAC IR 与 RV64 汇编并加载至模拟器">
+              ⚙ 编译 SysC 并加载
+            </button>
+          </div>
+        </div>
+
+        <div id="syscBanner" class="asm-banner hidden" role="alert"></div>
+
+        <!-- Top Half: SysC Source Editor -->
+        <div class="sysc-editor-box">
+          <textarea
+            id="syscEditor"
+            class="asm-textarea sysc-textarea mono"
+            spellcheck="false"
+            autocomplete="off"
+            aria-label="SysC 系统编程子集源码编辑器"
+          ></textarea>
+        </div>
+
+        <!-- Bottom Half: TAC IR Before/After Diff & Emitted RV64 Assembly -->
+        <div class="sysc-output-box">
+          <div class="sysc-stats-strip">
+            <span class="sysc-stat-title">TAC 三地址码优化对比:</span>
+            <span id="syscIrCompareBadge" class="canon-badge ok mono">等待编译…</span>
+            <button id="btnCopySysCToAsm" class="btn btn-xs btn-ghost" title="将生成的 RV64 汇编同步到汇编器标签页">
+              填入汇编器 ↗
+            </button>
+          </div>
+
+          <div class="sysc-ir-grid">
+            <div class="ir-col">
+              <div class="ir-col-hdr">优化前 TAC IR (<span id="syscIrBeforeCnt" class="mono">0</span> 条)</div>
+              <pre id="syscIrBefore" class="ir-pre mono">// 点击「编译 SysC 并加载」查看未优化 IR</pre>
+            </div>
+            <div class="ir-col">
+              <div class="ir-col-hdr">优化后 TAC IR (<span id="syscIrAfterCnt" class="mono">0</span> 条)</div>
+              <pre id="syscIrAfter" class="ir-pre mono">// 常量折叠 / 强度削减 / 死代码消除结果</pre>
+            </div>
+          </div>
+
+          <div class="ir-asm-box">
+            <div class="ir-col-hdr">生成的 RV64IMAC 汇编 (含窥孔优化 · <span id="syscAsmLinesCnt" class="mono">0</span> 行)</div>
+            <pre id="syscAsmOut" class="ir-pre asm-out-pre mono"># 编译后生成的 RV64 汇编代码将在此展示并自动加载到 0x80000000</pre>
+          </div>
         </div>
       </div>
     </section>
 
-    <!-- ==================== CENTER PANE: Sv39 MMU, Memory Hex, Trap Timeline ==================== -->
-    <section class="pane pane-center" aria-label="虚存页表、物理内存与异常追踪">
+    <!-- ==================== CENTER PANE: Sv39, Microarch/Frontier, FlameGraph/Exports, Memory, Traps ==================== -->
+    <section class="pane pane-center" aria-label="虚存页表、微架构前沿剖析、火焰图、内存与异常追踪">
       <div class="pane-tabs" role="tablist">
         <button class="pane-tab active" role="tab" aria-selected="true" data-pane="center" data-target="tabSv39">
-          Sv39 页表与虚存可视化
+          Sv39 页表与虚存
+        </button>
+        <button class="pane-tab" role="tab" aria-selected="false" data-pane="center" data-target="tabMicroarch">
+          微架构流水线 &amp; 前沿剖析
+        </button>
+        <button class="pane-tab" role="tab" aria-selected="false" data-pane="center" data-target="tabFlamegraph">
+          火焰图 &amp; 轨迹导出
         </button>
         <button class="pane-tab" role="tab" aria-selected="false" data-pane="center" data-target="tabMemory">
-          物理内存 Hex 视图
+          物理内存 Hex
         </button>
         <button class="pane-tab" role="tab" aria-selected="false" data-pane="center" data-target="tabTraps">
-          Trap/中断生命周期追踪
+          Trap 追踪
           <span id="trapCountBadge" class="tab-badge">0</span>
         </button>
       </div>
@@ -209,7 +305,6 @@
       <!-- Center Tab 1: Sv39 Virtual Memory & Page Table Visualizer -->
       <div id="tabSv39" class="tab-panel active" role="tabpanel">
         <div class="sv39-scroll">
-          <!-- SATP Control Status Summary -->
           <div class="satp-strip">
             <div class="satp-item">
               <span class="satp-k">CSR satp</span>
@@ -226,7 +321,6 @@
             <button id="btnRefreshPt" class="btn btn-xs btn-ghost" title="立即重新读取页表状态">↻ 刷新页表</button>
           </div>
 
-          <!-- Interactive 64-bit VA Bit-Breakdown Calculator -->
           <div class="card sv39-calc-card">
             <div class="card-header">
               <span class="card-title">Sv39 64位虚拟地址位域拆解与地址转换计算器</span>
@@ -246,7 +340,6 @@
               </div>
             </div>
 
-            <!-- Bit-Breakdown Diagram -->
             <div class="bit-grid" aria-label="Sv39 虚拟地址位段拆解">
               <div class="bit-box sign-ext">
                 <div class="bit-range">Bits [63:39] · 25b</div>
@@ -280,18 +373,12 @@
               </div>
             </div>
 
-            <!-- Page Walk & Translated PA Pipeline -->
-            <div id="ptWalkPipeline" class="pt-walk-pipeline">
-              <!-- Populated dynamically with Root -> L2 -> L1 -> L0 -> PA diagram -->
-            </div>
+            <div id="ptWalkPipeline" class="pt-walk-pipeline"></div>
 
-            <!-- PTE Flags Breakdown + Jump to Memory -->
             <div class="pte-flags-bar">
               <div class="pte-flags-left">
                 <span class="pte-flags-label">匹配叶页表项 PTE 标志位:</span>
-                <div id="pteFlagsMatrix" class="pte-flags-matrix">
-                  <!-- D A G U X W R V pills -->
-                </div>
+                <div id="pteFlagsMatrix" class="pte-flags-matrix"></div>
               </div>
               <button id="btnInspectTranslatedPa" class="btn btn-xs btn-secondary">
                 在物理内存中查看该 PA ▸
@@ -299,7 +386,6 @@
             </div>
           </div>
 
-          <!-- Mapped Pages Table -->
           <div class="card sv39-table-card">
             <div class="card-header">
               <span class="card-title">当前活跃页表映射表 (Page Table Walk Mappings)</span>
@@ -317,16 +403,186 @@
                     <th>操作</th>
                   </tr>
                 </thead>
-                <tbody id="ptMappingsBody">
-                  <!-- Populated dynamically -->
-                </tbody>
+                <tbody id="ptMappingsBody"></tbody>
               </table>
             </div>
           </div>
         </div>
       </div>
 
-      <!-- Center Tab 2: Physical Memory Hex + ASCII Inspector -->
+      <!-- Center Tab 2: Microarchitecture Pipeline & Frontier Subsystems -->
+      <div id="tabMicroarch" class="tab-panel" role="tabpanel">
+        <div class="sv39-scroll">
+          <!-- XiangShan/NEMU DiffTest Lockstep Golden Equivalence Banner -->
+          <div id="difftestBanner" class="difftest-strip ok">
+            <div class="dt-left">
+              <span id="difftestBadge" class="dt-pill ok">✓ DiffTest 黄金参考锁步一致</span>
+              <span id="difftestSummary" class="dt-desc mono">DUT (DecodeCache+MMU) == Golden Ref · 已验证 120 条退休指令 · 0 寄存器/CSR 偏差</span>
+            </div>
+            <button id="btnRefreshMicroarch" class="btn btn-xs btn-ghost" title="刷新微架构与前沿剖析遥测">↻ 刷新剖析</button>
+          </div>
+
+          <!-- 5-Stage / Dual-Issue Pipeline Cycle Waterfall -->
+          <div class="card">
+            <div class="card-header">
+              <span class="card-title">5级标量 / 双发射超标量流水线时空瀑布图 (IF · ID · EX · MEM · WB)</span>
+              <div class="pipe-badges mono">
+                <span id="pipeWidthBadge" class="addr-tag">2-Wide 双发射</span>
+                <span id="pipeIpcBadge" class="addr-tag">流水线 IPC 1.18</span>
+                <span id="pipeHazardBadge" class="addr-tag">Load-Use: 2 · Flush: 4</span>
+              </div>
+            </div>
+
+            <div id="pipelineWaterfallWrap" class="waterfall-wrap mono">
+              <!-- Interactive IF/ID/EX/MEM/WB cycle grid -->
+            </div>
+          </div>
+
+          <!-- Two-Column Frontier Cards: Seznec TAGE [4,12,32,96] + Chen & Baer RPT Stride Prefetcher -->
+          <div class="frontier-grid">
+            <!-- Card A: Seznec TAGE Branch Predictor -->
+            <div class="card">
+              <div class="card-header">
+                <span class="card-title">Seznec TAGE 几何历史分支预测器</span>
+                <span class="addr-tag mono">L = [4, 12, 32, 96]</span>
+              </div>
+              <div class="tage-compare-row mono">
+                <div class="tage-kpi">
+                  <span class="kpi-k">TAGE 准确率 / MPKI</span>
+                  <strong id="tageAccMpki" class="kpi-v c-emerald-txt">98.4% · 1.60 MPKI</strong>
+                </div>
+                <div class="tage-kpi">
+                  <span class="kpi-k">Bimodal 基线对比</span>
+                  <strong id="bimodalAccMpki" class="kpi-v c-amber-txt">90.8% · 9.20 MPKI</strong>
+                </div>
+                <div class="tage-kpi">
+                  <span class="kpi-k">BTB / 16项RAS 命中</span>
+                  <strong id="btbRasHit" class="kpi-v">96.2% / 100%</strong>
+                </div>
+              </div>
+
+              <div class="sub-label">Provider 命中存储体分布 (Base Bimodal vs Tagged T1–T4)</div>
+              <div id="tageBankBar" class="tage-bank-bar"></div>
+              <div id="tageBankLegend" class="tage-bank-legend mono"></div>
+            </div>
+
+            <!-- Card B: RPT Hardware Stride Prefetcher -->
+            <div class="card">
+              <div class="card-header">
+                <span class="card-title">Chen &amp; Baer RPT 硬件步长预取器</span>
+                <span id="rptStateBadge" class="addr-tag mono">4-State: Steady</span>
+              </div>
+
+              <div class="cache-bars">
+                <div class="metric-row">
+                  <div class="metric-top">
+                    <span class="metric-name">预取准确率 (Accuracy)</span>
+                    <span id="rptAccVal" class="metric-val mono">91.7%</span>
+                  </div>
+                  <div class="progress-track"><div id="rptAccBar" class="progress-fill c-emerald" style="width: 91.7%"></div></div>
+                </div>
+
+                <div class="metric-row">
+                  <div class="metric-top">
+                    <span class="metric-name">缺失覆盖率 (Coverage)</span>
+                    <span id="rptCovVal" class="metric-val mono">78.4%</span>
+                  </div>
+                  <div class="progress-track"><div id="rptCovBar" class="progress-fill c-cyan" style="width: 78.4%"></div></div>
+                </div>
+
+                <div class="metric-row">
+                  <div class="metric-top">
+                    <span class="metric-name">缓存污染率 (Pollution · 越低越好)</span>
+                    <span id="rptPolVal" class="metric-val mono">2.1%</span>
+                  </div>
+                  <div class="progress-track"><div id="rptPolBar" class="progress-fill c-violet" style="width: 2.1%"></div></div>
+                </div>
+              </div>
+
+              <div id="rptStatsFooter" class="frontier-foot mono">
+                发出预取: 48 · 有效命中: 44 · 冗余/迟到: 4
+              </div>
+            </div>
+          </div>
+
+          <!-- Card C: Multi-Core SMP MESI Snooping Cache Coherency -->
+          <div class="card">
+            <div class="card-header">
+              <span class="card-title">多核 SMP MESI 总线监听缓存一致性协议剖析</span>
+              <span id="mesiFalseShareBadge" class="canon-badge ok mono">伪共享 Ping-Pong: 0</span>
+            </div>
+
+            <div class="mesi-summary-grid mono">
+              <div class="mesi-chip"><span class="kpi-k">本地命中率</span><strong id="mesiHitRate">94.5%</strong></div>
+              <div class="mesi-chip"><span class="kpi-k">BusRd 共享读</span><strong id="mesiBusRd">18</strong></div>
+              <div class="mesi-chip"><span class="kpi-k">BusRdX 独占写</span><strong id="mesiBusRdx">9</strong></div>
+              <div class="mesi-chip"><span class="kpi-k">BusUpgr 升级</span><strong id="mesiBusUpgr">5</strong></div>
+              <div class="mesi-chip"><span class="kpi-k">远程作废 Inval</span><strong id="mesiInval">14</strong></div>
+              <div class="mesi-chip"><span class="kpi-k">干预/写回</span><strong id="mesiIntervWb">6 / 4</strong></div>
+            </div>
+
+            <div id="mesiLinesTable" class="mesi-lines-wrap mono">
+              <!-- Per-line M/E/S/I state badges across Harts 0..3 -->
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Center Tab 3: FlameGraph SVG & Industry Trace Exporters -->
+      <div id="tabFlamegraph" class="tab-panel" role="tabpanel">
+        <div class="panel-toolbar">
+          <div class="toolbar-left">
+            <button id="btnRefreshFlame" class="btn btn-xs btn-secondary">↻ 重新生成火焰图</button>
+            <span class="toolbar-hint">基于非侵入式 Shadow Call Stack 与特权级符号采样</span>
+          </div>
+          <div class="toolbar-right">
+            <button id="btnDlFlameSvg" class="btn btn-xs btn-primary" title="导出独立可交互 SVG 火焰图">
+              ⬇ FlameGraph (.svg)
+            </button>
+            <button id="btnDlPerfetto" class="btn btn-xs btn-accent" title="导出 Chrome / Perfetto trace_event 标准轨迹 JSON">
+              ⬇ Perfetto Trace (.json)
+            </button>
+            <button id="btnDlKanata" class="btn btn-xs btn-secondary" title="导出 Konata 超标量流水线可视化器 Kanata v0004 日志">
+              ⬇ Konata Pipeline (.kanata)
+            </button>
+          </div>
+        </div>
+
+        <div class="sv39-scroll">
+          <div class="card flame-card">
+            <div class="card-header">
+              <span class="card-title">实时调用栈火焰图预览 (Interactive Execution FlameGraph)</span>
+              <span id="flameMetaBadge" class="card-meta mono">GET /api/export/flamegraph.svg</span>
+            </div>
+            <div id="flameSvgViewport" class="flame-svg-viewport" role="img" aria-label="CPU 执行周期火焰图">
+              <!-- Live inline SVG rendered here -->
+            </div>
+          </div>
+
+          <div class="card">
+            <div class="card-header">
+              <span class="card-title">内核符号热点排行与导出格式说明 (Hotspot Symbols &amp; Trace Formats)</span>
+              <span class="card-meta">兼容 Perfetto UI / chrome://tracing / Konata</span>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table mono-cells">
+                <thead>
+                  <tr>
+                    <th>函数 / 特权级符号</th>
+                    <th>自身周期 (Self)</th>
+                    <th>包含占比 (Inclusive %)</th>
+                    <th>调用/采样数</th>
+                    <th>轨迹导出通道</th>
+                  </tr>
+                </thead>
+                <tbody id="hotspotTableBody"></tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Center Tab 4: Physical Memory Hex + ASCII Inspector -->
       <div id="tabMemory" class="tab-panel" role="tabpanel">
         <div class="panel-toolbar mem-toolbar">
           <div class="toolbar-left">
@@ -357,16 +613,14 @@
           <span class="hex-col-ascii">ASCII 视图</span>
         </div>
 
-        <div id="hexDumpBody" class="hex-dump-body mono" role="region" aria-label="物理内存十六进制转储">
-          <!-- Populated dynamically -->
-        </div>
+        <div id="hexDumpBody" class="hex-dump-body mono" role="region" aria-label="物理内存十六进制转储"></div>
 
         <div id="hexInspectorFooter" class="hex-footer mono">
           悬停任意字节可检视物理地址、二进制与小端序 32-bit Word 数值 · <span class="legend-pc">■ 当前 PC</span> <span class="legend-sp">■ 当前 SP</span>
         </div>
       </div>
 
-      <!-- Center Tab 3: Trap / Interrupt / Syscall Lifecycle -->
+      <!-- Center Tab 5: Trap / Interrupt / Syscall Lifecycle -->
       <div id="tabTraps" class="tab-panel" role="tabpanel">
         <div class="trap-lifecycle-card">
           <div class="lifecycle-title">RISC-V 特权级异常 / 中断硬件响应流水线</div>
@@ -428,9 +682,7 @@
                 <th>目标态</th>
               </tr>
             </thead>
-            <tbody id="trapTableBody">
-              <!-- Populated dynamically -->
-            </tbody>
+            <tbody id="trapTableBody"></tbody>
           </table>
         </div>
       </div>
@@ -442,7 +694,7 @@
       <div class="right-section reg-section">
         <div class="section-header">
           <div class="section-title-wrap">
-            <h2 class="section-title">寄存器组 (32 GPR + 特权 CSR)</h2>
+            <h2 class="section-title">寄存器组 (<span id="regHartLabel">Hart 0</span> · GPR+CSR)</h2>
             <span id="changedRegBadge" class="diff-pill hidden">本步变更 0</span>
           </div>
           <div class="reg-controls">
@@ -461,16 +713,12 @@
         <div class="reg-scroll-body">
           <div id="gprContainer" class="gpr-block">
             <div class="sub-divider">通用整数寄存器 (x0/zero – x31/t6) · 点击地址值可送入内存/虚存检视</div>
-            <div id="gprGrid" class="gpr-grid mono">
-              <!-- 32 GPR items -->
-            </div>
+            <div id="gprGrid" class="gpr-grid mono"></div>
           </div>
 
           <div id="csrContainer" class="csr-block">
             <div class="sub-divider">关键特权级控制状态寄存器 (Privileged CSRs)</div>
-            <div id="csrList" class="csr-list mono">
-              <!-- Key CSRs -->
-            </div>
+            <div id="csrList" class="csr-list mono"></div>
           </div>
         </div>
       </div>
@@ -518,7 +766,6 @@
         </div>
 
         <div class="prof-grid">
-          <!-- Left half: Cache & TLB Hit Bars -->
           <div class="cache-bars">
             <div class="metric-row">
               <div class="metric-top">
@@ -553,7 +800,6 @@
             </div>
           </div>
 
-          <!-- Right half: M / S / U Privilege Cycle Ring & Breakdown -->
           <div class="priv-dist-box">
             <div class="ring-wrap">
               <svg class="priv-ring-svg" viewBox="0 0 84 84" width="76" height="76" aria-label="特权级周期占比环图">

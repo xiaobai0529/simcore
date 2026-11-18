@@ -268,6 +268,7 @@ code {
 }
 
 .lab-select,
+.hart-select,
 .select-xs {
   background: var(--bg-input);
   color: var(--text-primary);
@@ -279,15 +280,39 @@ code {
   outline: none;
   cursor: pointer;
 }
+.hart-select {
+  font-weight: 700;
+  color: var(--accent-primary);
+}
 .lab-select {
-  max-width: 245px;
+  max-width: 215px;
   font-weight: 600;
 }
 .lab-select:focus,
+.hart-select:focus,
 .select-xs:focus,
 .input-xs:focus,
 .input-sm:focus {
   border-color: var(--border-focus);
+}
+
+.timetravel-buttons {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+}
+
+.btn-rewind {
+  background: var(--accent-violet-bg);
+  color: var(--accent-violet);
+  border-color: rgba(167, 139, 250, 0.42);
+  padding: 4px 8px;
+  font-size: 11.5px;
+}
+.btn-rewind:hover:not(:disabled) {
+  background: rgba(167, 139, 250, 0.25);
+  border-color: var(--accent-violet);
 }
 
 .exec-divider {
@@ -1914,14 +1939,368 @@ code {
 }
 
 /* ============================================================================
+ * SysC Optimizing Compiler Tab (TAC IR Diff + Emitted RV64 Assembly)
+ * ============================================================================ */
+.sysc-editor-box {
+  flex: 1.05;
+  min-height: 150px;
+  display: flex;
+  background: var(--bg-input);
+  border-bottom: 1px solid var(--border-subtle);
+  overflow: hidden;
+}
+.sysc-textarea {
+  font-size: 11.5px;
+  line-height: 1.5;
+}
+.sysc-output-box {
+  flex: 1.15;
+  min-height: 190px;
+  display: flex;
+  flex-direction: column;
+  padding: 6px 8px;
+  gap: 6px;
+  overflow-y: auto;
+  background: var(--bg-pane);
+}
+.sysc-stats-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+.sysc-stat-title {
+  font-size: 11.5px;
+  font-weight: 700;
+  color: var(--text-secondary);
+}
+.sysc-ir-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  gap: 6px;
+}
+.ir-col,
+.ir-asm-box {
+  display: flex;
+  flex-direction: column;
+  background: var(--bg-input);
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  overflow: hidden;
+}
+.ir-col-hdr {
+  padding: 4px 8px;
+  background: var(--bg-topbar);
+  border-bottom: 1px solid var(--border-subtle);
+  font-size: 10.5px;
+  font-weight: 700;
+  color: var(--text-muted);
+}
+.ir-pre {
+  margin: 0;
+  padding: 6px 8px;
+  font-size: 11px;
+  line-height: 1.42;
+  color: var(--text-primary);
+  max-height: 128px;
+  overflow: auto;
+  white-space: pre;
+}
+.asm-out-pre {
+  max-height: 120px;
+  color: var(--accent-primary);
+}
+
+/* ============================================================================
+ * Microarchitecture Pipeline Waterfall & Frontier Subsystems
+ * ============================================================================ */
+.difftest-strip {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 11px;
+  border-radius: 7px;
+  border: 1px solid var(--border-subtle);
+  background: var(--bg-card);
+  flex-wrap: wrap;
+}
+.difftest-strip.ok {
+  border-color: rgba(52, 211, 153, 0.45);
+  background: linear-gradient(90deg, var(--accent-emerald-bg), var(--bg-card));
+}
+.difftest-strip.mismatch {
+  border-color: rgba(248, 113, 113, 0.55);
+  background: linear-gradient(90deg, var(--accent-crimson-bg), var(--bg-card));
+}
+.dt-left {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+.dt-pill {
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 700;
+}
+.dt-pill.ok {
+  background: var(--accent-emerald);
+  color: #04150e;
+}
+.dt-pill.mismatch {
+  background: var(--accent-crimson);
+  color: #1f0404;
+}
+.dt-desc {
+  font-size: 11px;
+  color: var(--text-primary);
+}
+
+.pipe-badges {
+  display: flex;
+  gap: 5px;
+  flex-wrap: wrap;
+}
+
+.waterfall-wrap {
+  overflow-x: auto;
+  max-height: 235px;
+  overflow-y: auto;
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  background: var(--bg-input);
+}
+.wf-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 11px;
+}
+.wf-table th,
+.wf-table td {
+  padding: 3px 5px;
+  border-bottom: 1px solid rgba(148, 163, 184, 0.08);
+  border-right: 1px solid rgba(148, 163, 184, 0.06);
+  text-align: center;
+  white-space: nowrap;
+}
+.wf-table th {
+  background: var(--bg-topbar);
+  color: var(--text-muted);
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+.wf-table td.wf-inst-col,
+.wf-table th.wf-inst-col {
+  text-align: left;
+  min-width: 155px;
+  position: sticky;
+  left: 0;
+  background: var(--bg-card);
+  z-index: 2;
+  padding: 3px 8px;
+}
+.st-pill {
+  display: inline-block;
+  min-width: 26px;
+  padding: 1px 4px;
+  border-radius: 3px;
+  font-size: 10px;
+  font-weight: 700;
+}
+.st-if {
+  background: rgba(56, 189, 248, 0.22);
+  color: var(--accent-primary);
+}
+.st-id {
+  background: rgba(96, 165, 250, 0.22);
+  color: var(--accent-blue);
+}
+.st-ex {
+  background: rgba(251, 191, 36, 0.22);
+  color: var(--accent-amber);
+}
+.st-mem {
+  background: rgba(167, 139, 250, 0.22);
+  color: var(--accent-violet);
+}
+.st-wb {
+  background: rgba(52, 211, 153, 0.22);
+  color: var(--accent-emerald);
+}
+.st-stall {
+  background: rgba(248, 113, 113, 0.18);
+  color: var(--accent-crimson);
+}
+
+.frontier-grid {
+  display: grid;
+  grid-template-columns: 1.08fr 0.92fr;
+  gap: 8px;
+}
+.tage-compare-row {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 5px;
+  margin-bottom: 8px;
+}
+.tage-kpi {
+  background: var(--bg-input);
+  border: 1px solid var(--border-subtle);
+  border-radius: 5px;
+  padding: 5px 6px;
+  display: flex;
+  flex-direction: column;
+}
+.kpi-k {
+  font-size: 10px;
+  color: var(--text-muted);
+}
+.kpi-v {
+  font-size: 11px;
+  margin-top: 2px;
+}
+.c-emerald-txt {
+  color: var(--accent-emerald);
+}
+.c-amber-txt {
+  color: var(--accent-amber);
+}
+.sub-label {
+  font-size: 10.5px;
+  color: var(--text-secondary);
+  margin-bottom: 4px;
+  font-weight: 600;
+}
+.tage-bank-bar {
+  display: flex;
+  height: 9px;
+  border-radius: 999px;
+  overflow: hidden;
+  background: var(--bg-input);
+  border: 1px solid var(--border-subtle);
+  margin-bottom: 5px;
+}
+.tbank-0 { background: #64748b; }
+.tbank-1 { background: #38bdf8; }
+.tbank-2 { background: #60a5fa; }
+.tbank-3 { background: #a78bfa; }
+.tbank-4 { background: #34d399; }
+
+.tage-bank-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px 10px;
+  font-size: 10px;
+  color: var(--text-secondary);
+}
+.tbank-dot {
+  display: inline-block;
+  width: 7px;
+  height: 7px;
+  border-radius: 2px;
+  margin-right: 3px;
+}
+.frontier-foot {
+  margin-top: 7px;
+  font-size: 10.5px;
+  color: var(--text-muted);
+}
+
+/* SMP MESI Coherency */
+.mesi-summary-grid {
+  display: grid;
+  grid-template-columns: repeat(6, 1fr);
+  gap: 5px;
+  margin-bottom: 8px;
+}
+.mesi-chip {
+  background: var(--bg-input);
+  border: 1px solid var(--border-subtle);
+  border-radius: 5px;
+  padding: 4px 6px;
+  display: flex;
+  flex-direction: column;
+}
+.mesi-chip strong {
+  font-size: 11.5px;
+  margin-top: 2px;
+}
+.mesi-lines-wrap {
+  overflow-x: auto;
+}
+.mesi-state-pill {
+  display: inline-block;
+  min-width: 24px;
+  text-align: center;
+  padding: 1px 5px;
+  border-radius: 4px;
+  font-size: 10.5px;
+  font-weight: 700;
+}
+.mesi-M {
+  background: var(--accent-crimson-bg);
+  color: var(--accent-crimson);
+  border: 1px solid rgba(248, 113, 113, 0.45);
+}
+.mesi-E {
+  background: var(--accent-amber-bg);
+  color: var(--accent-amber);
+  border: 1px solid rgba(251, 191, 36, 0.45);
+}
+.mesi-S {
+  background: var(--accent-primary-bg);
+  color: var(--accent-primary);
+  border: 1px solid rgba(56, 189, 248, 0.45);
+}
+.mesi-I {
+  background: var(--bg-input);
+  color: var(--text-muted);
+  border: 1px solid var(--border-subtle);
+}
+
+/* FlameGraph SVG Inline Preview */
+.flame-svg-viewport {
+  background: var(--bg-input);
+  border: 1px solid var(--border-subtle);
+  border-radius: 6px;
+  padding: 8px;
+  overflow-x: auto;
+  min-height: 220px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+.flame-svg-viewport svg {
+  width: 100%;
+  max-width: 100%;
+  height: auto;
+  display: block;
+}
+.flame-frame {
+  cursor: pointer;
+  transition: opacity 0.12s ease;
+}
+.flame-frame:hover {
+  opacity: 0.85;
+}
+
+/* ============================================================================
  * Responsive Adaptations
  * ============================================================================ */
 @media (max-width: 1320px) {
   .bit-grid {
     grid-template-columns: repeat(3, 1fr);
   }
-  .prof-grid {
+  .prof-grid,
+  .frontier-grid {
     grid-template-columns: 1fr;
+  }
+  .mesi-summary-grid {
+    grid-template-columns: repeat(3, 1fr);
   }
 }
 
@@ -1947,7 +2326,10 @@ code {
   .workbench {
     grid-template-columns: 1fr;
   }
-  .bit-grid {
+  .bit-grid,
+  .mesi-summary-grid,
+  .tage-compare-row,
+  .sysc-ir-grid {
     grid-template-columns: 1fr 1fr;
   }
   .gpr-grid {

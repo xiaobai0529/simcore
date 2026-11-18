@@ -29,7 +29,11 @@ target/
 *.swp
 *~
 
-# 操作系统与编辑器元数据
+# 操作系统、Python 字节码与编辑器元数据
+__pycache__/
+**/__pycache__/
+*.pyc
+*.pyo
 .DS_Store
 Thumbs.db
 Desktop.ini
