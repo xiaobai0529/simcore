@@ -1,0 +1,14 @@
+id = "lab7_branch_locality"
+number = 7
+title = "Lab 7: 分支预测准确率与 L1-D 缓存局部性微架构剖析"
+category = "计算机体系结构 / 性能剖析"
+entry = "0x80000000"
+required_harts = 1
+max_cycles = 200000
+expected_uart = "[PASS] Lab7: Branch & Cache Locality Workload Completed!"
+pass_condition = "依次运行规律分支、16 位 Galois LFSR 伪随机分支、步长 8B 连续访存与步长 64B 跨缓存行访存四组基准负载，全部校验和正确并输出通关标识。"
+learning_goals = [
+    "对比 AlwaysNotTaken / BTFNT / Bimodal / GShare / Tournament 预测器在规律循环与 LFSR 分支上的准确率差异",
+    "定量观察 64 字节缓存行下顺序访存 (Stride-8B) 与跨行跳跃访存 (Stride-64B) 对 L1-D 命中率与流水线 IPC 的影响",
+    "利用 SimCore 单发射 5 级流水线与双发射超标量流水线时空瀑布图定位 Load-Use 停顿与控制冲刷代价",
+]

@@ -1,0 +1,14 @@
+id = "lab1_hello_uart"
+number = 1
+title = "Lab 1: 裸机启动与 NS16550A 串口驱动"
+category = "体系结构 / 设备驱动"
+entry = "0x80000000"
+required_harts = 1
+max_cycles = 50000
+expected_uart = "[PASS] Lab1: Hello UART16550A from SimCore!"
+pass_condition = "CPU 从 0x80000000 复位引导，初始化栈帧与 NS16550A 串口寄存器，轮询 LSR 状态位完整输出通关横幅并正常停机（exit_code = 0）。"
+learning_goals = [
+    "理解 RISC-V 64 位处理器上电复位状态与物理内存地址空间布局",
+    "掌握函数调用栈指针 sp 初始化与 RISC-V 标准 ABI 保存约定 (ra/s0)",
+    "掌握内存映射 I/O (MMIO) 机制与 NS16550A UART 串口轮询发送原理",
+]

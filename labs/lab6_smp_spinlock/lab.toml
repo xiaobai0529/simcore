@@ -1,0 +1,14 @@
+id = "lab6_smp_spinlock"
+number = 6
+title = "Lab 6: 双核 SMP 协同唤醒与 RV64A 原子自旋锁同步"
+category = "多核并发 / SMP 同步"
+entry = "0x80000000"
+required_harts = 2
+max_cycles = 200000
+expected_uart = "[PASS] Lab6: SMP Dual-Hart Atomic Spinlock Counter = 200 Verified!"
+pass_condition = "Hart 0 通过 SimSBI HSM 唤醒 Hart 1，双核并发竞争 amoswap.w.aq/rl 自旋锁与 amoadd.d 原子变量各累加 100 次，最终共享计数严格等于 200 且零数据竞争。"
+learning_goals = [
+    "掌握 RISC-V SBI HSM (Hart State Management) 多核从核异步唤醒协议 (sbi_hart_start)",
+    "掌握 RV64A 原子交换指令 amoswap.w.aq / amoswap.w.rl 实现 Acquire-Release 自旋互斥锁",
+    "结合 SimCore MESI 缓存一致性剖析器观察多核自旋锁乒乓失效 (BusRdX / Invalidation) 行为",
+]

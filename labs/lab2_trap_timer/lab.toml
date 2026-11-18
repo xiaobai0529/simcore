@@ -1,0 +1,14 @@
+id = "lab2_trap_timer"
+number = 2
+title = "Lab 2: M/S 特权级切换、异常委托与 CLINT 时钟中断"
+category = "特权架构 / 中断机制"
+entry = "0x80000000"
+required_harts = 1
+max_cycles = 100000
+expected_uart = "[PASS] Lab2: Timer IRQ x3 & Trap Delegation Verified!"
+pass_condition = "正确配置 mtvec/stvec 与 medeleg/mideleg，连续响应 3 次 CLINT 时钟中断并完成 S->M 与 U->S 跨特权级 ecall 往返验证。"
+learning_goals = [
+    "掌握 RISC-V M/S/U 三级特权架构及 mret / sret 降权返回机制",
+    "掌握 medeleg / mideleg 中断与异常委托原理以及 mscratch 上下文保护",
+    "掌握 CLINT (0x0200_0000) mtime 与 mtimecmp 周期性时钟中断编程模型",
+]

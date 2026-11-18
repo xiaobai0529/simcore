@@ -1,0 +1,14 @@
+id = "lab4_preempt_sched"
+number = 4
+title = "Lab 4: SimOS 多任务进程调度器与系统调用网关"
+category = "操作系统内核 / 进程调度"
+entry = "0x80000000"
+required_harts = 1
+max_cycles = 250000
+expected_uart = "[PASS] Lab4: SimOS Multitasking Scheduler & Syscalls Verified!"
+pass_condition = "SimOS 微内核创建 3 个拥有独立内核栈/用户栈与 PCB 上下文帧的并发 U 态任务，完成 sys_write / sys_yield / sys_exit 系统调用与抢占式轮转切换并正常回收全部任务。"
+learning_goals = [
+    "掌握进程控制块 (PCB) 结构设计与被调用者保存寄存器上下文切换 (swtch: ra, sp, s0..s11)",
+    "理解 U/S 双栈隔离机制与 sscratch 原子换栈陷阱帧 (TrapFrame) 保存恢复流程",
+    "实现标准 RISC-V 系统调用分发器 (SYS_WRITE / SYS_YIELD / SYS_EXIT) 与时间片轮转调度器",
+]

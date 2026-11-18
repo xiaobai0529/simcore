@@ -1,0 +1,9 @@
+[package]
+name = "simcore-asm"
+version = "0.1.0"
+edition = "2021"
+license = "MulanPSL-2.0 OR Apache-2.0"
+description = "Two-pass RV64IMAC+Zicsr+Privileged assembler, ELF64 builder/loader, and built-in OS teaching labs for SimCore"
+
+[dependencies]
+simcore-isa = { path = "../simcore-isa" }

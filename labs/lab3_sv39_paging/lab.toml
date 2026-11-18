@@ -1,0 +1,14 @@
+id = "lab3_sv39_paging"
+number = 3
+title = "Lab 3: Sv39 三级页表构建与高半核虚拟内存激活"
+category = "虚拟内存 / MMU"
+entry = "0x80000000"
+required_harts = 1
+max_cycles = 120000
+expected_uart = "[PASS] Lab3: Sv39 3-Level Page Table & High-VA Jump Verified!"
+pass_condition = "在 .bss 中构建 4KB 对齐的三级 Sv39 页表，同时建立低地址恒等映射、UART0 映射与 0xFFFF_FFC0_8000_0000 高半核映射，写入 satp(MODE=8) 并刷新 TLB 后成功在高端虚拟地址空间取指运行。"
+learning_goals = [
+    "掌握 RISC-V Sv39 39 位规范虚拟地址 (VPN[2]/VPN[1]/VPN[0]/Offset) 与 PTE 标志位格式",
+    "理解开启分页过渡期为何必须同时保留恒等映射 (Identity Map) 与高半核映射 (High-Half Alias)",
+    "掌握 satp 寄存器编码 (MODE=8) 与 sfence.vma 指令刷新 TLB 的硬件时序要求",
+]

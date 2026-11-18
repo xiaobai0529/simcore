@@ -1,0 +1,14 @@
+id = "lab5_virtio_blk"
+number = 5
+title = "Lab 5: VirtIO-MMIO v2 块设备驱动与描述符链 DMA"
+category = "存储子系统 / VirtIO"
+entry = "0x80000000"
+required_harts = 1
+max_cycles = 150000
+expected_uart = "[PASS] Lab5: VirtIO-MMIO Block Sector R/W Checksum Verified!"
+pass_condition = "完成 VirtIO-MMIO v2 状态机协商与 Split Virtqueue 初始化，使用三段式描述符链向第 0 扇区写入 512 字节数据并读回至独立缓冲区，逐字节校验完全一致。"
+learning_goals = [
+    "掌握 OASIS VirtIO-MMIO v2 标准寄存器布局与 ACKNOWLEDGE/DRIVER/FEATURES_OK/DRIVER_OK 握手协议",
+    "掌握 Split Virtqueue 三大环形结构 (Descriptor Table / Available Ring / Used Ring) 的内存组织",
+    "实现块设备三段式请求链 (Header + 512B Sector Buffer + 1B Status) 的异步通知、中断应答与数据完整性校验",
+]
