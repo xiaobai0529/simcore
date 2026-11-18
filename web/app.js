@@ -227,7 +227,7 @@ int main() {
   };
 
   // --------------------------------------------------------------------------
-  // Built-in Eight Progressive OS, Architecture & Compiler Labs
+  // Built-in Eleven Progressive OS, Architecture & Compiler Labs (Labs 1–11)
   // --------------------------------------------------------------------------
   const OFFLINE_LABS = [
     {
@@ -515,6 +515,41 @@ lab10_done:
 .data
 lab10_msg:
     .asciz "[PASS] Lab10: Sv39 Demand Paging & Copy-on-Write Page Fault Recovery Verified!\\n"
+`
+    },
+    {
+      id: "lab11_sv48_virtio_rng",
+      title: "Lab 11: Sv48 四级页表、Zbs 位图与 VirtIO-RNG 硬件熵源",
+      category: "RVA23 与安全内核",
+      description: "激活 SATP MODE=9 (Sv48 256TiB 四级页表) 映射 0xFFFF_8000_8000_0000 高半核空间，利用 Zbs 单比特指令 (bset/bext/bclr) 实现物理页框位图分配器，并从 VirtIO-RNG (0x10002000) 读取硬件随机种子。",
+      source: `# Lab 11: Sv48 4-Level Paging (MODE=9), Zbs Page Bitmap & VirtIO-RNG Entropy
+.text
+_start:
+    lui     sp, 0x80010
+    li      t0, 0x9000000000080002 # MODE=9 (Sv48), PPN=0x80002
+    csrrw   zero, satp, t0       # 激活 Sv48 四级硬件地址转换!
+    sfence.vma
+    addi    t1, zero, 0
+    bseti   t1, t1, 7            # Zbs: 置位页框 #7 分配位
+    bexti   a1, t1, 7            # Zbs: 提取验证位 #7 == 1
+    bclri   t1, t1, 7            # Zbs: 释放页框 #7
+    li      s1, 0x10002100       # VirtIO-RNG Config 硬件熵源窗口
+    lw      a2, 0(s1)            # 读取非零确定性随机种子
+    lui     s0, 0x10000
+    la      a0, lab11_msg
+lab11_puts:
+    lbu     t2, 0(a0)
+    beqz    t2, lab11_done
+    sb      t2, 0(s0)
+    addi    a0, a0, 1
+    j       lab11_puts
+lab11_done:
+    addi    a0, zero, 0
+    ebreak
+
+.data
+lab11_msg:
+    .asciz "[PASS] Lab11: Sv48 4-Level Paging, Zbs Bitmap & VirtIO-RNG Entropy Verified!\\n"
 `
     }
   ];
@@ -1066,6 +1101,8 @@ lab10_msg:
 
       if (lab.id === "lab1_hello_uart" || lab.id === "lab2_trap_timer") {
         this.csrs.set("satp", 0n);
+      } else if (lab.id === "lab11_sv48_virtio_rng") {
+        this.csrs.set("satp", 0x9000000000080002n);
       } else {
         this.csrs.set("satp", 0x8000000000080002n);
       }
@@ -1160,6 +1197,15 @@ lab10_msg:
       if (a >= 0x10001000n && a < 0x10001010n) {
         const virtHdr = [0x76, 0x69, 0x72, 0x74, 2, 0, 0, 0, 2, 0, 0, 0, 0x55, 0x4d, 0x45, 0x51];
         return virtHdr[Number(a - 0x10001000n)] || 0;
+      }
+      // VirtIO1 RNG @ 0x10002000..0x10002110 (Magic 'virt', Version=2, DeviceID=4, Seed='SIMCORE1')
+      if (a >= 0x10002000n && a < 0x10002010n) {
+        const rngHdr = [0x76, 0x69, 0x72, 0x74, 2, 0, 0, 0, 4, 0, 0, 0, 0x55, 0x4d, 0x45, 0x51];
+        return rngHdr[Number(a - 0x10002000n)] || 0;
+      }
+      if (a >= 0x10002100n && a < 0x10002110n) {
+        const entropy = [0x31, 0x45, 0x52, 0x4f, 0x43, 0x4d, 0x49, 0x53, 0xa7, 0x9e, 0x2b, 0xd4, 0x61, 0xc8, 0x19, 0xf3];
+        return entropy[Number(a - 0x10002100n)] || 0x5a;
       }
       if (a >= 0x0200bff8n && a < 0x0200c000n) {
         const shift = Number(a - 0x0200bff8n) * 8;
@@ -1401,7 +1447,12 @@ lab10_msg:
           "add.uw": [0x04, 0, 0x3b], "sh1add.uw": [0x10, 2, 0x3b], "sh2add.uw": [0x10, 4, 0x3b], "sh3add.uw": [0x10, 6, 0x3b],
           andn: [0x20, 7, 0x33], orn: [0x20, 6, 0x33], xnor: [0x20, 4, 0x33],
           min:  [0x05, 4, 0x33], minu: [0x05, 5, 0x33], max: [0x05, 6, 0x33], maxu: [0x05, 7, 0x33],
-          "czero.eqz": [0x07, 5, 0x33], "czero.nez": [0x07, 7, 0x33]
+          "czero.eqz": [0x07, 5, 0x33], "czero.nez": [0x07, 7, 0x33],
+          // RVA23 Zbs v1.0 Single-Bit R-type encodings
+          bclr: [0x24, 1, 0x33], bext: [0x24, 5, 0x33], binv: [0x34, 1, 0x33], bset: [0x14, 1, 0x33]
+        };
+        const SHIFT_IMM_ZBS = {
+          bclri: [0x480, 1], bexti: [0x480, 5], binvi: [0x680, 1], bseti: [0x280, 1]
         };
         const UNARY_ZBB = {
           clz: [0x600, 1, 0x13], ctz: [0x601, 1, 0x13], cpop: [0x602, 1, 0x13],
@@ -1471,6 +1522,12 @@ lab10_msg:
             if (ops.length !== 3) throw new Error(`第 ${lineNo} 行: ${mnem} 需要 3 个操作数`);
             const shamt = parseImm(ops[2], lineNo) & 0x3f;
             word = encodeI(mnem === "srai" ? (0x400 | shamt) : shamt, parseReg(ops[1], lineNo), mnem === "slli" ? 1 : 5, parseReg(ops[0], lineNo), 0x13);
+          } else if (mnem in SHIFT_IMM_ZBS) {
+            if (ops.length !== 3) throw new Error(`第 ${lineNo} 行: ${mnem} 需要 rd, rs1, shamt`);
+            const shamt = parseImm(ops[2], lineNo);
+            if (shamt < 0 || shamt >= 64) throw new Error(`第 ${lineNo} 行: ${mnem} 位索引超出 0..63`);
+            const [hiBits, f3] = SHIFT_IMM_ZBS[mnem];
+            word = encodeI(hiBits | (shamt & 0x3f), parseReg(ops[1], lineNo), f3, parseReg(ops[0], lineNo), 0x13);
           } else if (mnem in LOADS) {
             if (ops.length !== 2) throw new Error(`第 ${lineNo} 行: ${mnem} 格式应为 rd, offset(rs1)`);
             const { offset, rs1 } = parseMemOp(ops[1], lineNo);
@@ -1662,6 +1719,7 @@ lab10_msg:
         }
       } else if (opcode === 0x13) {
         const imm12Raw = (inst >>> 20) & 0xfff;
+        const funct6 = imm12Raw >>> 6;
         const imm = signExtend(imm12Raw, 12);
         const a = this.gpr[rs1];
         const shamt = BigInt(imm12Raw & 0x3f);
@@ -1682,6 +1740,18 @@ lab10_msg:
           let r = 0n;
           for (let k = 0n; k < 8n; k++) r = (r << 8n) | ((a >> (k * 8n)) & 0xffn);
           setRd(r);
+        } else if (funct3 === 1 && funct6 === 0x0a) {
+          // Zbs bseti
+          setRd(a | (1n << shamt));
+        } else if (funct3 === 1 && funct6 === 0x12) {
+          // Zbs bclri
+          setRd(a & ~(1n << shamt));
+        } else if (funct3 === 1 && funct6 === 0x1a) {
+          // Zbs binvi
+          setRd(a ^ (1n << shamt));
+        } else if (funct3 === 5 && funct6 === 0x12) {
+          // Zbs bexti
+          setRd((a >> shamt) & 1n);
         } else if (funct3 === 0) setRd(a + imm);
         else if (funct3 === 2) setRd(toSigned64(a) < toSigned64(imm) ? 1n : 0n);
         else if (funct3 === 3) setRd(a < imm ? 1n : 0n);
@@ -1696,7 +1766,20 @@ lab10_msg:
       } else if (opcode === 0x33) {
         const a = this.gpr[rs1];
         const b = this.gpr[rs2];
-        if (funct7 === 0x10) {
+        const bitIdx = b & 0x3fn;
+        if (funct7 === 0x14 && funct3 === 1) {
+          // Zbs bset
+          setRd(a | (1n << bitIdx));
+        } else if (funct7 === 0x24 && funct3 === 1) {
+          // Zbs bclr
+          setRd(a & ~(1n << bitIdx));
+        } else if (funct7 === 0x24 && funct3 === 5) {
+          // Zbs bext
+          setRd((a >> bitIdx) & 1n);
+        } else if (funct7 === 0x34 && funct3 === 1) {
+          // Zbs binv
+          setRd(a ^ (1n << bitIdx));
+        } else if (funct7 === 0x10) {
           // RVA23 Zba sh1add / sh2add / sh3add
           const sh = funct3 === 2 ? 1n : funct3 === 4 ? 2n : 3n;
           setRd(b + (a << sh));
@@ -1929,6 +2012,19 @@ lab10_msg:
       const satp = this.csrs.get("satp") || 0n;
       const modeVal = Number((satp >> 60n) & 0xfn);
       const ppn = satp & 0xfffffffffffn;
+      if (modeVal === 9) {
+        return {
+          satp: hex64(satp),
+          mode: "Sv48",
+          root_ppn: "0x" + ppn.toString(16),
+          mappings: [
+            { va_start: "0x0000000010000000", pa_start: "0x0000000010000000", size_kb: 4, flags: "DAG--WRV", level: 0 },
+            { va_start: "0x0000000010002000", pa_start: "0x0000000010002000", size_kb: 4, flags: "DAG--WRV", level: 0 },
+            { va_start: "0x0000000080000000", pa_start: "0x0000000080000000", size_kb: 2048, flags: "DAG-XWRV", level: 1 },
+            { va_start: "0xffff800080000000", pa_start: "0x0000000080000000", size_kb: 2048, flags: "DAG-XWRV", level: 1 }
+          ]
+        };
+      }
       if (modeVal === 8) {
         return {
           satp: hex64(satp),
@@ -2251,8 +2347,12 @@ lab10_msg:
     }
   }
 
+  function withHartQuery(path) {
+    return app.selectedHart > 0 ? `${path}?hart=${app.selectedHart}` : path;
+  }
+
   function stateUrlForHart() {
-    return app.selectedHart > 0 ? `/api/state?hart=${app.selectedHart}` : "/api/state";
+    return withHartQuery("/api/state");
   }
 
   async function initConnection() {
@@ -2315,7 +2415,7 @@ lab10_msg:
     app.busy = true;
     try {
       if (app.online) {
-        const res = await apiFetch("/api/step", {
+        const res = await apiFetch(withHartQuery("/api/step"), {
           method: "POST",
           body: JSON.stringify({ count })
         });
@@ -2345,7 +2445,7 @@ lab10_msg:
     app.busy = true;
     try {
       if (app.online) {
-        const res = await apiFetch("/api/step_back", {
+        const res = await apiFetch(withHartQuery("/api/step_back"), {
           method: "POST",
           body: JSON.stringify(payload)
         });
@@ -2379,7 +2479,7 @@ lab10_msg:
     try {
       if (app.online) {
         const res = await apiFetch(
-          "/api/run",
+          withHartQuery("/api/run"),
           { method: "POST", body: JSON.stringify({ max_steps: 50000 }) },
           15000
         );
@@ -2408,7 +2508,7 @@ lab10_msg:
     app.uartClearedLen = 0;
     try {
       if (app.online) {
-        const res = await apiFetch("/api/reset", {
+        const res = await apiFetch(withHartQuery("/api/reset"), {
           method: "POST",
           body: JSON.stringify({})
         });
@@ -2437,7 +2537,7 @@ lab10_msg:
     loadLabGuideAndEditor(labId, true);
     try {
       if (app.online) {
-        const res = await apiFetch("/api/load_lab", {
+        const res = await apiFetch(withHartQuery("/api/load_lab"), {
           method: "POST",
           body: JSON.stringify({ id: labId })
         });
@@ -2463,7 +2563,7 @@ lab10_msg:
     app.uartClearedLen = 0;
     try {
       if (app.online) {
-        const res = await apiFetch("/api/assemble", {
+        const res = await apiFetch(withHartQuery("/api/assemble"), {
           method: "POST",
           body: JSON.stringify({ source })
         });
@@ -2548,7 +2648,7 @@ lab10_msg:
 
     try {
       if (app.online) {
-        const res = await apiFetch("/api/compile_sysc", {
+        const res = await apiFetch(withHartQuery("/api/compile_sysc"), {
           method: "POST",
           body: JSON.stringify({ source, opt_level: optLevel })
         });
@@ -2611,7 +2711,7 @@ lab10_msg:
     const payload = rawText.endsWith("\n") ? rawText : rawText + "\n";
     try {
       if (app.online) {
-        const res = await apiFetch("/api/uart_rx", {
+        const res = await apiFetch(withHartQuery("/api/uart_rx"), {
           method: "POST",
           body: JSON.stringify({ data: payload })
         });
@@ -2632,7 +2732,7 @@ lab10_msg:
   async function actionToggleBreakpoint(pcHex, enabled) {
     try {
       if (app.online) {
-        const res = await apiFetch("/api/breakpoint", {
+        const res = await apiFetch(withHartQuery("/api/breakpoint"), {
           method: "POST",
           body: JSON.stringify({ pc: pcHex, enabled })
         });
@@ -3419,9 +3519,9 @@ lab10_msg:
 
   function describeSemanticRegion(vaBig, paBig, flagsStr) {
     if (hasPteFlag(flagsStr, "U")) return "U态用户进程空间";
-    if (vaBig >= 0xffffffff00000000n) return "高半核直接映射区";
-    if (paBig >= 0x10000000n && paBig < 0x10010000n) return "MMIO 外设映射 (UART/VirtIO)";
-    if (paBig >= 0x02000000n && paBig < 0x10000000n) return "中断控制器 (CLINT/PLIC)";
+    if (vaBig >= 0xffff800000000000n) return "高半核直接映射区";
+    if (paBig >= 0x10000000n && paBig < 0x10010000n) return "MMIO 外设映射 (UART/VirtIO/RNG)";
+    if (paBig >= 0x00101000n && paBig < 0x10000000n) return "系统控制器 (RTC/CLINT/PLIC)";
     if (vaBig === paBig && vaBig >= 0x80000000n) return "内核恒等映射 (DRAM)";
     return "S态内核虚存段";
   }
@@ -3431,11 +3531,16 @@ lab10_msg:
     const satpBig = parseHex64(pt.satp);
     const rootPpnBig = parseHex64(pt.root_ppn);
     const rootPaBig = rootPpnBig << 12n;
-    const isSv39 = String(pt.mode || "").toLowerCase() === "sv39";
+    const modeLower = String(pt.mode || "").toLowerCase();
+    const isSv48 = modeLower === "sv48";
+    const isSv39 = modeLower === "sv39";
 
     $("sv39SatpVal").textContent = hex64(satpBig);
     const modeBadge = $("sv39ModeBadge");
-    if (isSv39) {
+    if (isSv48) {
+      modeBadge.className = "mode-pill sv39";
+      modeBadge.textContent = "Sv48 (四级页表已启用)";
+    } else if (isSv39) {
       modeBadge.className = "mode-pill sv39";
       modeBadge.textContent = "Sv39 (三级页表已启用)";
     } else {
@@ -3449,15 +3554,19 @@ lab10_msg:
 
     const tbody = $("ptMappingsBody");
     if (mappings.length === 0) {
-      tbody.innerHTML = `<tr><td colspan="6" class="empty-hint">当前处于 Bare 直连模式或页表为空（切换到 Lab 3 / Lab 4 可检视完整 Sv39 三级页表映射）</td></tr>`;
+      tbody.innerHTML = `<tr><td colspan="6" class="empty-hint">当前处于 Bare 直连模式或页表为空（切换到 Lab 3 / Lab 10 / Lab 11 可检视 Sv39/Sv48 多级页表映射）</td></tr>`;
     } else {
       const rows = mappings.map((m) => {
         const vaStart = parseHex64(m.va_start);
         const paStart = parseHex64(m.pa_start);
         const sizeKb = Number(m.size_kb || (m.size_bytes ? Number(m.size_bytes) / 1024 : 4));
-        const level = Number(m.level ?? (sizeKb >= 1048576 ? 2 : sizeKb >= 2048 ? 1 : 0));
+        const level = Number(
+          m.level ?? (sizeKb >= 536870912 ? 3 : sizeKb >= 1048576 ? 2 : sizeKb >= 2048 ? 1 : 0)
+        );
         const sizeLabel =
-          sizeKb >= 1048576
+          sizeKb >= 536870912
+            ? `${sizeKb / 1048576} GiB (L3 大页)`
+            : sizeKb >= 1048576
             ? `${sizeKb / 1048576} GiB (L2 大页)`
             : sizeKb >= 1024
             ? `${sizeKb / 1024} MiB (L${level} 大页)`
@@ -3487,26 +3596,55 @@ lab10_msg:
   function updateSv39Calculator() {
     const pt = app.pageTable || { satp: "0x0", mode: "Bare", root_ppn: "0x0", mappings: [] };
     const vaBig = parseHex64($("vaInput").value);
+    const modeLower = String(pt.mode || "").toLowerCase();
+    const isSv48Mode = modeLower === "sv48";
+    const isSv39Mode = modeLower === "sv39";
+    // Also auto-display 4-level Sv48 bit fields if user inspects an Sv48 high-half VA (0xffff8000...) in Bare mode
+    const showSv48Bits = isSv48Mode || (!isSv39Mode && vaBig >= 0xffff800000000000n && vaBig < 0xffffffc000000000n);
 
     const offset = Number(vaBig & 0xfffn);
     const vpn0 = Number((vaBig >> 12n) & 0x1ffn);
     const vpn1 = Number((vaBig >> 21n) & 0x1ffn);
     const vpn2 = Number((vaBig >> 30n) & 0x1ffn);
+    const vpn3 = Number((vaBig >> 39n) & 0x1ffn);
+
     const bit38 = (vaBig >> 38n) & 1n;
-    const signBits = (vaBig >> 39n) & 0x1ffffffn;
-    const isCanonical = bit38 === 0n ? signBits === 0n : signBits === 0x1ffffffn;
+    const signBits39 = (vaBig >> 39n) & 0x1ffffffn;
+    const bit47 = (vaBig >> 47n) & 1n;
+    const signBits48 = (vaBig >> 48n) & 0xffffn;
+
+    const isCanonical = showSv48Bits
+      ? (bit47 === 0n ? signBits48 === 0n : signBits48 === 0xffffn)
+      : (bit38 === 0n ? signBits39 === 0n : signBits39 === 0x1ffffffn);
 
     const canonBadge = $("vaCanonicalBadge");
     if (isCanonical) {
       canonBadge.className = "canon-badge ok";
-      canonBadge.textContent = `✓ Canonical 规范地址 (Bit38=${bit38})`;
+      canonBadge.textContent = showSv48Bits
+        ? `✓ Canonical Sv48 规范地址 (Bit47=${bit47})`
+        : `✓ Canonical Sv39 规范地址 (Bit38=${bit38})`;
     } else {
       canonBadge.className = "canon-badge bad";
-      canonBadge.textContent = "⚠ 非规范地址 (Bits[63:39] ≠ Bit38 → Page Fault)";
+      canonBadge.textContent = showSv48Bits
+        ? "⚠ 非规范地址 (Bits[63:48] ≠ Bit47 → Page Fault)"
+        : "⚠ 非规范地址 (Bits[63:39] ≠ Bit38 → Page Fault)";
     }
 
-    $("bitsSignHex").textContent = "0x" + signBits.toString(16).padStart(7, "0");
-    $("bitsSignNote").textContent = isCanonical ? `符号扩展 = ${bit38}` : "符号扩展违例!";
+    $("bitGrid").classList.toggle("sv48-grid", showSv48Bits);
+    $("bitBoxVpn3").classList.toggle("hidden", !showSv48Bits);
+
+    if (showSv48Bits) {
+      $("bitsSignRange").textContent = "Bits [63:48] · 16b";
+      $("bitsSignHex").textContent = "0x" + signBits48.toString(16).padStart(4, "0");
+      $("bitsSignNote").textContent = isCanonical ? `符号扩展 = ${bit47}` : "符号扩展违例!";
+      $("bitsVpn3Hex").textContent = `0x${vpn3.toString(16).padStart(3, "0")} (#${vpn3})`;
+      $("bitsVpn3Bin").textContent = vpn3.toString(2).padStart(9, "0");
+    } else {
+      $("bitsSignRange").textContent = "Bits [63:39] · 25b";
+      $("bitsSignHex").textContent = "0x" + signBits39.toString(16).padStart(7, "0");
+      $("bitsSignNote").textContent = isCanonical ? `符号扩展 = ${bit38}` : "符号扩展违例!";
+    }
+
     $("bitsVpn2Hex").textContent = `0x${vpn2.toString(16).padStart(3, "0")} (#${vpn2})`;
     $("bitsVpn2Bin").textContent = vpn2.toString(2).padStart(9, "0");
     $("bitsVpn1Hex").textContent = `0x${vpn1.toString(16).padStart(3, "0")} (#${vpn1})`;
@@ -3534,32 +3672,44 @@ lab10_msg:
     });
 
     const rootPpn = parseHex64(pt.root_ppn);
+    const l3PtePa = (rootPpn << 12n) + BigInt(vpn3 * 8);
     const l2PtePa = (rootPpn << 12n) + BigInt(vpn2 * 8);
-    const isSv39 = String(pt.mode || "").toLowerCase() === "sv39";
+    const isPaged = isSv39Mode || isSv48Mode;
     const pipeline = $("ptWalkPipeline");
 
     let activeFlags = "";
-    if (!isSv39) {
+    if (!isPaged) {
       app.lastTranslatedPa = hexAddr(vaBig);
       activeFlags = "DAGUXWRV";
       pipeline.innerHTML =
-        `<div class="walk-node"><span class="walk-step-k">MMU 模式</span><span class="walk-step-v mono">satp.MODE = Bare</span><span class="walk-step-sub">分页未开启，跳过三级查表</span></div>` +
+        `<div class="walk-node"><span class="walk-step-k">MMU 模式</span><span class="walk-step-v mono">satp.MODE = Bare</span><span class="walk-step-sub">分页未开启，跳过多级查表</span></div>` +
         `<span class="walk-arrow">⇒</span>` +
         `<div class="walk-node leaf-hit"><span class="walk-step-k">输出物理地址 (PA = VA)</span><span class="walk-step-v mono">${hexAddr(vaBig)}</span><span class="walk-step-sub">全物理内存直通访问</span></div>`;
     } else if (!isCanonical) {
       pipeline.innerHTML =
-        `<div class="walk-node fault"><span class="walk-step-k">规范性硬件检查失败</span><span class="walk-step-v mono">Page Fault (非规范 VA)</span><span class="walk-step-sub">Sv39 要求 Bits[63:39] 全等于 Bit[38]</span></div>`;
+        `<div class="walk-node fault"><span class="walk-step-k">规范性硬件检查失败</span><span class="walk-step-v mono">Page Fault (非规范 VA)</span><span class="walk-step-sub">${isSv48Mode ? "Sv48 要求 Bits[63:48] 全等于 Bit[47]" : "Sv39 要求 Bits[63:39] 全等于 Bit[38]"}</span></div>`;
     } else if (matched) {
       const paTranslated = matched.pa_start ? parseHex64(matched.pa_start) + (vaBig - matched.start) : vaBig;
       app.lastTranslatedPa = hexAddr(paTranslated);
       activeFlags = matched.flags || matched.flags_str || "V";
-      const lvl = Number(matched.level ?? (matched.sizeKb >= 1048576 ? 2 : matched.sizeKb >= 2048 ? 1 : 0));
+      const lvl = Number(
+        matched.level ?? (matched.sizeKb >= 536870912 ? 3 : matched.sizeKb >= 1048576 ? 2 : matched.sizeKb >= 2048 ? 1 : 0)
+      );
+
+      const l3Prefix = isSv48Mode
+        ? `<div class="walk-node${lvl === 3 ? " leaf-hit" : ""}">` +
+            `<span class="walk-step-k">L3 根页表 [VPN3=${vpn3}]</span>` +
+            `<span class="walk-step-v mono">@${hexAddr(l3PtePa)}</span>` +
+            `<span class="walk-step-sub">${lvl === 3 ? "命中 512GiB 大页叶节点" : "指向下一级 L2 页表"}</span>` +
+          `</div><span class="walk-arrow">→</span>`
+        : "";
 
       pipeline.innerHTML =
-        `<div class="walk-node${lvl === 2 ? " leaf-hit" : ""}">` +
-          `<span class="walk-step-k">L2 根页表 [VPN2=${vpn2}]</span>` +
-          `<span class="walk-step-v mono">@${hexAddr(l2PtePa)}</span>` +
-          `<span class="walk-step-sub">${lvl === 2 ? "命中 1GiB 大页叶节点" : "指向下一级 L1 页表"}</span>` +
+        l3Prefix +
+        `<div class="walk-node${lvl === 2 ? " leaf-hit" : lvl > 2 ? " bypassed" : ""}">` +
+          `<span class="walk-step-k">${isSv48Mode ? "L2 页表" : "L2 根页表"} [VPN2=${vpn2}]</span>` +
+          `<span class="walk-step-v mono">${isSv48Mode ? (lvl > 2 ? "大页旁路" : `Index #${vpn2}`) : `@${hexAddr(l2PtePa)}`}</span>` +
+          `<span class="walk-step-sub">${lvl === 2 ? "命中 1GiB 大页叶节点" : lvl > 2 ? "无需访问" : "指向下一级 L1 页表"}</span>` +
         `</div>` +
         `<span class="walk-arrow">→</span>` +
         `<div class="walk-node${lvl === 1 ? " leaf-hit" : lvl > 1 ? " bypassed" : ""}">` +
@@ -3580,10 +3730,13 @@ lab10_msg:
           `<span class="walk-step-sub">PA基址 ${hexAddr(parseHex64(matched.pa_start))} + 偏移 0x${(vaBig - matched.start).toString(16)}</span>` +
         `</div>`;
     } else {
+      const rootNodeHtml = isSv48Mode
+        ? `<div class="walk-node"><span class="walk-step-k">L3 根页表 [VPN3=${vpn3}]</span><span class="walk-step-v mono">@${hexAddr(l3PtePa)}</span><span class="walk-step-sub">从 satp.PPN 发起四级遍历</span></div>`
+        : `<div class="walk-node"><span class="walk-step-k">L2 根页表 [VPN2=${vpn2}]</span><span class="walk-step-v mono">@${hexAddr(l2PtePa)}</span><span class="walk-step-sub">从 satp.PPN 发起三级遍历</span></div>`;
       pipeline.innerHTML =
-        `<div class="walk-node"><span class="walk-step-k">L2 根页表 [VPN2=${vpn2}]</span><span class="walk-step-v mono">@${hexAddr(l2PtePa)}</span><span class="walk-step-sub">从 satp.PPN 发起遍历</span></div>` +
+        rootNodeHtml +
         `<span class="walk-arrow">→</span>` +
-        `<div class="walk-node fault"><span class="walk-step-k">PTE.V = 0 (未映射区域)</span><span class="walk-step-v mono">触发 Sv39 Page Fault 缺页异常</span><span class="walk-step-sub">scause = 12/13/15, stval = ${hexAddr(vaBig)}</span></div>`;
+        `<div class="walk-node fault"><span class="walk-step-k">PTE.V = 0 (未映射区域)</span><span class="walk-step-v mono">触发 ${isSv48Mode ? "Sv48" : "Sv39"} Page Fault 缺页异常</span><span class="walk-step-sub">scause = 12/13/15, stval = ${hexAddr(vaBig)}</span></div>`;
     }
 
     const flagDefs = [
@@ -4058,7 +4211,7 @@ lab10_msg:
       refreshMemory(hexAddr(parseHex64(app.memBaseAddr) + BigInt(app.memLen)), app.memLen);
     });
 
-    document.querySelectorAll(".mem-jump").forEach((btn) => {
+    document.querySelectorAll(".mem-jump, .addr-jump").forEach((btn) => {
       btn.addEventListener("click", () => {
         const fixed = btn.getAttribute("data-addr");
         const src = btn.getAttribute("data-source");

@@ -1,6 +1,6 @@
 //! Reproducible Quantitative System, RVA23 Compiler & OoO Microarchitecture Benchmark Suite (`bench.rs`).
 //!
-//! Executes six end-to-end quantitative evaluations across SimCore's 9-crate Wave 4 stack:
+//! Executes six end-to-end quantitative evaluations across the SimCore system stack:
 //! 1. **Coupled SoftTLB + Macro-Op Fused Superloop (`DecodeCache`)**: Host simulation throughput
 //!    (`MIPS`), speedup, cache hit rate, and fused macro-op pairs in both Sv39 S-Mode and Bare M-Mode.
 //! 2. **3-Way Microarchitecture Shootout**: `1-Wide 5-Stage In-Order` vs `2-Wide Superscalar` vs
@@ -188,7 +188,7 @@ pub struct TimeTravelBench {
     pub space_saving_pct: f64,
 }
 
-/// Complete Wave 4 SimCore quantitative benchmark report.
+/// Complete SimCore quantitative benchmark report.
 #[derive(Debug, Clone)]
 pub struct BenchmarkSuiteReport {
     /// Benchmark 1: Coupled SoftTLB + Macro-Op Fused Superloop (`DecodeCache` ON vs OFF).

@@ -1,7 +1,7 @@
 //! Command-Line Interface Dispatcher for `simcore` (`cli.rs`).
 //!
 //! Parses arguments without external dependencies and executes all `simcore` subcommands:
-//! `run`, `cc`, `asm`, `disasm`, `lab` (`grade`), `bench`, `gdb`, `tui`, and `serve`.
+//! `run`, `cc`, `asm`, `disasm`, `lab` (`grade`), `fuzz`, `bench`, `gdb`, `tui`, and `serve`.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -9,11 +9,13 @@ use std::path::Path;
 
 use simcore_asm::{assemble, parse_elf64, ELF_MAGIC};
 use simcore_compiler::{compile, CompileOptions};
+use simcore_fuzz::{run_differential_fuzz, FuzzConfig};
 use simcore_hw::{DEFAULT_DRAM_SIZE, DRAM_BASE};
 use simcore_isa::{decode, disassemble};
 
 use crate::bench::run_benchmark_suite;
 use crate::gdb::run_gdb_server_blocking;
+use crate::json::parse_u64_auto;
 use crate::labs::{all_builtin_labs, find_lab};
 use crate::server::run_studio_server_blocking;
 use crate::session::{verify_builtin_lab, SessionConfig, SimSession};
@@ -21,7 +23,7 @@ use crate::tui::{run_tui_batch, run_tui_interactive};
 
 /// CLI version banner.
 pub const SIMCORE_VERSION: &str =
-    "simcore 0.2.0 (RV64IMACSU + RVA23 Zba/Zbb/Zicond/Sstc · Sv39 · SoftTLB · 4-Wide OoO · SysC -O3 · Time-Travel)";
+    "simcore 0.2.0 (RV64IMACSU + RVA23 B/Zicond/Sstc · Sv39/Sv48 · SoftTLB · 4-Wide OoO · SysC -O3 · Time-Travel)";
 
 /// Prints top-level `simcore` usage help.
 pub fn print_usage() {
@@ -38,6 +40,7 @@ pub fn print_usage() {
     println!("  asm <file.S>      [-o <out.elf>]");
     println!("  disasm <file.elf>");
     println!("  lab               [--list | --verify-all | <lab_id>] [--difftest]");
+    println!("  fuzz              [--cases 20] [--steps 300] [--seed <hex|dec>]");
     println!("  bench             [--json <path>] [--markdown <path>]");
     println!("  gdb <path_or_lab> [--port 1234] [--addr 127.0.0.1:1234]");
     println!("  tui [path_or_lab] [--cmds \"s 5; b 2; pt; q\"] [--harts N] [--difftest]");
@@ -69,6 +72,7 @@ pub fn run_cli_args(args: &[String]) -> Result<(), String> {
         "asm" => cmd_asm(rest),
         "disasm" => cmd_disasm(rest),
         "lab" | "grade" => cmd_lab(rest),
+        "fuzz" => cmd_fuzz(rest),
         "bench" => cmd_bench(rest),
         "gdb" => cmd_gdb(rest),
         "tui" => cmd_tui(rest),
@@ -565,7 +569,7 @@ fn cmd_lab(args: &[String]) -> Result<(), String> {
     }
 
     if list_only || (!verify_all && lab_query.is_none()) {
-        println!("SimCore Built-in 10-Stage Progressive OS, Architecture, RVA23 & Compiler Labs:");
+        println!("SimCore Built-in 11-Stage Progressive OS, Architecture, RVA23 & Compiler Labs:");
         println!("------------------------------------------------------------------------------------------");
         println!(
             " {:<3} {:<26} {:<6} {:<8} {:<22} {}",
@@ -590,7 +594,7 @@ fn cmd_lab(args: &[String]) -> Result<(), String> {
             "End-to-End Functional & UART Verification"
         };
         println!("==========================================================================================");
-        println!("  SimCore 10-Lab Automated Verification Suite — {mode_label}");
+        println!("  SimCore 11-Lab Automated Verification Suite — {mode_label}");
         println!("==========================================================================================");
 
         let mut passed_count = 0usize;
@@ -672,6 +676,65 @@ fn cmd_lab(args: &[String]) -> Result<(), String> {
         }
     }
 
+    Ok(())
+}
+
+fn cmd_fuzz(args: &[String]) -> Result<(), String> {
+    let mut cfg = FuzzConfig::default();
+
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "-h" | "--help" => {
+                println!("USAGE: simcore fuzz [--cases 20] [--steps 300] [--seed <hex|dec>]");
+                return Ok(());
+            }
+            "--cases" | "-n" => {
+                i += 1;
+                let v = args.get(i).ok_or("--cases requires a positive integer")?;
+                cfg.cases = v
+                    .parse::<usize>()
+                    .map_err(|_| format!("Invalid --cases '{v}'"))?
+                    .max(1);
+            }
+            "--steps" | "-s" => {
+                i += 1;
+                let v = args.get(i).ok_or("--steps requires a positive integer")?;
+                cfg.steps_per_case = v
+                    .parse::<usize>()
+                    .map_err(|_| format!("Invalid --steps '{v}'"))?
+                    .max(1);
+            }
+            "--seed" => {
+                i += 1;
+                let v = args.get(i).ok_or("--seed requires a hex or decimal u64")?;
+                cfg.seed = parse_u64_auto(v).ok_or_else(|| format!("Invalid --seed '{v}'"))?;
+            }
+            other => return Err(format!("Unknown flag '{other}' for 'simcore fuzz'")),
+        }
+        i += 1;
+    }
+
+    let report = run_differential_fuzz(&cfg)?;
+    println!("==========================================================================================");
+    println!("  SimCore Constrained-Random Differential Fuzzer (DUT Superloop == Golden Ref)");
+    println!("==========================================================================================");
+    println!(
+        "  Seed       : 0x{:016x}  |  Cases Passed : {}/{}  |  Divergences : 0",
+        report.seed, report.cases_passed, cfg.cases
+    );
+    println!(
+        "  Verified   : {} retired instructions in {} ms",
+        report.total_instructions_verified, report.elapsed_ms
+    );
+    println!(
+        "  Instruction Mix : RVA23 (B/Zicond)={} | RVC (16-bit)={} | Mem/AMO={} | Branches={}",
+        report.rva23_ops_executed,
+        report.rvc_ops_executed,
+        report.mem_ops_executed,
+        report.branches_executed
+    );
+    println!("==========================================================================================");
     Ok(())
 }
 

@@ -363,10 +363,11 @@ pub fn execute_tui_command(
 
         "pt" => {
             let rep = session.machine.inspect_sv39_mappings(*active_hart);
+            let mmu_title = if rep.mode == "Sv48" { "Sv48" } else { "Sv39" };
             let mut s = String::with_capacity(512);
             let _ = writeln!(
                 s,
-                "[Sv39 Page Table — Hart {} | mode={} | satp=0x{:016x} | root_ppn=0x{:x} | leaves={}]",
+                "[{mmu_title} Page Table — Hart {} | mode={} | satp=0x{:016x} | root_ppn=0x{:x} | leaves={}]",
                 rep.hart_id, rep.mode, rep.satp, rep.root_ppn, rep.leaf_pte_count
             );
             if rep.mappings.is_empty() {
@@ -491,9 +492,10 @@ pub fn run_tui_interactive(session: &mut SimSession, target_label: &str) -> Resu
     let stdin = io::stdin();
     let mut last_cmd = "s".to_string();
 
+    print!("{C_BOLD}{C_CYAN}simcore-tui>{C_RESET} ");
+    let _ = io::stdout().flush();
+
     for line_res in stdin.lock().lines() {
-        print!("{C_BOLD}{C_CYAN}simcore-tui>{C_RESET} ");
-        let _ = io::stdout().flush();
         let line = line_res.map_err(|e| format!("stdin read error: {e}"))?;
         let effective = if line.trim().is_empty() {
             last_cmd.clone()
@@ -507,6 +509,8 @@ pub fn run_tui_interactive(session: &mut SimSession, target_label: &str) -> Resu
         if quit {
             break;
         }
+        print!("{C_BOLD}{C_CYAN}simcore-tui>{C_RESET} ");
+        let _ = io::stdout().flush();
     }
     Ok(())
 }

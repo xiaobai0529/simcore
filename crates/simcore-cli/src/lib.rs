@@ -1,9 +1,9 @@
-//! `simcore-cli` — Unified Flagship CLI, Co-Simulation Session Engine, GDB RSP Server,
+//! `simcore-cli` — Unified CLI, Co-Simulation Session Engine, GDB RSP Server,
 //! Headless openEuler Terminal Cockpit (`tui`), Quantitative Benchmark Suite, and Studio HTTP Server.
 //!
-//! Built in 100% safe, zero-external-dependency Rust (`#![forbid(unsafe_code)]`), uniting all
-//! eight SimCore core crates (`simcore-isa`, `simcore-hw`, `simcore-asm`, `simcore-core`,
-//! `simcore-pipeline`, `simcore-compiler`, `simcore-trace`, and `simcore-frontier`).
+//! Built in safe, zero-external-dependency Rust (`#![forbid(unsafe_code)]`), uniting the
+//! SimCore workspace crates (`simcore-isa`, `simcore-hw`, `simcore-asm`, `simcore-core`,
+//! `simcore-pipeline`, `simcore-compiler`, `simcore-trace`, `simcore-frontier`, and `simcore-fuzz`).
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]

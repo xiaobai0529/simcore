@@ -263,19 +263,31 @@ pub fn handle_sbi_ecall(
             _ => (SBI_ERR_NOT_SUPPORTED, 0),
         },
 
-        SBI_EID_RFENCE => match fid {
-            0 => {
-                bus.cache.flush_icache();
-                decode_cache.invalidate_all();
-                (SBI_SUCCESS, 0)
+        SBI_EID_RFENCE => {
+            if a1 != u64::MAX && a1 >= harts.len() as u64 {
+                (SBI_ERR_INVALID_PARAM, 0)
+            } else {
+                match fid {
+                    0 => {
+                        bus.cache.flush_icache();
+                        decode_cache.invalidate_all();
+                        for h in harts.iter_mut() {
+                            h.flush_soft_tlb();
+                        }
+                        (SBI_SUCCESS, 0)
+                    }
+                    1..=4 => {
+                        bus.cache.flush_tlb();
+                        decode_cache.invalidate_all();
+                        for h in harts.iter_mut() {
+                            h.flush_soft_tlb();
+                        }
+                        (SBI_SUCCESS, 0)
+                    }
+                    _ => (SBI_ERR_NOT_SUPPORTED, 0),
+                }
             }
-            1..=4 => {
-                bus.cache.flush_tlb();
-                decode_cache.invalidate_all();
-                (SBI_SUCCESS, 0)
-            }
-            _ => (SBI_ERR_NOT_SUPPORTED, 0),
-        },
+        }
 
         SBI_EID_HSM => match fid {
             // sbi_hart_start(hartid = a0, start_addr = a1, opaque = a2)
@@ -312,8 +324,13 @@ pub fn handle_sbi_ecall(
             }
             // sbi_hart_suspend(suspend_type = a0, resume_addr = a1, opaque = a2)
             3 => {
-                harts[hart_id].wfi = true;
-                (SBI_SUCCESS, 0)
+                if a0 != 0 {
+                    (SBI_ERR_INVALID_PARAM, 0)
+                } else {
+                    harts[hart_id].wfi = true;
+                    harts[hart_id].block_cursor = None;
+                    (SBI_SUCCESS, 0)
+                }
             }
             _ => (SBI_ERR_NOT_SUPPORTED, 0),
         },

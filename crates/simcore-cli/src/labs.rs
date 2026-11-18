@@ -1,21 +1,21 @@
-//! Unified Ten-Stage Progressive OS, Architecture, RVA23 & Compiler Labs Catalog (`labs.rs`).
+//! Unified Eleven-Stage Progressive OS, Architecture, RVA23 & Compiler Labs Catalog (`labs.rs`).
 //!
-//! Combines `labs/lab1..lab7`, `labs/lab9_rva23_sstc`, and `labs/lab10_cow_demand_paging`
-//! (RV64IMAC + RVA23 assembly microkernels from [`simcore_asm::builtin_asm_labs`]) with
-//! `labs/lab8_sysc_shell` (the high-level `SysC` optimizing compiler diagnostic kernel shell),
-//! sorted in strict curriculum order (`1..=10`) for automated grading and `DiffTest` certification.
+//! Combines `labs/lab1..lab7`, `labs/lab9_rva23_sstc`, `labs/lab10_cow_demand_paging`, and
+//! `labs/lab11_sv48_virtio_rng` (RV64IMAC + RVA23 assembly microkernels from [`simcore_asm::builtin_asm_labs`])
+//! with `labs/lab8_sysc_shell` (the `SysC` optimizing compiler diagnostic kernel shell),
+//! sorted in strict curriculum order (`1..=11`) for automated grading and `DiffTest` certification.
 
 use simcore_asm::{builtin_asm_labs, LabSpec};
 
 /// Compile-time embedded source of `labs/lab8_sysc_shell/kernel.sc`.
 pub const LAB8_SYSC_SOURCE: &str = include_str!("../../../labs/lab8_sysc_shell/kernel.sc");
 
-/// Unified specification for any of the 10 built-in SimCore teaching labs (`lab1`..`lab10`).
+/// Unified specification for any of the 11 built-in SimCore teaching labs (`lab1`..`lab11`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UnifiedLabSpec {
-    /// Unique lab identifier (e.g. `"lab1_hello_uart"` .. `"lab10_cow_demand_paging"`).
+    /// Unique lab identifier (e.g. `"lab1_hello_uart"` .. `"lab11_sv48_virtio_rng"`).
     pub id: &'static str,
-    /// Sequential lab number (`1..=10`).
+    /// Sequential lab number (`1..=11`).
     pub number: u8,
     /// Display title.
     pub title: &'static str,
@@ -25,7 +25,7 @@ pub struct UnifiedLabSpec {
     pub description: &'static str,
     /// Repository-relative source path.
     pub path: &'static str,
-    /// Embedded source text (`.S` for Labs 1–7 & 9–10, `.sc` for Lab 8).
+    /// Embedded source text (`.S` for Labs 1–7 & 9–11, `.sc` for Lab 8).
     pub source: &'static str,
     /// Substring required in NS16550A UART TX output to pass automated verification.
     pub expected_uart: &'static str,
@@ -72,8 +72,8 @@ pub fn lab8_sysc_spec() -> UnifiedLabSpec {
     }
 }
 
-/// Returns all **10 Built-in Labs** (`lab1_hello_uart` through `lab10_cow_demand_paging`)
-/// sorted strictly by `lab.number` (`1..=10`).
+/// Returns all **11 Built-in Labs** (`lab1_hello_uart` through `lab11_sv48_virtio_rng`)
+/// sorted strictly by `lab.number` (`1..=11`).
 pub fn all_builtin_labs() -> Vec<UnifiedLabSpec> {
     let mut labs: Vec<UnifiedLabSpec> = builtin_asm_labs()
         .into_iter()
@@ -84,7 +84,7 @@ pub fn all_builtin_labs() -> Vec<UnifiedLabSpec> {
     labs
 }
 
-/// Looks up a built-in lab by exact ID (`"lab10_cow_demand_paging"`), unambiguous prefix (`"lab1"` vs `"lab10"`), or number (`"1"`..`"10"`).
+/// Looks up a built-in lab by exact ID (`"lab11_sv48_virtio_rng"`), unambiguous prefix (`"lab1"` vs `"lab10"`/`"lab11"`), or number (`"1"`..`"11"`).
 pub fn find_lab(query: &str) -> Option<UnifiedLabSpec> {
     let q = query.trim();
     if q.is_empty() {
@@ -115,9 +115,9 @@ pub fn find_lab(query: &str) -> Option<UnifiedLabSpec> {
 /// Quantitative verification outcome for a single built-in lab run.
 #[derive(Debug, Clone)]
 pub struct LabVerificationReport {
-    /// Lab identifier (`lab1_hello_uart` .. `lab10_cow_demand_paging`).
+    /// Lab identifier (`lab1_hello_uart` .. `lab11_sv48_virtio_rng`).
     pub id: String,
-    /// Lab number (`1..=10`).
+    /// Lab number (`1..=11`).
     pub number: u8,
     /// Display title.
     pub title: String,

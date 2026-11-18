@@ -258,7 +258,7 @@ impl SimSession {
         &self.tracked_mesi_lines
     }
 
-    /// Loads one of the **8 Built-in Labs** (`lab1_hello_uart` .. `lab8_sysc_shell`) by ID, prefix, or number.
+    /// Loads one of the **11 Built-in Labs** (`lab1_hello_uart` .. `lab11_sv48_virtio_rng`) by ID, prefix, or number.
     pub fn load_lab(&mut self, query: &str) -> Result<UnifiedLabSpec, String> {
         let spec = find_lab(query).ok_or_else(|| format!("Unknown built-in lab '{query}'"))?;
         let target_harts = self.config.num_harts.max(spec.required_harts);
@@ -278,7 +278,7 @@ impl SimSession {
         Ok(spec)
     }
 
-    /// Assembles RV64IMAC assembly text and loads the resulting ELF64 image & symbols into the session.
+    /// Assembles RV64IMAC + B + Zicond assembly text and loads the resulting ELF64 image & symbols into the session.
     pub fn load_asm_source(
         &mut self,
         source: &str,
@@ -291,7 +291,7 @@ impl SimSession {
         Ok(elf)
     }
 
-    /// Compiles `SysC` source at `opt_level` (`0..=2`), assembles the emitted RV64IMAC code into ELF64,
+    /// Compiles `SysC` source at `opt_level` (`0..=3`), assembles the emitted RV64/RVA23 code into ELF64,
     /// and boots it in the session.
     pub fn load_sysc_source(
         &mut self,
@@ -1348,7 +1348,7 @@ pub fn classify_instr_to_trace(
         | Instr::Wfi
         | Instr::SfenceVma { .. } => OpClass::FenceFlush,
 
-        // Ratified RVA22/RVA23 Zba (Address Generation), Zbb (Bitmanip), and Zicond v1.0 ops
+        // Ratified RVA22/RVA23 B (Zba + Zbb + Zbs) and Zicond v1.0 single-cycle integer ops
         Instr::AddUw { .. }
         | Instr::Sh1add { .. }
         | Instr::Sh1addUw { .. }
@@ -1381,6 +1381,14 @@ pub fn classify_instr_to_trace(
         | Instr::ZextH { .. }
         | Instr::OrcB { .. }
         | Instr::Rev8 { .. }
+        | Instr::Bclr { .. }
+        | Instr::Bclri { .. }
+        | Instr::Bext { .. }
+        | Instr::Bexti { .. }
+        | Instr::Binv { .. }
+        | Instr::Binvi { .. }
+        | Instr::Bset { .. }
+        | Instr::Bseti { .. }
         | Instr::CzeroEqz { .. }
         | Instr::CzeroNez { .. } => OpClass::Alu,
 
@@ -1429,7 +1437,12 @@ fn apply_segment_to_machine(machine: &mut Machine, seg: &LoadSegment) {
     } else if seg.vaddr >= DRAM_BASE && seg.vaddr < dram_end {
         Some(seg.vaddr)
     } else if seg.vaddr >= 0xFFFF_FFC0_8000_0000 {
+        // Sv39 canonical high-half kernel alias (VPN[2] >= 256)
         let mapped = DRAM_BASE + (seg.vaddr - 0xFFFF_FFC0_8000_0000);
+        (mapped < dram_end).then_some(mapped)
+    } else if seg.vaddr >= 0xFFFF_8000_8000_0000 {
+        // Sv48 canonical high-half kernel alias (VA[63:48] == 0xFFFF, VPN[3] >= 256)
+        let mapped = DRAM_BASE + (seg.vaddr - 0xFFFF_8000_8000_0000);
         (mapped < dram_end).then_some(mapped)
     } else {
         None

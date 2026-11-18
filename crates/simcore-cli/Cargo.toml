@@ -22,3 +22,4 @@ simcore-pipeline = { path = "../simcore-pipeline" }
 simcore-compiler = { path = "../simcore-compiler" }
 simcore-trace = { path = "../simcore-trace" }
 simcore-frontier = { path = "../simcore-frontier" }
+simcore-fuzz = { path = "../simcore-fuzz" }

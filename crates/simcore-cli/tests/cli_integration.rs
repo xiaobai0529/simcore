@@ -1,20 +1,22 @@
 //! End-to-End Integration Test Suite for `simcore-cli` (`tests/cli_integration.rs`).
 //!
 //! Covers:
-//! 1. All **10 Built-in Labs (`lab1`..`lab10`)** sorted `1..=10` + 100% `DiffTest` lockstep equivalence
-//!    (including Lab 9 RVA23 `Zba/Zbb/Zicond + Sstc` and Lab 10 Sv39 Demand Paging + Copy-on-Write).
+//! 1. All **11 Built-in Labs (`lab1`..`lab11`)** sorted `1..=11` + 100% `DiffTest` lockstep equivalence
+//!    (including Lab 9 RVA23 `Zba/Zbb/Zicond + Sstc`, Lab 10 Sv39 Demand Paging + Copy-on-Write,
+//!    and Lab 11 Sv48 4-Level Paging + `Zbs` Bitmap + `VirtIO-RNG`).
 //! 2. **Time-Travel Reverse Debugging**: `step_back`, `reverse_to_pc`, and `reverse_to_last_trap`
 //!    restoring exact `PC`, `GPRs`, `CSRs`, and physical `DRAM` bit-for-bit across checkpoints.
 //! 3. **Loopback TCP HTTP Server (`simcore serve`)**: Real socket requests across static Studio assets
-//!    and all 18 `/api/*` endpoints (`/api/state`, `?hart=N`, `/api/labs` 10 labs, `/api/load_lab`,
-//!    `/api/step`, `/api/step_back`, `/api/run`, `/api/reset`, `/api/assemble`, `/api/compile_sysc`
-//!    with `-O3` RVA23, `/api/uart_rx`, `/api/memory`, `/api/pagetable`, `/api/breakpoint`,
-//!    `/api/microarch` incl. `ooo`, `/api/export/flamegraph.svg`, `/api/export/roofline.svg`,
-//!    `/api/export/perfetto.json`, `/api/export/kanata.log`).
+//!    (including `HEAD` body omission) and all 18 `/api/*` endpoints (`/api/state`, `?hart=N`,
+//!    `/api/labs` 11 labs, `/api/load_lab`, `/api/step`, `/api/step_back`, `/api/run`, `/api/reset`,
+//!    `/api/assemble`, `/api/compile_sysc` with `-O3` RVA23, `/api/uart_rx`, `/api/memory`,
+//!    `/api/pagetable` Sv39 & Sv48, `/api/breakpoint`, `/api/microarch` incl. `ooo`,
+//!    `/api/export/flamegraph.svg`, `/api/export/roofline.svg`, `/api/export/perfetto.json`,
+//!    `/api/export/kanata.log`).
 //! 4. **Loopback TCP GDB RSP Server (`simcore gdb`)**: Real socket RSP packets testing `+?`,
-//!    `$qSupported`, `$g`, `$p`, `$m`, `$Z0`, `$c`, `$s`, `$bs` (reverse-step), `$bc` (reverse-continue),
-//!    `$z0`, and `$D`.
-//! 5. **Headless Terminal Cockpit (`simcore tui --cmds`)**, CLI `-O3`/`--pipeline ooo`/`--roofline`, & Benchmarks.
+//!    `$qSupported`, `$bs`/`$bc` at step 0 (`T05replaylog:begin;`), `$g`, `$p`, `$m`, `$Z0`,
+//!    `$c`, `$s`, `$bs` (reverse-step), `$bc` (reverse-continue), `$z0`, and `$D`.
+//! 5. **Headless Terminal Cockpit (`simcore tui --cmds`)**, `simcore fuzz`, CLI `-O3`/`--pipeline ooo`/`--roofline`, & Benchmarks.
 
 use std::fs;
 use std::io::{Read, Write};
@@ -31,23 +33,25 @@ use simcore_hw::DRAM_BASE;
 use simcore_trace::compute_dram_hash;
 
 // ============================================================================
-// 1. All 10 Built-in Labs (1..=10) + Lockstep DiffTest Equivalence
+// 1. All 11 Built-in Labs (1..=11) + Lockstep DiffTest Equivalence
 // ============================================================================
 
 #[test]
-fn test_all_ten_labs_sorted_end_to_end_and_difftest_lockstep() {
+fn test_all_eleven_labs_sorted_end_to_end_and_difftest_lockstep() {
     let labs = all_builtin_labs();
-    assert_eq!(labs.len(), 10, "Expected 10 built-in curriculum labs (Lab 1..Lab 10)");
+    assert_eq!(labs.len(), 11, "Expected 11 built-in curriculum labs (Lab 1..Lab 11)");
 
-    // Verify unambiguous prefix resolution for lab1 vs lab10, lab8, lab9
+    // Verify unambiguous prefix resolution for lab1 vs lab10 vs lab11, lab8, lab9
     assert_eq!(find_lab("lab1").unwrap().id, "lab1_hello_uart");
     assert_eq!(find_lab("lab8").unwrap().id, "lab8_sysc_shell");
     assert_eq!(find_lab("lab9").unwrap().id, "lab9_rva23_sstc");
     assert_eq!(find_lab("lab10").unwrap().id, "lab10_cow_demand_paging");
+    assert_eq!(find_lab("lab11").unwrap().id, "lab11_sv48_virtio_rng");
     assert_eq!(find_lab("10").unwrap().number, 10);
+    assert_eq!(find_lab("11").unwrap().number, 11);
 
     for (idx, spec) in labs.iter().enumerate() {
-        assert_eq!(spec.number as usize, idx + 1, "Labs must be sorted 1..=10");
+        assert_eq!(spec.number as usize, idx + 1, "Labs must be sorted 1..=11");
         let report = verify_builtin_lab(spec, true);
         assert!(
             report.passed,
@@ -242,26 +246,32 @@ fn raw_http_call(
 }
 
 #[test]
-fn test_studio_http_server_loopback_wave4_endpoints_o3_ooo_and_roofline() {
+fn test_studio_http_server_loopback_endpoints_o3_ooo_sv48_and_roofline() {
     let mut server =
         spawn_studio_server("127.0.0.1:0", Some("lab1_hello_uart")).expect("spawn server");
     let addr = server.local_addr();
 
-    // Static assets
+    // Static assets (GET & HEAD RFC 9110 body omission)
     let (code_html, _, html) = raw_http_call(addr, "GET", "/", None);
     assert_eq!(code_html, 200);
     assert!(html.contains("SimCore"));
 
-    // 1. GET /api/labs -> all 10 sorted labs (`lab1`..`lab10`)
+    let (code_head, hdr_head, body_head) = raw_http_call(addr, "HEAD", "/", None);
+    assert_eq!(code_head, 200);
+    assert!(hdr_head.to_ascii_lowercase().contains("content-length:"));
+    assert!(body_head.is_empty(), "HEAD response must omit body bytes");
+
+    // 1. GET /api/labs -> all 11 sorted labs (`lab1`..`lab11`)
     let (code_labs, _, labs_body) = raw_http_call(addr, "GET", "/api/labs", None);
     assert_eq!(code_labs, 200);
     let labs_val = parse_json(&labs_body).expect("valid /api/labs JSON");
     let labs_arr = labs_val.as_array().expect("labs array");
-    assert_eq!(labs_arr.len(), 10);
+    assert_eq!(labs_arr.len(), 11);
     assert_eq!(labs_arr[0].get_str("id"), Some("lab1_hello_uart"));
     assert_eq!(labs_arr[7].get_str("id"), Some("lab8_sysc_shell"));
     assert_eq!(labs_arr[8].get_str("id"), Some("lab9_rva23_sstc"));
     assert_eq!(labs_arr[9].get_str("id"), Some("lab10_cow_demand_paging"));
+    assert_eq!(labs_arr[10].get_str("id"), Some("lab11_sv48_virtio_rng"));
 
     // 2. GET /api/state?hart=1
     let (code_st, _, st_body) = raw_http_call(addr, "GET", "/api/state?hart=1", None);
@@ -366,6 +376,21 @@ fn test_studio_http_server_loopback_wave4_endpoints_o3_ooo_and_roofline() {
     assert_eq!(code_kn, 200);
     assert!(parse_kanata_v0004(&kn_body).is_ok());
 
+    // 8. POST /api/load_lab -> Lab 11 (Sv48 4-Level Paging & VirtIO-RNG) + GET /api/pagetable -> Sv48
+    let (code_l11, _, _) = raw_http_call(
+        addr,
+        "POST",
+        "/api/load_lab",
+        Some(r#"{"id":"lab11_sv48_virtio_rng"}"#),
+    );
+    assert_eq!(code_l11, 200);
+    let (_, _, run11_body) = raw_http_call(addr, "POST", "/api/run", Some(r#"{"max_steps":15000}"#));
+    let run11_val = parse_json(&run11_body).unwrap();
+    assert_eq!(run11_val.get_bool("halted"), Some(true));
+    let (_, _, pt11_body) = raw_http_call(addr, "GET", "/api/pagetable", None);
+    let pt11_val = parse_json(&pt11_body).unwrap();
+    assert_eq!(pt11_val.get_str("mode"), Some("Sv48"));
+
     server.shutdown();
 }
 
@@ -453,6 +478,9 @@ bp_target:
     let sup = client.send_cmd("qSupported:multiprocess+");
     assert!(sup.contains("ReverseStep+") && sup.contains("ReverseContinue+"));
     assert_eq!(client.send_cmd("?"), "S05");
+    // Reverse-step / reverse-continue at step 0 must report replaylog:begin
+    assert_eq!(client.send_cmd("bs"), "T05replaylog:begin;");
+    assert_eq!(client.send_cmd("bc"), "T05replaylog:begin;");
 
     let regs0 = client.send_cmd("g");
     assert_eq!(regs0.len(), 33 * 16);
@@ -506,17 +534,29 @@ fn test_tui_cockpit_cli_o3_ooo_roofline_and_benchmark_suite() {
     assert!(transcript.contains("[4-Wide Out-of-Order"));
     assert!(transcript.contains("Time-Travel rewound"));
 
-    // Also test CLI invocation `simcore tui lab9 --cmds "s 10; b 3; q"`
+    // Also test CLI invocation `simcore tui lab11 --cmds "r 10000; pt; q"` (Sv48 4-level MMU)
     run_cli_args(&[
         "tui".to_string(),
-        "lab9".to_string(),
+        "lab11".to_string(),
         "--cmds".to_string(),
-        "s 10; b 3; pt; q".to_string(),
+        "r 10000; pt; q".to_string(),
     ])
-    .expect("simcore tui --cmds should succeed");
+    .expect("simcore tui lab11 --cmds should succeed");
+
+    // Test `simcore fuzz --cases 5 --steps 120 --seed 0x1234`
+    run_cli_args(&[
+        "fuzz".to_string(),
+        "--cases".to_string(),
+        "5".to_string(),
+        "--steps".to_string(),
+        "120".to_string(),
+        "--seed".to_string(),
+        "0x1234".to_string(),
+    ])
+    .expect("simcore fuzz should succeed");
 
     // 2) Test `simcore cc -O3` + `simcore run --pipeline ooo --roofline ...`
-    let tmp_dir = std::env::temp_dir().join(format!("simcore_cli_w4_{}", std::process::id()));
+    let tmp_dir = std::env::temp_dir().join(format!("simcore_cli_it_{}", std::process::id()));
     let _ = fs::create_dir_all(&tmp_dir);
 
     let sc_path = tmp_dir.join("rva23_prog.sc");
@@ -567,7 +607,7 @@ fn test_tui_cockpit_cli_o3_ooo_roofline_and_benchmark_suite() {
         .unwrap()
         .starts_with("Kanata\t0004"));
 
-    // 3) Test Wave 4 Benchmark Suite (`-O0..-O3`, `3-Way OoO Shootout`, `SoftTLB + Fusion`)
+    // 3) Test Quantitative Benchmark Suite (`-O0..-O3`, `3-Way OoO Shootout`, `SoftTLB + Fusion`)
     let bench = run_benchmark_suite_with_iters(2).expect("benchmark suite");
     assert!(bench.decode_cache.instructions_retired > 0);
     assert!(bench.decode_cache.fused_pairs_executed > 0);

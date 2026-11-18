@@ -2366,7 +2366,8 @@ fn encode_instruction_bytes(
                 };
                 vec![instr]
             }
-            "slli" | "srli" | "srai" | "slli.uw" | "rori" => {
+            "slli" | "srli" | "srai" | "slli.uw" | "rori" | "bclri" | "bexti" | "binvi"
+            | "bseti" => {
                 req_arity(mnemonic, ops, 3, line, col)?;
                 let rd = req_reg(&ops[0], line, col)?;
                 let rs1 = req_reg(&ops[1], line, col)?;
@@ -2375,7 +2376,7 @@ fn encode_instruction_bytes(
                     return Err(AsmError::new(
                         line,
                         col,
-                        format!("{mnemonic} shift amount out of range (0..63): {sh}"),
+                        format!("{mnemonic} shift/bit amount out of range (0..63): {sh}"),
                     ));
                 }
                 let shamt = sh as u8;
@@ -2385,6 +2386,10 @@ fn encode_instruction_bytes(
                     "srai" => Instr::Srai { rd, rs1, shamt },
                     "slli.uw" => Instr::SlliUw { rd, rs1, shamt },
                     "rori" => Instr::Rori { rd, rs1, shamt },
+                    "bclri" => Instr::Bclri { rd, rs1, shamt },
+                    "bexti" => Instr::Bexti { rd, rs1, shamt },
+                    "binvi" => Instr::Binvi { rd, rs1, shamt },
+                    "bseti" => Instr::Bseti { rd, rs1, shamt },
                     _ => unreachable!(),
                 };
                 vec![instr]
@@ -2438,7 +2443,8 @@ fn encode_instruction_bytes(
             | "div" | "divu" | "rem" | "remu" | "mulw" | "divw" | "divuw" | "remw" | "remuw"
             | "add.uw" | "sh1add" | "sh1add.uw" | "sh2add" | "sh2add.uw" | "sh3add"
             | "sh3add.uw" | "andn" | "orn" | "xnor" | "max" | "maxu" | "min" | "minu"
-            | "rol" | "rolw" | "ror" | "rorw" | "czero.eqz" | "czero.nez" => {
+            | "rol" | "rolw" | "ror" | "rorw" | "czero.eqz" | "czero.nez" | "bclr" | "bext"
+            | "binv" | "bset" => {
                 req_arity(mnemonic, ops, 3, line, col)?;
                 let rd = req_reg(&ops[0], line, col)?;
                 let rs1 = req_reg(&ops[1], line, col)?;
@@ -2492,6 +2498,10 @@ fn encode_instruction_bytes(
                     "rorw" => Instr::Rorw { rd, rs1, rs2 },
                     "czero.eqz" => Instr::CzeroEqz { rd, rs1, rs2 },
                     "czero.nez" => Instr::CzeroNez { rd, rs1, rs2 },
+                    "bclr" => Instr::Bclr { rd, rs1, rs2 },
+                    "bext" => Instr::Bext { rd, rs1, rs2 },
+                    "binv" => Instr::Binv { rd, rs1, rs2 },
+                    "bset" => Instr::Bset { rd, rs1, rs2 },
                     _ => unreachable!(),
                 };
                 vec![instr]

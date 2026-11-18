@@ -185,32 +185,47 @@ impl fmt::Display for ElfError {
 
 impl std::error::Error for ElfError {}
 
+/// `flat_binary` 单次拍平分配的最大物理跨度上限（256 MiB），防止高地址稀疏 ELF 引发巨额内存分配。
+pub const MAX_FLAT_BINARY_BYTES: u64 = 256 * 1024 * 1024;
+
+fn resolve_flat_pbase(seg: &LoadSegment, base_addr: u64) -> Option<u64> {
+    let limit = base_addr.saturating_add(MAX_FLAT_BINARY_BYTES);
+    if seg.paddr >= base_addr && seg.paddr < limit {
+        return Some(seg.paddr);
+    }
+    if seg.vaddr >= base_addr && seg.vaddr < limit {
+        return Some(seg.vaddr);
+    }
+    // Normalize canonical Sv39 (`0xFFFF_FFC0_...`) and Sv48 (`0xFFFF_8000_...`) high-half kernel VAs
+    for delta in [0xFFFF_FFC0_0000_0000u64, 0xFFFF_8000_0000_0000u64] {
+        if seg.vaddr >= delta {
+            let norm = seg.vaddr.wrapping_sub(delta);
+            if norm >= base_addr && norm < limit {
+                return Some(norm);
+            }
+        }
+    }
+    None
+}
+
 pub(crate) fn flatten_segments(segments: &[LoadSegment], base_addr: u64) -> Vec<u8> {
+    let limit = base_addr.saturating_add(MAX_FLAT_BINARY_BYTES);
     let mut max_end = base_addr;
     for seg in segments {
-        let pbase = if seg.paddr >= base_addr {
-            seg.paddr
-        } else {
-            seg.vaddr
-        };
-        if pbase >= base_addr {
+        if let Some(pbase) = resolve_flat_pbase(seg, base_addr) {
             let span = seg.memsz.max(seg.data.len() as u64);
-            max_end = max_end.max(pbase.saturating_add(span));
+            let end = pbase.saturating_add(span).min(limit);
+            max_end = max_end.max(end);
         }
     }
     let total_len = (max_end.saturating_sub(base_addr)) as usize;
     let mut flat = vec![0u8; total_len];
     for seg in segments {
-        let pbase = if seg.paddr >= base_addr {
-            seg.paddr
-        } else {
-            seg.vaddr
-        };
-        if pbase >= base_addr {
+        if let Some(pbase) = resolve_flat_pbase(seg, base_addr) {
             let off = (pbase - base_addr) as usize;
-            let end = off.saturating_add(seg.data.len());
-            if end <= flat.len() {
-                flat[off..end].copy_from_slice(&seg.data);
+            if off < flat.len() {
+                let copy_len = seg.data.len().min(flat.len() - off);
+                flat[off..off + copy_len].copy_from_slice(&seg.data[..copy_len]);
             }
         }
     }

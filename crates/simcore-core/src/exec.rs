@@ -13,18 +13,20 @@ use crate::decode_cache::{DecodeCache, FusedOp, MAX_BLOCK_INSTRS};
 use crate::hart::{BlockCursor, HartState, SoftTlbEntry};
 use crate::machine::{MachineConfig, StepTrace, TrapRecord};
 use crate::mmu::{
-    effective_data_priv, pmp_allows_full_4k_page, translate_vaddr_with_pt_track, MmuAccessKind,
+    effective_data_priv, extract_vpn_for_satp, pmp_allows_full_4k_page,
+    translate_vaddr_with_pt_track, MmuAccessKind,
 };
 use crate::sbi::{
     handle_sbi_ecall, is_modern_sbi_eid, is_supported_sbi_eid, MachineExit, SbiOutcome,
 };
 use simcore_hw::{
     check_pmp_access, BusAccessKind, BusError, SystemBus, DRAM_BASE, NS_PER_MTIME_TICK,
+    VIRTIO0_BASE, VIRTIO0_SIZE, VIRTIO1_BASE, VIRTIO1_SIZE,
 };
 use simcore_isa::{
-    decode, DecodedInstr, Exception, Instr, PrivMode, Trap, CSR_MSTATUS, CSR_SATP, CSR_SSTATUS,
-    MIE_MEIE, MIE_MTIE, MIE_SEIE, MIE_STIE, SATP_MODE_SHIFT, SATP_MODE_SV39, STATUS_MXR,
-    STATUS_SUM, STATUS_TVM, STATUS_TW,
+    decode, DecodedInstr, Exception, Instr, PrivMode, Trap, CSR_MIP, CSR_MSTATUS, CSR_SATP,
+    CSR_SIP, CSR_SSTATUS, MIE_MEIE, MIE_MTIE, MIE_SEIE, MIE_SSIE, MIE_STIE, SATP_MODE_SHIFT,
+    SATP_MODE_SV39, SATP_MODE_SV48, STATUS_MXR, STATUS_SUM, STATUS_TVM, STATUS_TW,
 };
 
 /// QEMU `virt` SiFive Test / Finisher MMIO physical base address (`0x0010_0000`).
@@ -182,6 +184,40 @@ pub fn eval_rva23_op(op: Instr, regs: &[u64; 32]) -> Option<(u8, u64)> {
         }
         Instr::Rev8 { rd, rs1 } => Some((rd, r_gpr(regs, rs1).swap_bytes())),
 
+        // ---- Zbs (8): Single-Bit Manipulation ----
+        Instr::Bclr { rd, rs1, rs2 } => {
+            let bit = (r_gpr(regs, rs2) & 63) as u32;
+            Some((rd, r_gpr(regs, rs1) & !(1u64 << bit)))
+        }
+        Instr::Bclri { rd, rs1, shamt } => {
+            let bit = (shamt & 63) as u32;
+            Some((rd, r_gpr(regs, rs1) & !(1u64 << bit)))
+        }
+        Instr::Bext { rd, rs1, rs2 } => {
+            let bit = (r_gpr(regs, rs2) & 63) as u32;
+            Some((rd, (r_gpr(regs, rs1) >> bit) & 1))
+        }
+        Instr::Bexti { rd, rs1, shamt } => {
+            let bit = (shamt & 63) as u32;
+            Some((rd, (r_gpr(regs, rs1) >> bit) & 1))
+        }
+        Instr::Binv { rd, rs1, rs2 } => {
+            let bit = (r_gpr(regs, rs2) & 63) as u32;
+            Some((rd, r_gpr(regs, rs1) ^ (1u64 << bit)))
+        }
+        Instr::Binvi { rd, rs1, shamt } => {
+            let bit = (shamt & 63) as u32;
+            Some((rd, r_gpr(regs, rs1) ^ (1u64 << bit)))
+        }
+        Instr::Bset { rd, rs1, rs2 } => {
+            let bit = (r_gpr(regs, rs2) & 63) as u32;
+            Some((rd, r_gpr(regs, rs1) | (1u64 << bit)))
+        }
+        Instr::Bseti { rd, rs1, shamt } => {
+            let bit = (shamt & 63) as u32;
+            Some((rd, r_gpr(regs, rs1) | (1u64 << bit)))
+        }
+
         // ---- Zicond (2): Integer Conditional Operations ----
         Instr::CzeroEqz { rd, rs1, rs2 } => {
             let v = if r_gpr(regs, rs2) == 0 {
@@ -252,6 +288,37 @@ fn record_l1i_tracked(bus: &mut SystemBus, dc: &mut DecodeCache, paddr: u64) -> 
 }
 
 #[inline]
+fn fetch_parcel_u16(
+    bus: &mut SystemBus,
+    dc: &mut DecodeCache,
+    paddr: u64,
+) -> Result<u16, BusError> {
+    let misses_before = bus.cache.l1i.stats.misses;
+    let res = bus.read_u16(paddr, BusAccessKind::Fetch);
+    if bus.cache.l1i.stats.misses != misses_before {
+        dc.bump_l1i_gen();
+    }
+    res
+}
+
+#[inline]
+fn invalidate_on_virtio_mmio(
+    paddr: u64,
+    decode_cache: &mut DecodeCache,
+    harts: &mut [HartState],
+) {
+    if ((VIRTIO0_BASE..VIRTIO0_BASE + VIRTIO0_SIZE).contains(&paddr)
+        || (VIRTIO1_BASE..VIRTIO1_BASE + VIRTIO1_SIZE).contains(&paddr))
+        && decode_cache.is_enabled()
+    {
+        decode_cache.invalidate_all();
+        for h in harts.iter_mut() {
+            h.flush_soft_tlb();
+        }
+    }
+}
+
+#[inline]
 fn record_l1d_fast(bus: &mut SystemBus, dc: &mut DecodeCache, paddr: u64, is_write: bool) {
     let line = paddr >> 6;
     if dc.mru_l1d_gen == dc.l1d_gen
@@ -281,7 +348,7 @@ fn record_l1d_fast(bus: &mut SystemBus, dc: &mut DecodeCache, paddr: u64, is_wri
 
 #[inline]
 fn record_tlb_on_soft_hit_step(bus: &mut SystemBus, dc: &mut DecodeCache, vaddr: u64, satp: u64) {
-    let vpn_full = (vaddr >> 12) & ((1u64 << 27) - 1);
+    let vpn_full = extract_vpn_for_satp(vaddr, satp);
     let asid = ((satp >> 44) & 0xFFFF) as u16;
     if !bus.cache.record_tlb_lookup(vpn_full, asid) {
         dc.bump_tlb_gen();
@@ -301,7 +368,7 @@ fn record_tlb_on_soft_hit_burst(
         bus.cache.tlb.stats.hits += 1;
         return;
     }
-    let vpn_full = (vaddr >> 12) & ((1u64 << 27) - 1);
+    let vpn_full = extract_vpn_for_satp(vaddr, satp);
     let asid = ((satp >> 44) & 0xFFFF) as u16;
     if !bus.cache.record_tlb_lookup(vpn_full, asid) {
         dc.bump_tlb_gen();
@@ -448,6 +515,7 @@ fn phys_write_u8(
         }
     } else {
         bus.write_u8(paddr, val).map_err(map_bus_err_store)?;
+        invalidate_on_virtio_mmio(paddr, decode_cache, harts);
     }
     decode_cache.notify_phys_write(paddr, 1);
     if harts.len() > 1 {
@@ -484,6 +552,7 @@ fn phys_write_u16(
         }
     } else {
         bus.write_u16(paddr, val).map_err(map_bus_err_store)?;
+        invalidate_on_virtio_mmio(paddr, decode_cache, harts);
     }
     decode_cache.notify_phys_write(paddr, 2);
     if harts.len() > 1 {
@@ -520,6 +589,7 @@ fn phys_write_u32(
         }
     } else {
         bus.write_u32(paddr, val).map_err(map_bus_err_store)?;
+        invalidate_on_virtio_mmio(paddr, decode_cache, harts);
     }
     decode_cache.notify_phys_write(paddr, 4);
     if harts.len() > 1 {
@@ -556,6 +626,7 @@ fn phys_write_u64(
         }
     } else {
         bus.write_u64(paddr, val).map_err(map_bus_err_store)?;
+        invalidate_on_virtio_mmio(paddr, decode_cache, harts);
     }
     decode_cache.notify_phys_write(paddr, 8);
     if harts.len() > 1 {
@@ -566,7 +637,8 @@ fn phys_write_u64(
 
 #[inline]
 fn is_sv39_active(eff_priv: PrivMode, satp: u64) -> bool {
-    eff_priv != PrivMode::Machine && (satp >> SATP_MODE_SHIFT) == SATP_MODE_SV39
+    eff_priv != PrivMode::Machine
+        && matches!(satp >> SATP_MODE_SHIFT, SATP_MODE_SV39 | SATP_MODE_SV48)
 }
 
 #[inline]
@@ -749,8 +821,7 @@ fn fetch_and_decode(
             let b01 = bus.peek_bytes(paddr, 2);
             let lo16 = u16::from_le_bytes([b01[0], b01[1]]);
             if (lo16 & 0b11) != 0b11 {
-                let raw16 = bus
-                    .read_u16(paddr, BusAccessKind::Fetch)
+                let raw16 = fetch_parcel_u16(bus, decode_cache, paddr)
                     .map_err(|_| (Exception::InstructionAccessFault, pc))?;
                 return decode(&raw16.to_le_bytes())
                     .map_err(|exc| (exc, fault_tval_for_fetch(exc, pc)));
@@ -841,8 +912,7 @@ fn fetch_and_decode(
     {
         return Err((Exception::InstructionAccessFault, pc));
     }
-    let lo16 = bus
-        .read_u16(paddr_lo, BusAccessKind::Fetch)
+    let lo16 = fetch_parcel_u16(bus, decode_cache, paddr_lo)
         .map_err(|_| (Exception::InstructionAccessFault, pc))?;
 
     if (lo16 & 0b11) != 0b11 {
@@ -890,8 +960,7 @@ fn fetch_and_decode(
     {
         return Err((Exception::InstructionAccessFault, pc_hi));
     }
-    let hi16 = bus
-        .read_u16(paddr_hi, BusAccessKind::Fetch)
+    let hi16 = fetch_parcel_u16(bus, decode_cache, paddr_hi)
         .map_err(|_| (Exception::InstructionAccessFault, pc_hi))?;
     let raw32 = (lo16 as u32) | ((hi16 as u32) << 16);
     decode(&raw32.to_le_bytes()).map_err(|exc| (exc, fault_tval_for_fetch(exc, pc)))
@@ -2492,6 +2561,9 @@ pub fn step_hart_once(
                     )
                     .map_err(|e| (e, decoded.raw as u64))?;
                 let satp_changed = harts[hart_id].csrs.write_unchecked(csr, src, clint_mtime);
+                if csr == CSR_SIP && (src & MIE_SSIE) == 0 {
+                    bus.clint.set_msip_for(hart_id, 0);
+                }
                 if satp_changed || matches!(csr, CSR_SATP | CSR_MSTATUS | CSR_SSTATUS) {
                     harts[hart_id].flush_soft_tlb();
                 }
@@ -2515,10 +2587,16 @@ pub fn step_hart_once(
                     )
                     .map_err(|e| (e, decoded.raw as u64))?;
                 if do_write {
-                    let satp_changed =
-                        harts[hart_id]
-                            .csrs
-                            .write_unchecked(csr, old | src, clint_mtime);
+                    let rmw_base = if matches!(csr, CSR_MIP | CSR_SIP) {
+                        harts[hart_id].csrs.mip_sw
+                    } else {
+                        old
+                    };
+                    let satp_changed = harts[hart_id].csrs.write_unchecked(
+                        csr,
+                        rmw_base | src,
+                        clint_mtime,
+                    );
                     if satp_changed || matches!(csr, CSR_SATP | CSR_MSTATUS | CSR_SSTATUS) {
                         harts[hart_id].flush_soft_tlb();
                     }
@@ -2543,10 +2621,17 @@ pub fn step_hart_once(
                     )
                     .map_err(|e| (e, decoded.raw as u64))?;
                 if do_write {
+                    let rmw_base = if matches!(csr, CSR_MIP | CSR_SIP) {
+                        harts[hart_id].csrs.mip_sw
+                    } else {
+                        old
+                    };
+                    let new_val = rmw_base & !src;
                     let satp_changed =
-                        harts[hart_id]
-                            .csrs
-                            .write_unchecked(csr, old & !src, clint_mtime);
+                        harts[hart_id].csrs.write_unchecked(csr, new_val, clint_mtime);
+                    if csr == CSR_SIP && (src & MIE_SSIE) != 0 {
+                        bus.clint.set_msip_for(hart_id, 0);
+                    }
                     if satp_changed || matches!(csr, CSR_SATP | CSR_MSTATUS | CSR_SSTATUS) {
                         harts[hart_id].flush_soft_tlb();
                     }
@@ -2570,6 +2655,9 @@ pub fn step_hart_once(
                     )
                     .map_err(|e| (e, decoded.raw as u64))?;
                 let satp_changed = harts[hart_id].csrs.write_unchecked(csr, src, clint_mtime);
+                if csr == CSR_SIP && (src & MIE_SSIE) == 0 {
+                    bus.clint.set_msip_for(hart_id, 0);
+                }
                 if satp_changed || matches!(csr, CSR_SATP | CSR_MSTATUS | CSR_SSTATUS) {
                     harts[hart_id].flush_soft_tlb();
                 }
@@ -2593,10 +2681,16 @@ pub fn step_hart_once(
                     )
                     .map_err(|e| (e, decoded.raw as u64))?;
                 if do_write {
-                    let satp_changed =
-                        harts[hart_id]
-                            .csrs
-                            .write_unchecked(csr, old | src, clint_mtime);
+                    let rmw_base = if matches!(csr, CSR_MIP | CSR_SIP) {
+                        harts[hart_id].csrs.mip_sw
+                    } else {
+                        old
+                    };
+                    let satp_changed = harts[hart_id].csrs.write_unchecked(
+                        csr,
+                        rmw_base | src,
+                        clint_mtime,
+                    );
                     if satp_changed || matches!(csr, CSR_SATP | CSR_MSTATUS | CSR_SSTATUS) {
                         harts[hart_id].flush_soft_tlb();
                     }
@@ -2621,10 +2715,17 @@ pub fn step_hart_once(
                     )
                     .map_err(|e| (e, decoded.raw as u64))?;
                 if do_write {
+                    let rmw_base = if matches!(csr, CSR_MIP | CSR_SIP) {
+                        harts[hart_id].csrs.mip_sw
+                    } else {
+                        old
+                    };
+                    let new_val = rmw_base & !src;
                     let satp_changed =
-                        harts[hart_id]
-                            .csrs
-                            .write_unchecked(csr, old & !src, clint_mtime);
+                        harts[hart_id].csrs.write_unchecked(csr, new_val, clint_mtime);
+                    if csr == CSR_SIP && (src & MIE_SSIE) != 0 {
+                        bus.clint.set_msip_for(hart_id, 0);
+                    }
                     if satp_changed || matches!(csr, CSR_SATP | CSR_MSTATUS | CSR_SSTATUS) {
                         harts[hart_id].flush_soft_tlb();
                     }
@@ -2657,7 +2758,10 @@ pub fn step_hart_once(
                 let vpn_opt = if rs1 == 0 {
                     None
                 } else {
-                    Some((harts[hart_id].read_gpr(rs1) >> 12) & ((1u64 << 27) - 1))
+                    Some(extract_vpn_for_satp(
+                        harts[hart_id].read_gpr(rs1),
+                        harts[hart_id].csrs.satp,
+                    ))
                 };
                 let asid_opt = if rs2 == 0 {
                     None

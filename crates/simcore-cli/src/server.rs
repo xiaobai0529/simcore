@@ -1,7 +1,7 @@
 //! Zero-Dependency SimCore Studio HTTP & REST API Server (`server.rs`).
 //!
 //! Serves the air-gapped **SimCore Studio** frontend (`web/{index.html, style.css, app.js}` with
-//! compile-time `include_str!` fallback) alongside all **17 `/api/*` endpoints** over `std::net::TcpListener`.
+//! compile-time `include_str!` fallback) alongside all **18 `/api/*` endpoints** over `std::net::TcpListener`.
 
 use std::fmt::Write as FmtWrite;
 use std::fs;
@@ -178,6 +178,8 @@ pub fn run_studio_server_blocking(bind_addr: &str, initial_lab: Option<&str>) ->
     Ok(())
 }
 
+const MAX_HTTP_REQUEST_BYTES: usize = 2 * 1024 * 1024;
+
 fn handle_client_stream(mut stream: TcpStream, shared_session: &Arc<Mutex<SimSession>>) {
     let _ = stream.set_read_timeout(Some(Duration::from_secs(5)));
     let _ = stream.set_write_timeout(Some(Duration::from_secs(10)));
@@ -186,27 +188,29 @@ fn handle_client_stream(mut stream: TcpStream, shared_session: &Arc<Mutex<SimSes
     let Some((method, target, body)) = read_http_request(&mut stream) else {
         return;
     };
+    let is_head = method.eq_ignore_ascii_case("HEAD");
 
     let response = if method.eq_ignore_ascii_case("OPTIONS") {
         HttpResponse::text(204, "No Content", "text/plain; charset=utf-8", Vec::new())
     } else if !target.starts_with("/api/") {
         serve_static_asset(&method, &target)
     } else {
+        let api_method = if is_head { "GET" } else { method.as_str() };
         match shared_session.lock() {
-            Ok(mut session) => handle_api_request(&mut session, &method, &target, &body),
+            Ok(mut session) => handle_api_request(&mut session, api_method, &target, &body),
             Err(_) => HttpResponse::json_err(500, "Internal Server Error", "Session mutex poisoned"),
         }
     };
 
     let header = format!(
-        "HTTP/1.1 {} {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET, POST, OPTIONS\r\nAccess-Control-Allow-Headers: Content-Type\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
+        "HTTP/1.1 {} {}\r\nContent-Type: {}\r\nContent-Length: {}\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET, HEAD, POST, OPTIONS\r\nAccess-Control-Allow-Headers: Content-Type\r\nCache-Control: no-store\r\nConnection: close\r\n\r\n",
         response.status,
         response.reason,
         response.content_type,
         response.body.len()
     );
     let _ = stream.write_all(header.as_bytes());
-    if !response.body.is_empty() {
+    if !is_head && !response.body.is_empty() {
         let _ = stream.write_all(&response.body);
     }
     let _ = stream.flush();
@@ -219,7 +223,7 @@ fn read_http_request(stream: &mut TcpStream) -> Option<(String, String, String)>
     let mut content_len = 0usize;
 
     loop {
-        if buf.len() > 2 * 1024 * 1024 {
+        if buf.len() > MAX_HTTP_REQUEST_BYTES {
             return None;
         }
         let n = match stream.read(&mut temp) {
@@ -234,12 +238,15 @@ fn read_http_request(stream: &mut TcpStream) -> Option<(String, String, String)>
                 header_end = Some(pos);
                 let hdr_str = String::from_utf8_lossy(&buf[..pos]);
                 content_len = parse_content_length(&hdr_str);
+                if content_len > MAX_HTTP_REQUEST_BYTES {
+                    return None;
+                }
             }
         }
 
         if let Some(h_end) = header_end {
-            let body_start = h_end + 4;
-            if buf.len() >= body_start + content_len {
+            let body_start = h_end.saturating_add(4);
+            if buf.len() >= body_start.saturating_add(content_len) {
                 break;
             }
         }
@@ -253,8 +260,8 @@ fn read_http_request(stream: &mut TcpStream) -> Option<(String, String, String)>
     let method = parts.next()?.to_string();
     let target = parts.next()?.to_string();
 
-    let body_start = h_end + 4;
-    let body_end = (body_start + content_len).min(buf.len());
+    let body_start = h_end.saturating_add(4).min(buf.len());
+    let body_end = body_start.saturating_add(content_len).min(buf.len());
     let body = String::from_utf8_lossy(&buf[body_start..body_end]).into_owned();
     Some((method, target, body))
 }
@@ -286,6 +293,20 @@ fn resolve_web_root() -> Option<PathBuf> {
     let local = Path::new("web");
     if local.join("index.html").is_file() {
         return Some(local.to_path_buf());
+    }
+    if let Ok(share_dir) = std::env::var("SIMCORE_SHARE_DIR") {
+        let share_web = PathBuf::from(&share_dir).join("web");
+        if share_web.join("index.html").is_file() {
+            return Some(share_web);
+        }
+        let share_direct = PathBuf::from(share_dir);
+        if share_direct.join("index.html").is_file() {
+            return Some(share_direct);
+        }
+    }
+    let system_share = Path::new("/usr/share/simcore/web");
+    if system_share.join("index.html").is_file() {
+        return Some(system_share.to_path_buf());
     }
     None
 }
@@ -321,7 +342,7 @@ fn serve_static_asset(method: &str, target: &str) -> HttpResponse {
     HttpResponse::json_err(404, "Not Found", "Asset not found")
 }
 
-/// Dispatches any of the **17 `/api/*` SimCore Studio endpoints** against `session`.
+/// Dispatches any of the **18 `/api/*` SimCore Studio endpoints** against `session`.
 pub fn handle_api_request(
     session: &mut SimSession,
     method: &str,

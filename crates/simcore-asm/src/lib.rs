@@ -20,8 +20,8 @@ pub use assembler::{
 };
 pub use elf::{
     build_elf64, parse_elf64, AsmSymbol, ElfError, LoadSegment, LoadedElf, EF_RISCV_RVC,
-    ELFCLASS64, ELFDATA2LSB, ELF_MAGIC, EM_RISCV, ET_DYN, ET_EXEC, EV_CURRENT, PF_R, PF_W, PF_X,
-    PT_LOAD,
+    ELFCLASS64, ELFDATA2LSB, ELF_MAGIC, EM_RISCV, ET_DYN, ET_EXEC, EV_CURRENT,
+    MAX_FLAT_BINARY_BYTES, PF_R, PF_W, PF_X, PT_LOAD,
 };
 pub use labs::{builtin_asm_labs, find_builtin_lab, LabSpec};
 
@@ -908,15 +908,110 @@ mod tests {
     #[test]
     fn test_builtin_asm_labs_catalog() {
         let labs = builtin_asm_labs();
-        assert_eq!(labs.len(), 9);
+        assert_eq!(labs.len(), 10);
         let nums: Vec<u8> = labs.iter().map(|l| l.number).collect();
-        assert_eq!(nums, vec![1, 2, 3, 4, 5, 6, 7, 9, 10]);
+        assert_eq!(nums, vec![1, 2, 3, 4, 5, 6, 7, 9, 10, 11]);
         assert_eq!(find_builtin_lab("lab1").unwrap().id, "lab1_hello_uart");
         assert_eq!(
             find_builtin_lab("lab10").unwrap().id,
             "lab10_cow_demand_paging"
         );
+        assert_eq!(
+            find_builtin_lab("lab11").unwrap().id,
+            "lab11_sv48_virtio_rng"
+        );
         assert_eq!(find_builtin_lab("lab6").unwrap().required_harts, 2);
+    }
+
+    #[test]
+    fn test_zbs_single_bit_all_8_instructions_and_roundtrip() {
+        let src = r#"
+            .text
+        _start:
+            bclr  a0, a1, a2
+            bext  a0, a1, a2
+            binv  a0, a1, a2
+            bset  a0, a1, a2
+            bclri s0, s1, 0
+            bexti s0, s1, 31
+            binvi s0, s1, 47
+            bseti s0, s1, 63
+        "#;
+        let prog = assemble(src).unwrap();
+        let ops = decode_text_instrs(&prog);
+        assert_eq!(
+            ops,
+            vec![
+                Instr::Bclr { rd: 10, rs1: 11, rs2: 12 },
+                Instr::Bext { rd: 10, rs1: 11, rs2: 12 },
+                Instr::Binv { rd: 10, rs1: 11, rs2: 12 },
+                Instr::Bset { rd: 10, rs1: 11, rs2: 12 },
+                Instr::Bclri { rd: 8, rs1: 9, shamt: 0 },
+                Instr::Bexti { rd: 8, rs1: 9, shamt: 31 },
+                Instr::Binvi { rd: 8, rs1: 9, shamt: 47 },
+                Instr::Bseti { rd: 8, rs1: 9, shamt: 63 },
+            ]
+        );
+
+        // Verify shamt >= 64 rejection
+        assert!(assemble(".text\n  bseti a0, a1, 64\n").is_err());
+
+        // Verify disassemble -> assemble roundtrip
+        let mut disasm_lines = vec![".text".to_string()];
+        let text = prog.text_bytes();
+        for chunk in text.chunks_exact(4) {
+            let dec = decode(chunk).unwrap();
+            disasm_lines.push(disassemble(DEFAULT_BASE_ADDR, &dec));
+        }
+        let reassembled = assemble(&disasm_lines.join("\n")).unwrap();
+        assert_eq!(reassembled.text_bytes(), text);
+    }
+
+    #[test]
+    fn test_lab11_sv48_virtio_rng_assembles_and_validates() {
+        verify_lab("lab11_sv48_virtio_rng");
+        let prog = find_builtin_lab("lab11_sv48_virtio_rng")
+            .unwrap()
+            .assemble()
+            .unwrap();
+        let l3 = prog.symbol_addr("pt_l3_root").unwrap();
+        assert_eq!(l3 & 0xFFF, 0, "Lab 11 pt_l3_root must be 4KiB page aligned");
+    }
+
+    #[test]
+    fn test_flat_binary_high_va_sv39_and_sv48_bounded_safety() {
+        let elf = LoadedElf {
+            entry: 0xFFFF_8000_8000_0000,
+            segments: vec![
+                LoadSegment {
+                    vaddr: 0xFFFF_FFC0_8000_0000,
+                    paddr: 0,
+                    memsz: 4,
+                    data: vec![0x13, 0x00, 0x00, 0x00],
+                    flags: PF_R | PF_X,
+                },
+                LoadSegment {
+                    vaddr: 0xFFFF_8000_8000_0010,
+                    paddr: 0,
+                    memsz: 4,
+                    data: vec![0x73, 0x00, 0x10, 0x00],
+                    flags: PF_R | PF_X,
+                },
+                // Out-of-window unmapped segment must never trigger multi-EiB allocation
+                LoadSegment {
+                    vaddr: 0xFFFF_FFFF_F000_0000,
+                    paddr: 0,
+                    memsz: 4096,
+                    data: vec![0xAA; 16],
+                    flags: PF_R,
+                },
+            ],
+            symbols: Vec::new(),
+        };
+        let flat = elf.flat_binary(DEFAULT_BASE_ADDR);
+        assert_eq!(flat.len(), 0x14);
+        assert_eq!(&flat[0..4], &[0x13, 0x00, 0x00, 0x00]);
+        assert_eq!(&flat[0x10..0x14], &[0x73, 0x00, 0x10, 0x00]);
     }
 
     #[test]

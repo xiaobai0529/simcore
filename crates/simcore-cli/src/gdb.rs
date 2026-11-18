@@ -122,11 +122,19 @@ impl GdbStub {
                 None => "E02".to_string(),
             }
         } else if cmd == "bs" {
-            let _ = self.session.step_back(1);
-            "S05".to_string()
+            if self.session.executed_steps() == 0 {
+                "T05replaylog:begin;".to_string()
+            } else {
+                let _ = self.session.step_back(1);
+                "S05".to_string()
+            }
         } else if cmd == "bc" {
-            self.exec_reverse_continue();
-            "S05".to_string()
+            if self.session.executed_steps() == 0 {
+                "T05replaylog:begin;".to_string()
+            } else {
+                self.exec_reverse_continue();
+                "S05".to_string()
+            }
         } else if let Some(rest) = cmd.strip_prefix('s') {
             if !rest.is_empty() {
                 if let Ok(new_pc) = u64::from_str_radix(rest, 16) {
@@ -566,7 +574,7 @@ pub fn run_gdb_server_blocking(
         .map_err(|e| format!("Failed to query local_addr: {e}"))?;
 
     println!("========================================================================");
-    println!("  SimCore GDB Remote Serial Protocol (RSP) Server (with Time-Travel!)");
+    println!("  SimCore GDB Remote Serial Protocol (RSP) Server (Time-Travel Enabled)");
     println!("  Target Image : {target_desc}");
     println!("  Listening on : {local_addr}");
     println!("  Connect via  : riscv64-unknown-elf-gdb -ex \"target remote {local_addr}\"");

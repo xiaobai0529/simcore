@@ -18,7 +18,7 @@
 
 ## 三、预期输出与通关条件
 
-运行 `simcore run labs/lab1_hello_uart/kernel.S` 或 `simcore grade --lab lab1_hello_uart`，终端应输出：
+运行 `simcore run labs/lab1_hello_uart/kernel.S` 或 `simcore lab lab1_hello_uart --difftest`，终端应输出：
 
 ```text
 [SimCore Lab1] Booting bare-metal RV64IMAC kernel at 0x80000000...

@@ -12,9 +12,10 @@ use simcore_isa::{
     CSR_MTVEC, CSR_MVENDORID, CSR_PMPADDR0, CSR_PMPCFG0, CSR_PMPCFG2, CSR_SATP, CSR_SCAUSE,
     CSR_SCOUNTEREN, CSR_SENVCFG, CSR_SEPC, CSR_SIE, CSR_SIP, CSR_SSCRATCH, CSR_SSTATUS,
     CSR_STIMECMP, CSR_STVAL, CSR_STVEC, CSR_TIME, MIE_MEIE, MIE_MSIE, MIE_MTIE, MIE_SEIE,
-    MIE_SSIE, MIE_STIE, SATP_MODE_BARE, SATP_MODE_SHIFT, SATP_MODE_SV39, STATUS_MIE, STATUS_MPIE,
-    STATUS_MPP_MASK, STATUS_MPP_SHIFT, STATUS_MPRV, STATUS_MXR, STATUS_SIE, STATUS_SPIE,
-    STATUS_SPP, STATUS_SUM, STATUS_SXL_64, STATUS_TSR, STATUS_TVM, STATUS_TW, STATUS_UXL_64,
+    MIE_SSIE, MIE_STIE, SATP_MODE_BARE, SATP_MODE_SHIFT, SATP_MODE_SV39, SATP_MODE_SV48,
+    STATUS_MIE, STATUS_MPIE, STATUS_MPP_MASK, STATUS_MPP_SHIFT, STATUS_MPRV, STATUS_MXR,
+    STATUS_SIE, STATUS_SPIE, STATUS_SPP, STATUS_SUM, STATUS_SXL_64, STATUS_TSR, STATUS_TVM,
+    STATUS_TW, STATUS_UXL_64,
 };
 
 /// Architectural `misa` encoding for `RV64IMACSU` (`MXL = 2` in bits `63:62`).
@@ -424,7 +425,7 @@ impl CsrFile {
             }
             CSR_SATP => {
                 let mode = val >> SATP_MODE_SHIFT;
-                if mode == SATP_MODE_BARE || mode == SATP_MODE_SV39 {
+                if mode == SATP_MODE_BARE || mode == SATP_MODE_SV39 || mode == SATP_MODE_SV48 {
                     if self.satp != val {
                         self.satp = val;
                         satp_changed = true;
@@ -458,8 +459,16 @@ impl CsrFile {
             CSR_MCAUSE => self.mcause = val,
             CSR_MTVAL => self.mtval = val,
             CSR_MIP => {
-                self.mip_sw = val & S_INT_MASK;
-                if (val & MIE_STIE) == 0 && self.stimecmp <= clint_mtime {
+                let writable_mask = if (self.menvcfg & MENVCFG_STCE) != 0 {
+                    S_INT_MASK & !MIE_STIE
+                } else {
+                    S_INT_MASK
+                };
+                self.mip_sw = val & writable_mask;
+                if (self.menvcfg & MENVCFG_STCE) == 0
+                    && (val & MIE_STIE) == 0
+                    && self.stimecmp <= clint_mtime
+                {
                     self.stimecmp = u64::MAX;
                     self.sbi_timer_armed = false;
                 }

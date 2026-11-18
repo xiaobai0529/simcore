@@ -29,7 +29,7 @@
           </button>
         </div>
         <div class="brand-subtitle">
-          RV64IMAC · SMP 多核 · Sv39 虚存 · SysC 编译 · 5级/双发射流水线 · TAGE/RPT/MESI/DiffTest · 时光倒流调试
+          RV64GCB / RVA23 · SMP 多核 · Sv39/Sv48 虚存 · SysC 编译 · 5级/双发射/4发射乱序核 · TAGE/RPT/MESI/DiffTest · 时光倒流
         </div>
       </div>
     </div>
@@ -169,7 +169,7 @@
           <span class="col-bp" title="断点">BP</span>
           <span class="col-addr">地址 (PC)</span>
           <span class="col-raw">机器码</span>
-          <span class="col-inst">RV64IMAC 反汇编指令</span>
+          <span class="col-inst">RV64GCB / RVA23 反汇编指令</span>
         </div>
 
         <div id="disasmList" class="disasm-list mono" role="region" aria-label="反汇编指令列表">
@@ -276,18 +276,18 @@
           </div>
 
           <div class="ir-asm-box">
-            <div class="ir-col-hdr">生成的 RV64IMAC 汇编 (含窥孔优化 · <span id="syscAsmLinesCnt" class="mono">0</span> 行)</div>
-            <pre id="syscAsmOut" class="ir-pre asm-out-pre mono"># 编译后生成的 RV64 汇编代码将在此展示并自动加载到 0x80000000</pre>
+            <div class="ir-col-hdr">生成的 RV64GCB / RVA23 汇编 (含窥孔优化 · <span id="syscAsmLinesCnt" class="mono">0</span> 行)</div>
+            <pre id="syscAsmOut" class="ir-pre asm-out-pre mono"># 编译后生成的 RV64 / RVA23 汇编代码将在此展示并自动加载到 0x80000000</pre>
           </div>
         </div>
       </div>
     </section>
 
-    <!-- ==================== CENTER PANE: Sv39, Microarch/Frontier, FlameGraph/Exports, Memory, Traps ==================== -->
+    <!-- ==================== CENTER PANE: Sv39/Sv48, Microarch/Frontier, FlameGraph/Exports, Memory, Traps ==================== -->
     <section class="pane pane-center" aria-label="虚存页表、微架构前沿剖析、火焰图、内存与异常追踪">
       <div class="pane-tabs" role="tablist">
         <button class="pane-tab active" role="tab" aria-selected="true" data-pane="center" data-target="tabSv39">
-          Sv39 页表与虚存
+          Sv39/Sv48 页表与虚存
         </button>
         <button class="pane-tab" role="tab" aria-selected="false" data-pane="center" data-target="tabMicroarch">
           微架构流水线 &amp; 前沿剖析
@@ -325,7 +325,7 @@
 
           <div class="card sv39-calc-card">
             <div class="card-header">
-              <span class="card-title">Sv39 64位虚拟地址位域拆解与地址转换计算器</span>
+              <span class="card-title">Sv39 / Sv48 64位虚拟地址位域拆解与多级页表转换计算器</span>
               <span id="vaCanonicalBadge" class="canon-badge ok">✓ Canonical 规范地址</span>
             </div>
 
@@ -336,18 +336,25 @@
                 <button class="chip-btn" data-va-source="pc">当前 PC</button>
                 <button class="chip-btn" data-va-source="sp">当前 SP</button>
                 <button class="chip-btn" data-va-val="0x80000000">内核 0x80000000</button>
-                <button class="chip-btn" data-va-val="0xffffffff80000000">高半核 VA</button>
+                <button class="chip-btn" data-va-val="0xffffffff80000000">Sv39 高半核</button>
+                <button class="chip-btn" data-va-val="0xffff800080000000">Sv48 高半核</button>
                 <button class="chip-btn" data-va-val="0x10000000">UART MMIO</button>
                 <button class="chip-btn" data-va-val="0x00400000">用户空间</button>
               </div>
             </div>
 
-            <div class="bit-grid" aria-label="Sv39 虚拟地址位段拆解">
+            <div id="bitGrid" class="bit-grid" aria-label="Sv39/Sv48 虚拟地址位段拆解">
               <div class="bit-box sign-ext">
-                <div class="bit-range">Bits [63:39] · 25b</div>
+                <div id="bitsSignRange" class="bit-range">Bits [63:39] · 25b</div>
                 <div class="bit-name">符号扩展位 (Sign Ext)</div>
                 <div id="bitsSignHex" class="bit-hex mono">0x0000000</div>
                 <div id="bitsSignNote" class="bit-sub">等于 Bit 38 (0)</div>
+              </div>
+              <div id="bitBoxVpn3" class="bit-box vpn3 hidden">
+                <div class="bit-range">Bits [47:39] · 9b</div>
+                <div class="bit-name">VPN[3] (L3 512GiB 索引)</div>
+                <div id="bitsVpn3Hex" class="bit-hex mono">0x100 (#256)</div>
+                <div id="bitsVpn3Bin" class="bit-bin mono">100000000</div>
               </div>
               <div class="bit-box vpn2">
                 <div class="bit-range">Bits [38:30] · 9b</div>
@@ -665,6 +672,7 @@
             <button class="chip-btn mem-jump" data-addr="0x02000000">CLINT</button>
             <button class="chip-btn mem-jump" data-addr="0x00101000">RTC</button>
             <button class="chip-btn mem-jump" data-addr="0x10001000">VirtIO</button>
+            <button class="chip-btn mem-jump addr-jump" data-addr="0x10002000">0x10002000 RNG</button>
           </div>
         </div>
 

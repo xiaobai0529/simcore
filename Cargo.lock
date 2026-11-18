@@ -17,6 +17,7 @@ dependencies = [
  "simcore-compiler",
  "simcore-core",
  "simcore-frontier",
+ "simcore-fuzz",
  "simcore-hw",
  "simcore-isa",
  "simcore-pipeline",
@@ -38,6 +39,16 @@ dependencies = [
 [[package]]
 name = "simcore-frontier"
 version = "0.1.0"
+
+[[package]]
+name = "simcore-fuzz"
+version = "0.1.0"
+dependencies = [
+ "simcore-core",
+ "simcore-frontier",
+ "simcore-hw",
+ "simcore-isa",
+]
 
 [[package]]
 name = "simcore-hw"

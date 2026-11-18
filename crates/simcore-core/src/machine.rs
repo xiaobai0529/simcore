@@ -13,7 +13,7 @@ use crate::mmu::{inspect_sv39_page_table, peek_translate_vaddr, PageTableReport}
 use crate::sbi::MachineExit;
 use simcore_hw::{
     build_virt_dtb_smp, CacheProfiler, Clint, GoldfishRtc, Plic, SystemBus, Uart16550, VirtioBlk,
-    DEFAULT_DRAM_SIZE, DRAM_BASE, MAX_HARTS,
+    VirtioRng, DEFAULT_DRAM_SIZE, DRAM_BASE, MAX_HARTS,
 };
 use simcore_isa::{decode, disassemble, DecodedInstr, Instr, PrivMode};
 use std::collections::BTreeSet;
@@ -275,6 +275,8 @@ pub struct CoreStateSnapshot {
     pub rtc: GoldfishRtc,
     /// VirtIO-MMIO block controller state.
     pub virtio_blk: VirtioBlk,
+    /// VirtIO-MMIO hardware entropy / RNG device state.
+    pub virtio_rng: VirtioRng,
     /// L1-I / L1-D / L2 / TLB cache hierarchy state.
     pub cache: CacheProfiler,
     /// Optional full DRAM copy (`Some` in [`Machine::export_core_snapshot`], `None` in
@@ -941,6 +943,7 @@ impl Machine {
             uart: self.bus.uart.clone(),
             rtc: self.bus.rtc.clone(),
             virtio_blk: self.bus.virtio_blk.clone(),
+            virtio_rng: self.bus.virtio_rng.clone(),
             cache: self.bus.cache.clone(),
             dram_bytes: Some(self.bus.dram.as_slice().to_vec()),
         }
@@ -961,6 +964,7 @@ impl Machine {
             uart: self.bus.uart.clone(),
             rtc: self.bus.rtc.clone(),
             virtio_blk: self.bus.virtio_blk.clone(),
+            virtio_rng: self.bus.virtio_rng.clone(),
             cache: self.bus.cache.clone(),
             dram_bytes: None,
         }
@@ -983,6 +987,7 @@ impl Machine {
         self.bus.uart = snap.uart.clone();
         self.bus.rtc = snap.rtc.clone();
         self.bus.virtio_blk = snap.virtio_blk.clone();
+        self.bus.virtio_rng = snap.virtio_rng.clone();
         self.bus.cache = snap.cache.clone();
         if let Some(ref dram) = snap.dram_bytes {
             let dst = self.bus.dram.as_mut_slice();

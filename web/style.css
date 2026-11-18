@@ -1040,12 +1040,15 @@ code {
   font-weight: 600;
 }
 
-/* Sv39 5-Segment Bit Breakdown Grid */
+/* Sv39 / Sv48 Bit Breakdown Grid */
 .bit-grid {
   display: grid;
   grid-template-columns: 1.08fr 1fr 1fr 1fr 1.08fr;
   gap: 6px;
   margin-bottom: 9px;
+}
+.bit-grid.sv48-grid {
+  grid-template-columns: repeat(6, 1fr);
 }
 .bit-box {
   background: var(--bg-input);
@@ -1057,6 +1060,9 @@ code {
 }
 .bit-box.sign-ext {
   border-top-color: var(--text-muted);
+}
+.bit-box.vpn3 {
+  border-top-color: var(--accent-amber);
 }
 .bit-box.vpn2 {
   border-top-color: var(--accent-violet);

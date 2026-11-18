@@ -1,0 +1,14 @@
+id = "lab11_sv48_virtio_rng"
+number = 11
+title = "Lab 11: Sv48 四级页表虚存、Zbs 位图页框分配与 VirtIO-RNG 熵源"
+category = "服务器级虚存架构 / Sv48 & Zbs & RNG"
+entry = "0x80000000"
+required_harts = 1
+max_cycles = 150000
+expected_uart = "[PASS] Lab11: Sv48 4-Level Paging, Zbs Bitmap & VirtIO-RNG Entropy Verified!"
+pass_condition = "基于 RISC-V B 扩展中的 Zbs 单比特指令集完成物理页框位图分配器自检，构建四级 Sv48 页表 (SATP MODE=9) 并跳转至 48 位规范高半核虚址 0xFFFF_8000_8000_xxxx，经由 MMIO 读取 VirtIO-RNG (0x1000_2000) 非零随机熵种子。"
+learning_goals = [
+    "掌握服务器级 256 TiB 虚拟地址空间 Sv48 (SATP.MODE = 9, VPN[3..0]) 四级页表构建与 Bit-47 符号扩展规范",
+    "掌握完整 RISC-V B 扩展之 Zbs 单比特指令 (bset/bext/bclr/binv) 实现单周期物理页框位图管理",
+    "掌握 VirtIO-MMIO v2 硬件熵源设备 VirtIO-RNG (DeviceID = 4) 探测与内核 KASLR 种子采样流程",
+]

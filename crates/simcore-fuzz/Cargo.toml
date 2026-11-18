@@ -1,0 +1,12 @@
+[package]
+name = "simcore-fuzz"
+version = "0.1.0"
+edition = "2021"
+license = "MulanPSL-2.0 OR Apache-2.0"
+description = "RISCV-DV-inspired constrained-random differential fuzzer for SimCore"
+
+[dependencies]
+simcore-isa = { path = "../simcore-isa" }
+simcore-hw = { path = "../simcore-hw" }
+simcore-core = { path = "../simcore-core" }
+simcore-frontier = { path = "../simcore-frontier" }

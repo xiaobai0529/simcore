@@ -1,24 +1,24 @@
-//! Sv39 Three-Level Hardware MMU & Non-Intrusive OS Page Table Inspector (`mmu.rs`).
+//! Sv39 & Sv48 Hardware MMU & Non-Intrusive OS Page Table Inspector (`mmu.rs`).
 //!
-//! Implements the RISC-V Privileged Architecture (v1.12) Sv39 virtual-to-physical address
-//! translation pipeline:
-//! - Canonical 39-bit sign-extension verification (`vaddr[63:39] == vaddr[38]`)
-//! - 3-level hardware Page Table Walk (`VPN[2] -> VPN[1] -> VPN[0]`) supporting `1 GiB` gigapages,
-//!   `2 MiB` megapages, and `4 KiB` base pages
+//! Implements the RISC-V Privileged Architecture (v1.12) Sv39 (3-level, 39-bit VA) and Sv48
+//! (4-level, 48-bit VA) virtual-to-physical address translation pipelines:
+//! - Canonical sign-extension verification (`Sv39`: `[63:39] == bit 38`; `Sv48`: `[63:48] == bit 47`)
+//! - 3-level / 4-level hardware Page Table Walk (`512 GiB` terapages, `1 GiB` gigapages,
+//!   `2 MiB` megapages, and `4 KiB` base pages)
 //! - Misaligned superpage detection (`PPN` low bits non-zero)
 //! - Full permission enforcement (`V`, `R/W/X`, `U`, `mstatus.SUM`, `mstatus.MXR`, `mstatus.MPRV`)
 //! - Hardware atomic `A` (Accessed) and `D` (Dirty) PTE flag updates
 //! - Integration with [`SystemBus`] `TlbProfiler` (`record_tlb_lookup`)
 //! - Side-effect-free [`inspect_sv39_page_table`] coalescing mapped virtual address regions for
-//!   Web Studio (`GET /api/pagetable`) and CLI `inspect`.
+//!   both `Sv39` and `Sv48` (`GET /api/pagetable` and CLI `inspect`).
 
 use simcore_hw::{
     check_pmp_access, decode_pmp_range, extract_pmp_cfg, BusAccessKind, Dram, PmpUnit, SystemBus,
     DRAM_BASE, PMP_L, PMP_NUM_ENTRIES, PMP_R, PMP_W, PMP_X, PRIV_MACHINE,
 };
 use simcore_isa::{
-    Exception, PrivMode, SATP_MODE_BARE, SATP_MODE_SHIFT, SATP_MODE_SV39, SATP_PPN_MASK,
-    STATUS_MPP_MASK, STATUS_MPP_SHIFT, STATUS_MPRV, STATUS_MXR, STATUS_SUM,
+    Exception, PrivMode, SATP_MODE_BARE, SATP_MODE_SHIFT, SATP_MODE_SV39, SATP_MODE_SV48,
+    SATP_PPN_MASK, STATUS_MPP_MASK, STATUS_MPP_SHIFT, STATUS_MPRV, STATUS_MXR, STATUS_SUM,
 };
 
 /// Sv39 PTE Bit 0: Valid (`V`).
@@ -95,6 +95,23 @@ pub const fn effective_data_priv(current_priv: PrivMode, mstatus: u64) -> PrivMo
 pub const fn is_canonical_sv39(vaddr: u64) -> bool {
     let sext = (((vaddr << 25) as i64) >> 25) as u64;
     sext == vaddr
+}
+
+/// Checks whether `vaddr` is a canonical Sv48 virtual address (`bits[63:48]` all equal `bit[47]`).
+#[inline]
+pub const fn is_canonical_sv48(vaddr: u64) -> bool {
+    let sext = (((vaddr << 16) as i64) >> 16) as u64;
+    sext == vaddr
+}
+
+/// Extracts the active Virtual Page Number (`27` bits for `Sv39`, `36` bits for `Sv48`).
+#[inline]
+pub const fn extract_vpn_for_satp(vaddr: u64, satp: u64) -> u64 {
+    if (satp >> SATP_MODE_SHIFT) == SATP_MODE_SV48 {
+        (vaddr >> 12) & ((1u64 << 36) - 1)
+    } else {
+        (vaddr >> 12) & ((1u64 << 27) - 1)
+    }
 }
 
 /// Formats an 8-bit Sv39 PTE flags byte (`DAGUXWRV`) into a fixed 8-character string (e.g. `"DAG-XWRV"`).
@@ -236,13 +253,21 @@ pub(crate) fn translate_vaddr_with_pt_track(
     if effective_priv == PrivMode::Machine || mode == SATP_MODE_BARE {
         return Ok((vaddr, false));
     }
-    if mode != SATP_MODE_SV39 {
-        return Err(access_kind.page_fault());
-    }
-
-    if !is_canonical_sv39(vaddr) {
-        return Err(access_kind.page_fault());
-    }
+    let top_level: usize = match mode {
+        SATP_MODE_SV39 => {
+            if !is_canonical_sv39(vaddr) {
+                return Err(access_kind.page_fault());
+            }
+            2
+        }
+        SATP_MODE_SV48 => {
+            if !is_canonical_sv48(vaddr) {
+                return Err(access_kind.page_fault());
+            }
+            3
+        }
+        _ => return Err(access_kind.page_fault()),
+    };
 
     let asid = ((satp >> 44) & 0xFFFF) as u16;
     let root_ppn = satp & SATP_PPN_MASK;
@@ -250,14 +275,15 @@ pub(crate) fn translate_vaddr_with_pt_track(
         (vaddr >> 12) & 0x1FF,
         (vaddr >> 21) & 0x1FF,
         (vaddr >> 30) & 0x1FF,
+        (vaddr >> 39) & 0x1FF,
     ];
-    let vpn_full = (vaddr >> 12) & ((1u64 << 27) - 1);
+    let vpn_full = extract_vpn_for_satp(vaddr, satp);
 
     let mut table_pa = root_ppn << 12;
-    for level in (0..=2usize).rev() {
+    for level in (0..=top_level).rev() {
         let pte_pa = table_pa + vpn[level] * 8;
         if let Some((cfg0, cfg2, addrs)) = pmp_regs {
-            // Implicit Sv39 PTW reads execute with S-mode physical privilege (1).
+            // Implicit Sv39/Sv48 PTW reads execute with S-mode physical privilege (1).
             if !check_pmp_access(cfg0, cfg2, addrs, pte_pa, 8, 1, BusAccessKind::Load) {
                 return Err(access_kind.access_fault());
             }
@@ -295,7 +321,7 @@ pub(crate) fn translate_vaddr_with_pt_track(
             continue;
         }
 
-        // Leaf PTE found at `level` (`2` = 1 GiB, `1` = 2 MiB, `0` = 4 KiB)
+        // Leaf PTE found at `level` (`3` = 512 GiB, `2` = 1 GiB, `1` = 2 MiB, `0` = 4 KiB)
         // 1. User / Supervisor privilege & SUM check
         match effective_priv {
             PrivMode::User => {
@@ -327,12 +353,14 @@ pub(crate) fn translate_vaddr_with_pt_track(
             return Err(access_kind.page_fault());
         }
 
-        // 3. Misaligned superpage check
+        // 3. Misaligned superpage check (`level > 0` requires low `level * 9` PPN bits == 0)
         let ppn = (pte >> 10) & SATP_PPN_MASK;
-        if level == 2 && (ppn & 0x3_FFFF) != 0 {
-            return Err(access_kind.page_fault());
-        }
-        if level == 1 && (ppn & 0x1FF) != 0 {
+        let super_ppn_mask = if level > 0 {
+            (1u64 << (level * 9)) - 1
+        } else {
+            0
+        };
+        if (ppn & super_ppn_mask) != 0 {
             return Err(access_kind.page_fault());
         }
 
@@ -356,11 +384,8 @@ pub(crate) fn translate_vaddr_with_pt_track(
         let tlb_hit = bus.cache.record_tlb_lookup(vpn_full, asid);
 
         // 6. Compose final physical address
-        let paddr = match level {
-            2 => ((ppn & !0x3_FFFF) << 12) | (vaddr & 0x3FFF_FFFF),
-            1 => ((ppn & !0x1FF) << 12) | (vaddr & 0x001F_FFFF),
-            _ => (ppn << 12) | (vaddr & 0xFFF),
-        };
+        let va_off_mask = (1u64 << (12 + level * 9)) - 1;
+        let paddr = ((ppn & !super_ppn_mask) << 12) | (vaddr & va_off_mask);
         return Ok((paddr, !tlb_hit));
     }
 
@@ -378,19 +403,22 @@ pub fn peek_translate_vaddr(
     if effective_priv == PrivMode::Machine || mode == SATP_MODE_BARE {
         return Some(vaddr);
     }
-    if mode != SATP_MODE_SV39 || !is_canonical_sv39(vaddr) {
-        return None;
-    }
+    let top_level: usize = match mode {
+        SATP_MODE_SV39 if is_canonical_sv39(vaddr) => 2,
+        SATP_MODE_SV48 if is_canonical_sv48(vaddr) => 3,
+        _ => return None,
+    };
 
     let root_ppn = satp & SATP_PPN_MASK;
     let vpn = [
         (vaddr >> 12) & 0x1FF,
         (vaddr >> 21) & 0x1FF,
         (vaddr >> 30) & 0x1FF,
+        (vaddr >> 39) & 0x1FF,
     ];
 
     let mut table_pa = root_ppn << 12;
-    for level in (0..=2usize).rev() {
+    for level in (0..=top_level).rev() {
         let pte_pa = table_pa + vpn[level] * 8;
         let pte = read_pte_phys(dram, pte_pa, MmuAccessKind::Load).ok()?;
         if (pte & PTE_RESERVED_HIGH_MASK) != 0 {
@@ -411,14 +439,16 @@ pub fn peek_translate_vaddr(
             continue;
         }
         let ppn = (pte >> 10) & SATP_PPN_MASK;
-        if (level == 2 && (ppn & 0x3_FFFF) != 0) || (level == 1 && (ppn & 0x1FF) != 0) {
+        let super_ppn_mask = if level > 0 {
+            (1u64 << (level * 9)) - 1
+        } else {
+            0
+        };
+        if (ppn & super_ppn_mask) != 0 {
             return None;
         }
-        let paddr = match level {
-            2 => ((ppn & !0x3_FFFF) << 12) | (vaddr & 0x3FFF_FFFF),
-            1 => ((ppn & !0x1FF) << 12) | (vaddr & 0x001F_FFFF),
-            _ => (ppn << 12) | (vaddr & 0xFFF),
-        };
+        let va_off_mask = (1u64 << (12 + level * 9)) - 1;
+        let paddr = ((ppn & !super_ppn_mask) << 12) | (vaddr & va_off_mask);
         return Some(paddr);
     }
     None
@@ -458,7 +488,7 @@ pub struct PageTableReport {
     pub hart_id: usize,
     /// Raw `satp` CSR value.
     pub satp: u64,
-    /// Active translation mode name (`"Bare"` or `"Sv39"`).
+    /// Active translation mode name (`"Bare"`, `"Sv39"`, or `"Sv48"`).
     pub mode: &'static str,
     /// Address Space Identifier (`satp[59:44]`).
     pub asid: u16,
@@ -501,19 +531,22 @@ fn push_or_coalesce_mapping(
 }
 
 #[inline]
-const fn canonicalize_sv39_va(raw_va_39: u64) -> u64 {
-    if (raw_va_39 & (1u64 << 38)) != 0 {
-        raw_va_39 | !((1u64 << 39) - 1)
+const fn canonicalize_va_bits(raw_va: u64, va_bits: u32) -> u64 {
+    let sign_bit = 1u64 << (va_bits - 1);
+    let mask = (1u64 << va_bits) - 1;
+    if (raw_va & sign_bit) != 0 {
+        raw_va | !mask
     } else {
-        raw_va_39 & ((1u64 << 39) - 1)
+        raw_va & mask
     }
 }
 
-fn walk_sv39_table_inspect(
+fn walk_page_table_inspect(
     dram: &Dram,
     table_pa: u64,
     level: u8,
-    va_prefix_39: u64,
+    va_bits: u32,
+    va_prefix: u64,
     leaf_count: &mut usize,
     mappings: &mut Vec<PageTableMapping>,
 ) {
@@ -535,26 +568,32 @@ fn walk_sv39_table_inspect(
             continue;
         }
 
-        let cur_va_39 = va_prefix_39 | (idx << shift);
+        let cur_va = va_prefix | (idx << shift);
         let ppn = (pte >> 10) & SATP_PPN_MASK;
 
         if !r && !x {
             if level > 0 {
-                walk_sv39_table_inspect(
+                walk_page_table_inspect(
                     dram,
                     ppn << 12,
                     level - 1,
-                    cur_va_39,
+                    va_bits,
+                    cur_va,
                     leaf_count,
                     mappings,
                 );
             }
         } else {
-            // Skip misaligned superpages since hardware would fault on them
-            if (level == 2 && (ppn & 0x3_FFFF) != 0) || (level == 1 && (ppn & 0x1FF) != 0) {
+            // Skip misaligned superpages (`level > 0` requires low `level * 9` PPN bits == 0)
+            let super_ppn_mask = if level > 0 {
+                (1u64 << ((level as u32) * 9)) - 1
+            } else {
+                0
+            };
+            if (ppn & super_ppn_mask) != 0 {
                 continue;
             }
-            let va = canonicalize_sv39_va(cur_va_39);
+            let va = canonicalize_va_bits(cur_va, va_bits);
             let pa = ppn << 12;
             let flags_raw = (pte & 0xFF) as u8;
             *leaf_count += 1;
@@ -563,31 +602,36 @@ fn walk_sv39_table_inspect(
     }
 }
 
-/// Walks the active `satp` root page table in `dram` without mutating any state or counters,
-/// returning a complete [`PageTableReport`].
+/// Walks the active `satp` root page table in `dram` (`Bare`, `Sv39`, or `Sv48`) without mutating
+/// any state or counters, returning a complete [`PageTableReport`].
 pub fn inspect_sv39_page_table(dram: &Dram, hart_id: usize, satp: u64) -> PageTableReport {
     let mode_num = satp >> SATP_MODE_SHIFT;
     let asid = ((satp >> 44) & 0xFFFF) as u16;
     let root_ppn = satp & SATP_PPN_MASK;
 
-    if mode_num != SATP_MODE_SV39 {
-        return PageTableReport {
-            hart_id,
-            satp,
-            mode: "Bare",
-            asid,
-            root_ppn,
-            leaf_pte_count: 0,
-            mappings: Vec::new(),
-        };
-    }
+    let (mode_name, top_level, va_bits) = match mode_num {
+        SATP_MODE_SV39 => ("Sv39", 2u8, 39u32),
+        SATP_MODE_SV48 => ("Sv48", 3u8, 48u32),
+        _ => {
+            return PageTableReport {
+                hart_id,
+                satp,
+                mode: "Bare",
+                asid,
+                root_ppn,
+                leaf_pte_count: 0,
+                mappings: Vec::new(),
+            };
+        }
+    };
 
     let mut leaf_pte_count = 0usize;
     let mut mappings = Vec::new();
-    walk_sv39_table_inspect(
+    walk_page_table_inspect(
         dram,
         root_ppn << 12,
-        2,
+        top_level,
+        va_bits,
         0,
         &mut leaf_pte_count,
         &mut mappings,
@@ -596,7 +640,7 @@ pub fn inspect_sv39_page_table(dram: &Dram, hart_id: usize, satp: u64) -> PageTa
     PageTableReport {
         hart_id,
         satp,
-        mode: "Sv39",
+        mode: mode_name,
         asid,
         root_ppn,
         leaf_pte_count,

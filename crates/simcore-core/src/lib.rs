@@ -6,13 +6,13 @@
 //!   `mstatus`/`sstatus` & `mie`/`sie` + live hardware `mip`/`sip`, `Sstc` (`stimecmp` / `menvcfg.STCE`),
 //!   16-entry Hardware `PMP` (`pmpcfg0`/`pmpcfg2`/`pmpaddr0..15`), Direct & Vectored `mtvec`/`stvec`,
 //!   `WFI` sleep/wakeup, per-privilege cycle accounting, and `LR/SC` reservation tracking.
-//! - **Sv39 Hardware MMU & Non-Intrusive OS Introspector ([`mmu`])**: Canonical 39-bit VA check,
-//!   3-level PTW (`1 GiB` / `2 MiB` / `4 KiB`), misaligned superpage detection, `U`/`SUM`/`MXR`/`MPRV`,
-//!   hardware `A`/`D` bit updates, PMP enforcement on PTW & data/fetch, `TlbProfiler` integration,
-//!   and side-effect-free [`Machine::inspect_sv39_mappings`].
-//! - **Spec-Accurate RV64IMAC + RVA22/RVA23 Execution ([`exec`])**: RV64I + RV64M + RV64A + RVC +
-//!   all 34 ratified `Zba`/`Zbb`/`Zicond` instructions + Zicsr + Zifencei + `GoldfishRtc` (`0x0010_1000`) +
-//!   `SiFive Test` Finisher MMIO (`0x0010_0000`).
+//! - **Sv39 & Sv48 Hardware MMU & Non-Intrusive OS Introspector ([`mmu`])**: Canonical 39-bit &
+//!   48-bit VA checks, 3-level & 4-level PTW (`512 GiB` / `1 GiB` / `2 MiB` / `4 KiB`), misaligned
+//!   superpage detection, `U`/`SUM`/`MXR`/`MPRV`, hardware `A`/`D` bit updates, PMP enforcement on
+//!   PTW & data/fetch, `TlbProfiler` integration, and side-effect-free [`Machine::inspect_sv39_mappings`].
+//! - **Spec-Accurate RV64IMAC + RVA22/RVA23 (`B` = `Zba`+`Zbb`+`Zbs`, `Zicond`) Execution ([`exec`])**:
+//!   RV64I + RV64M + RV64A + RVC + all 42 ratified `Zba`/`Zbb`/`Zbs`/`Zicond` instructions + Zicsr +
+//!   Zifencei + `GoldfishRtc` (`0x0010_1000`) + `VirtioRng` (`0x1000_2000`) + `SiFive Test` Finisher (`0x0010_0000`).
 //! - **Built-in `SimSBI` v0.2/v1.0 Firmware ([`sbi`])**: Legacy `0x00..0x08`, Base `0x10`,
 //!   `TIME`, `sPI` IPI, `RFENCE`, `HSM` SMP boot (`hart_start`/`stop`/`get_status`), and `SRST`.
 //! - **Basic-Block Decode Cache & Macro-Op Fusion ([`decode_cache`])**: Direct-mapped 16-instruction
@@ -73,9 +73,10 @@ pub use machine::{
     StopReason, TrapRecord, MAX_TRAP_LOG_ENTRIES,
 };
 pub use mmu::{
-    effective_data_priv, format_pte_flags, inspect_sv39_page_table, is_canonical_sv39,
-    peek_translate_vaddr, pmp_allows_full_4k_page, translate_vaddr, MmuAccessKind,
-    PageTableMapping, PageTableReport, PTE_A, PTE_D, PTE_G, PTE_R, PTE_U, PTE_V, PTE_W, PTE_X,
+    effective_data_priv, extract_vpn_for_satp, format_pte_flags, inspect_sv39_page_table,
+    is_canonical_sv39, is_canonical_sv48, peek_translate_vaddr, pmp_allows_full_4k_page,
+    translate_vaddr, MmuAccessKind, PageTableMapping, PageTableReport, PTE_A, PTE_D, PTE_G, PTE_R,
+    PTE_U, PTE_V, PTE_W, PTE_X,
 };
 pub use sbi::{
     handle_sbi_ecall, is_modern_sbi_eid, is_supported_sbi_eid, MachineExit, SbiOutcome,
@@ -94,17 +95,17 @@ mod tests {
         NS_PER_MTIME_TICK, PLIC_BASE, PLIC_SCLAIM_OFFSET, PLIC_SENABLE_OFFSET,
         PLIC_STHRESHOLD_OFFSET, PMP_L, PMP_R, PMP_W, PMP_X, RTC_ALARM_HIGH, RTC_ALARM_LOW,
         RTC_BASE, RTC_CLEAR_INTERRUPT, RTC_IRQ, RTC_IRQ_ENABLED, RTC_TIME_HIGH, RTC_TIME_LOW,
-        SECTOR_SIZE, UART0_BASE, UART0_IRQ, VIRTIO0_BASE, VIRTIO_DMA_CMD, VIRTIO_DMA_PADDR_HIGH,
-        VIRTIO_DMA_PADDR_LOW, VIRTIO_DMA_SECTOR_LOW,
+        SECTOR_SIZE, UART0_BASE, UART0_IRQ, VIRTIO0_BASE, VIRTIO1_BASE, VIRTIO_DMA_CMD,
+        VIRTIO_DMA_PADDR_HIGH, VIRTIO_DMA_PADDR_LOW, VIRTIO_DMA_SECTOR_LOW,
     };
     use simcore_isa::{
         encode_u32, Exception, Instr, Interrupt, PrivMode, CSR_CYCLE, CSR_MCAUSE, CSR_MCOUNTEREN,
-        CSR_MEDELEG, CSR_MENVCFG, CSR_MEPC, CSR_MHARTID, CSR_MIE, CSR_MISA, CSR_MSTATUS,
+        CSR_MEDELEG, CSR_MENVCFG, CSR_MEPC, CSR_MHARTID, CSR_MIE, CSR_MIP, CSR_MISA, CSR_MSTATUS,
         CSR_MTVEC, CSR_PMPADDR0, CSR_PMPCFG0, CSR_SATP, CSR_SCAUSE, CSR_SCOUNTEREN, CSR_SEPC,
         CSR_SIE, CSR_SIP, CSR_SSTATUS, CSR_STIMECMP, CSR_STVEC, CSR_TIME, MIE_MTIE, MIE_SEIE,
-        MIE_SSIE, MIE_STIE, SATP_MODE_SHIFT, SATP_MODE_SV39, STATUS_MIE, STATUS_MPP_MASK,
-        STATUS_MPP_SHIFT, STATUS_MPRV, STATUS_MXR, STATUS_SIE, STATUS_SUM, STATUS_TSR, STATUS_TVM,
-        STATUS_TW, TRAP_INTERRUPT_BIT,
+        MIE_SSIE, MIE_STIE, SATP_MODE_SHIFT, SATP_MODE_SV39, SATP_MODE_SV48, STATUS_MIE,
+        STATUS_MPP_MASK, STATUS_MPP_SHIFT, STATUS_MPRV, STATUS_MXR, STATUS_SIE, STATUS_SUM,
+        STATUS_TSR, STATUS_TVM, STATUS_TW, TRAP_INTERRUPT_BIT,
     };
 
     /// Encodes a slice of 32-bit `Instr`s into little-endian bytes for test loading.
@@ -3890,5 +3891,435 @@ mod tests {
         assert_eq!(dst.pmpcfg2, 0);
         assert_eq!(dst.pmpaddr, [0; 16]);
         assert!(!dst.pmp_active);
+    }
+
+    // ========================================================================
+    // 12. Wave 5B: Ratified `Zbs` (8 Ops), 4-Level `Sv48` MMU & `VirtioRng`
+    // ========================================================================
+
+    #[test]
+    fn test_zbs_all_8_single_bit_instructions_and_superloop_lockstep() {
+        let out_base = DRAM_BASE + 0x9000;
+        let mut instrs = Vec::new();
+        let loop_idx = instrs.len();
+
+        let mut emit_slot = |slot: usize, op: Instr| {
+            instrs.push(op);
+            instrs.push(Instr::Sd {
+                rs1: 9,
+                rs2: 10,
+                offset: (slot * 8) as i64,
+            });
+        };
+
+        // x11 = 0x8000_0000_0000_00A5 (bit 63=1, bit 7=1, bit 5=1, bit 2=1, bit 0=1)
+        // x12 = 63
+        // x13 = 64 + 7 = 71 (`& 63 == 7` -> verifies 6-bit masking on register index!)
+        // x14 = 12 (originally 0)
+        emit_slot(0, Instr::Bclr { rd: 10, rs1: 11, rs2: 12 }); // clear bit 63
+        emit_slot(1, Instr::Bclr { rd: 10, rs1: 11, rs2: 13 }); // clear bit 7 (71 & 63)
+        emit_slot(2, Instr::Bclri { rd: 10, rs1: 11, shamt: 5 }); // clear bit 5
+        emit_slot(3, Instr::Bext { rd: 10, rs1: 11, rs2: 12 }); // extract bit 63 == 1
+        emit_slot(4, Instr::Bext { rd: 10, rs1: 11, rs2: 14 }); // extract bit 12 == 0
+        emit_slot(5, Instr::Bexti { rd: 10, rs1: 11, shamt: 7 }); // extract bit 7 == 1
+        emit_slot(6, Instr::Bexti { rd: 10, rs1: 11, shamt: 6 }); // extract bit 6 == 0
+        emit_slot(7, Instr::Binv { rd: 10, rs1: 11, rs2: 13 }); // invert bit 7 (1 -> 0)
+        emit_slot(8, Instr::Binvi { rd: 10, rs1: 11, shamt: 63 }); // invert bit 63 (1 -> 0)
+        emit_slot(9, Instr::Binvi { rd: 10, rs1: 11, shamt: 12 }); // invert bit 12 (0 -> 1)
+        emit_slot(10, Instr::Bset { rd: 10, rs1: 11, rs2: 14 }); // set bit 12
+        emit_slot(11, Instr::Bseti { rd: 10, rs1: 11, shamt: 31 }); // set bit 31
+
+        instrs.push(Instr::Addi { rd: 8, rs1: 8, imm: -1 });
+        let br_idx = instrs.len();
+        instrs.push(Instr::Bne {
+            rs1: 8,
+            rs2: 0,
+            offset: -(((br_idx - loop_idx) as i64) * 4),
+        });
+        instrs.push(Instr::Ebreak);
+
+        let prog = assemble_words(&instrs);
+        let run_zbs = |enable_dc: bool| -> Machine {
+            let mut m = Machine::new(
+                MachineConfig::default()
+                    .with_dram_size(2 * 1024 * 1024)
+                    .with_decode_cache(enable_dc),
+            );
+            m.load_flat_binary(DRAM_BASE, &prog).unwrap();
+            m.harts[0].write_gpr(8, 10);
+            m.harts[0].write_gpr(9, out_base);
+            m.harts[0].write_gpr(11, 0x8000_0000_0000_00A5);
+            m.harts[0].write_gpr(12, 63);
+            m.harts[0].write_gpr(13, 71);
+            m.harts[0].write_gpr(14, 12);
+            let out = m.run_steps(2000);
+            assert!(matches!(out.reason, StopReason::Exited(MachineExit::Ebreak { .. })));
+            m
+        };
+
+        let m_ref = run_zbs(false);
+        let m_dut = run_zbs(true);
+
+        assert_eq!(m_ref.cycles, m_dut.cycles);
+        assert_eq!(m_ref.total_instret, m_dut.total_instret);
+        assert_eq!(m_ref.harts[0].gpr, m_dut.harts[0].gpr);
+        assert_eq!(m_ref.bus.dram.as_slice(), m_dut.bus.dram.as_slice());
+
+        let base = 0x8000_0000_0000_00A5u64;
+        let rd_slot = |s: usize| {
+            m_dut
+                .bus
+                .dram
+                .read64((out_base - DRAM_BASE) as usize + s * 8)
+                .unwrap()
+        };
+        assert_eq!(rd_slot(0), base & !(1u64 << 63));
+        assert_eq!(rd_slot(1), base & !(1u64 << 7));
+        assert_eq!(rd_slot(2), base & !(1u64 << 5));
+        assert_eq!(rd_slot(3), 1);
+        assert_eq!(rd_slot(4), 0);
+        assert_eq!(rd_slot(5), 1);
+        assert_eq!(rd_slot(6), 0);
+        assert_eq!(rd_slot(7), base ^ (1u64 << 7));
+        assert_eq!(rd_slot(8), base ^ (1u64 << 63));
+        assert_eq!(rd_slot(9), base ^ (1u64 << 12));
+        assert_eq!(rd_slot(10), base | (1u64 << 12));
+        assert_eq!(rd_slot(11), base | (1u64 << 31));
+    }
+
+    #[test]
+    fn test_sv48_four_level_page_table_high_half_va_superpages_faults_and_inspector() {
+        // Verify canonical 48-bit boundary checks first
+        assert!(is_canonical_sv48(0x0000_7FFF_FFFF_FFFF));
+        assert!(is_canonical_sv48(0xFFFF_8000_0000_0000));
+        assert!(is_canonical_sv48(0xFFFF_8000_8000_0000));
+        assert!(!is_canonical_sv48(0x0000_8000_0000_0000));
+        assert!(!is_canonical_sv48(0xFFFF_7FFF_FFFF_FFFF));
+
+        // Build a 4-level Sv48 page table (`SATP_MODE_SV48 = 9`, `ASID = 0x2A`):
+        // - High-half 4KiB code page: `0xFFFF_8000_8000_0000` (`VPN[3]=256, VPN[2]=2, VPN[1]=0, VPN[0]=0`)
+        // - High-half 4KiB data page: `0xFFFF_8000_8000_1000` (`VPN[3]=256, VPN[2]=2, VPN[1]=0, VPN[0]=1`, initial A=0, D=0!)
+        // - Low-half 2MiB megapage:   `0x0000_0010_0020_0000` (`VPN[3]=0, VPN[2]=64, VPN[1]=1` -> PA `0x8020_0000`)
+        // - Misaligned 512GiB terapage at `VPN[3]=1` (`0x0000_0080_0000_0000` with non-zero PPN[0]=1 -> must fault!)
+        let high_code_va = 0xFFFF_8000_8000_0000u64;
+        let high_data_va = 0xFFFF_8000_8000_1000u64;
+        let mega_va = 0x0000_0010_0020_0000u64;
+        let misaligned_tera_va = 0x0000_0080_0000_0000u64;
+        let non_canonical_va = 0x0000_8000_8000_0000u64;
+
+        let setup_sv48_machine = |enable_dc: bool| -> Machine {
+            let mut m = Machine::new(
+                MachineConfig::default()
+                    .with_boot_mode(PrivMode::Supervisor)
+                    .with_dram_size(8 * 1024 * 1024)
+                    .with_decode_cache(enable_dc)
+                    .with_halt_on_ebreak(true),
+            );
+
+            let l3_root = DRAM_BASE + 0x10_000;
+            let l2_high = DRAM_BASE + 0x11_000;
+            let l1_high = DRAM_BASE + 0x12_000;
+            let l0_high = DRAM_BASE + 0x13_000;
+            let l2_low = DRAM_BASE + 0x14_000;
+            let l1_low = DRAM_BASE + 0x15_000;
+
+            let code_pa = DRAM_BASE + 0x40_000;
+            let data_pa = DRAM_BASE + 0x41_000;
+            let mega_pa = DRAM_BASE + 0x20_0000; // 2 MiB-aligned physical address!
+
+            let write_pte = |m: &mut Machine, table_pa: u64, idx: u64, target_pa: u64, flags: u64| {
+                let pte = ((target_pa >> 12) << 10) | flags;
+                m.bus
+                    .dram
+                    .write64((table_pa + idx * 8 - DRAM_BASE) as usize, pte)
+                    .unwrap();
+            };
+
+            // High-half 4-level chain: L3[256] -> L2[2] -> L1[0] -> L0[0..=1]
+            write_pte(&mut m, l3_root, 256, l2_high, PTE_V);
+            write_pte(&mut m, l2_high, 2, l1_high, PTE_V);
+            write_pte(&mut m, l1_high, 0, l0_high, PTE_V);
+            write_pte(&mut m, l0_high, 0, code_pa, PTE_V | PTE_R | PTE_X);
+            write_pte(&mut m, l0_high, 1, data_pa, PTE_V | PTE_R | PTE_W);
+
+            // Low-half 2 MiB megapage: L3[0] -> L2[64] -> L1[1] (leaf!)
+            write_pte(&mut m, l3_root, 0, l2_low, PTE_V);
+            write_pte(&mut m, l2_low, 64, l1_low, PTE_V);
+            write_pte(&mut m, l1_low, 1, mega_pa, PTE_V | PTE_R | PTE_W | PTE_A | PTE_D);
+
+            // Misaligned 512 GiB terapage at L3[1] (`PPN` has low bits != 0)
+            write_pte(
+                &mut m,
+                l3_root,
+                1,
+                DRAM_BASE + 0x1000,
+                PTE_V | PTE_R | PTE_A,
+            );
+
+            // Seed megapage word at `mega_pa + 0x1238`
+            m.bus
+                .dram
+                .write64((mega_pa + 0x1238 - DRAM_BASE) as usize, 0x4848_5356_3438_0001)
+                .unwrap();
+
+            let satp_val = (SATP_MODE_SV48 << SATP_MODE_SHIFT) | (0x2Au64 << 44) | (l3_root >> 12);
+            // Verify `CSR_SATP` WARL write accepts `SATP_MODE_SV48` (`9`)!
+            assert!(m.harts[0].csrs.write_unchecked(CSR_SATP, satp_val, 0));
+            assert_eq!(m.harts[0].csrs.satp, satp_val);
+
+            // Direct translation checks for non-canonical & misaligned 512 GiB terapage faults
+            assert_eq!(
+                translate_vaddr(
+                    &mut m.bus,
+                    non_canonical_va,
+                    MmuAccessKind::Load,
+                    PrivMode::Supervisor,
+                    m.harts[0].csrs.mstatus,
+                    satp_val
+                ),
+                Err(Exception::LoadPageFault)
+            );
+            assert_eq!(
+                translate_vaddr(
+                    &mut m.bus,
+                    misaligned_tera_va,
+                    MmuAccessKind::Load,
+                    PrivMode::Supervisor,
+                    m.harts[0].csrs.mstatus,
+                    satp_val
+                ),
+                Err(Exception::LoadPageFault)
+            );
+            assert_eq!(
+                peek_translate_vaddr(
+                    &m.bus.dram,
+                    high_code_va + 0x24,
+                    satp_val,
+                    PrivMode::Supervisor
+                ),
+                Some(code_pa + 0x24)
+            );
+
+            // Run a 150-iteration S-mode loop AT high-half 48-bit VA `0xFFFF_8000_8000_0000`
+            // exercising `SoftTlb` (`uITLB` + `uDTLB`), `Zbs`, `SfenceVma` selective 36-bit VPN flush,
+            // and reading from the 2 MiB megapage (`(mega_va + 0x1000) + 0x238`)!
+            let prog = assemble_words(&[
+                // x10 = *(u64*)((mega_va + 0x1000) + 0x238)
+                Instr::Ld {
+                    rd: 10,
+                    rs1: 20,
+                    offset: 0x238,
+                },
+                // Selective sfence.vma on high_data_va (36-bit VPN!) before loop
+                Instr::SfenceVma { rs1: 21, rs2: 0 },
+                // loop (150 iterations): read/add/store at `high_data_va`, toggle bit 16 via Zbs `binvi`
+                Instr::Ld {
+                    rd: 6,
+                    rs1: 21,
+                    offset: 0,
+                },
+                Instr::Add {
+                    rd: 6,
+                    rs1: 6,
+                    rs2: 22,
+                },
+                Instr::Binvi {
+                    rd: 6,
+                    rs1: 6,
+                    shamt: 16,
+                },
+                Instr::Sd {
+                    rs1: 21,
+                    rs2: 6,
+                    offset: 0,
+                },
+                Instr::Add {
+                    rd: 10,
+                    rs1: 10,
+                    rs2: 6,
+                },
+                Instr::Addi {
+                    rd: 22,
+                    rs1: 22,
+                    imm: -1,
+                },
+                Instr::Bne {
+                    rs1: 22,
+                    rs2: 0,
+                    offset: -24,
+                },
+                Instr::Ebreak,
+            ]);
+
+            m.load_flat_binary(code_pa, &prog).unwrap();
+            m.harts[0].pc = high_code_va;
+            m.harts[0].write_gpr(20, mega_va + 0x1000);
+            m.harts[0].write_gpr(21, high_data_va);
+            m.harts[0].write_gpr(22, 150);
+            m.bus.cache.reset_stats();
+
+            let out = m.run_steps(5000);
+            assert!(matches!(out.reason, StopReason::Exited(MachineExit::Ebreak { .. })));
+            m
+        };
+
+        let m_ref = setup_sv48_machine(false);
+        let m_dut = setup_sv48_machine(true);
+
+        assert_eq!(m_ref.cycles, m_dut.cycles);
+        assert_eq!(m_ref.total_instret, m_dut.total_instret);
+        assert_eq!(m_ref.harts[0].gpr, m_dut.harts[0].gpr);
+        assert_eq!(m_ref.bus.dram.as_slice(), m_dut.bus.dram.as_slice());
+        assert_eq!(m_ref.bus.cache.tlb.stats, m_dut.bus.cache.tlb.stats);
+        assert_eq!(m_ref.bus.cache.l1i.stats, m_dut.bus.cache.l1i.stats);
+        assert_eq!(m_ref.bus.cache.l1d.stats, m_dut.bus.cache.l1d.stats);
+        assert_eq!(m_ref.bus.cache.l2.stats, m_dut.bus.cache.l2.stats);
+
+        // Verify non-intrusive page table inspector reports `"Sv48"` and lists both low-half & high-half mappings
+        let report = m_dut.inspect_sv39_mappings(0);
+        assert_eq!(report.mode, "Sv48");
+        assert_eq!(report.asid, 0x2A);
+        assert_eq!(report.leaf_pte_count, 3); // 1x 2MiB megapage + 2x 4KiB high-half pages (misaligned terapage skipped!)
+        assert!(report
+            .mappings
+            .iter()
+            .any(|e| e.va_start == mega_va && e.level == 1 && e.size_bytes == 2 * 1024 * 1024));
+        assert!(report
+            .mappings
+            .iter()
+            .any(|e| e.va_start == high_code_va && e.level == 0));
+        assert!(report
+            .mappings
+            .iter()
+            .any(|e| e.va_start == high_data_va && e.level == 0 && e.flags_str.starts_with("DA")));
+    }
+
+    #[test]
+    fn test_virtio_rng_entropy_mmio_and_core_snapshot_roundtrip() {
+        let mut m = Machine::new(MachineConfig::default().with_halt_on_ebreak(true));
+        m.bus.virtio_rng.set_seed(0x1337_C0DE_CAFE_F00D);
+
+        // Read 3 consecutive 64-bit SplitMix64 entropy words from `VIRTIO1_BASE + 0x100`
+        let prog = assemble_words(&[
+            Instr::Ld {
+                rd: 11,
+                rs1: 20,
+                offset: 0x100,
+            },
+            Instr::Ld {
+                rd: 12,
+                rs1: 20,
+                offset: 0x100,
+            },
+            Instr::Ld {
+                rd: 13,
+                rs1: 20,
+                offset: 0x100,
+            },
+            Instr::Xor {
+                rd: 10,
+                rs1: 12,
+                rs2: 13,
+            },
+            Instr::Ebreak,
+        ]);
+
+        m.load_flat_binary(DRAM_BASE, &prog).unwrap();
+        m.harts[0].write_gpr(20, VIRTIO1_BASE);
+
+        // Execute the first entropy read (`x11`), then capture both full and lightweight snapshots!
+        let step1 = m.step_cycle();
+        assert!(step1.exit.is_none());
+        let first_entropy = m.harts[0].read_gpr(11);
+        assert_ne!(first_entropy, 0);
+        assert_eq!(m.bus.virtio_rng.bytes_generated(), 8);
+
+        let full_snap = m.export_core_snapshot();
+        let light_snap = m.export_lightweight_snapshot();
+        assert_eq!(full_snap.virtio_rng, light_snap.virtio_rng);
+
+        let out_first = m.run_steps(20);
+        let r12_first = m.harts[0].read_gpr(12);
+        let r13_first = m.harts[0].read_gpr(13);
+        assert_ne!(r12_first, first_entropy);
+        assert_ne!(r13_first, r12_first);
+
+        // Restore snapshot taken after word 1 and verify words 2 & 3 replay bit-for-bit!
+        m.restore_core_snapshot(&full_snap);
+        assert_eq!(m.bus.virtio_rng.bytes_generated(), 8);
+        let out_replay = m.run_steps(20);
+        assert_eq!(out_first, out_replay);
+        assert_eq!(m.harts[0].read_gpr(12), r12_first);
+        assert_eq!(m.harts[0].read_gpr(13), r13_first);
+    }
+
+    #[test]
+    fn test_audit_mip_rmw_no_seip_latch_and_sbi_rfence_validation() {
+        let mut m = Machine::new(MachineConfig::default().with_halt_on_ebreak(true));
+
+        // 1. Trigger live PLIC `SEIP` via UART RX byte + `stimecmp = 0` (`Sstc` `STIP` high),
+        //    then execute M-mode `csrrsi rd, mip, 2` (set `SSIP` while `SEIP` & `STIP` are live!).
+        //    Verify `rd` observes `SEIP | STIP`, while `mip_sw` ONLY sets `SSIP` (does NOT latch
+        //    hardware `SEIP` or read-only `Sstc` `STIP`)!
+        m.bus
+            .write_u32(PLIC_BASE + (UART0_IRQ * 4) as u64, 1)
+            .unwrap();
+        m.bus
+            .write_u32(PLIC_BASE + PLIC_SENABLE_OFFSET, 1 << UART0_IRQ)
+            .unwrap();
+        m.bus
+            .write_u32(PLIC_BASE + PLIC_STHRESHOLD_OFFSET, 0)
+            .unwrap();
+        m.bus.write_u8(UART0_BASE + 1, 1).unwrap(); // Enable UART RX interrupt (IER_RX)
+        m.bus.uart.push_rx(b"X");
+        let _ = m.bus.sync_irqs();
+        m.harts[0].csrs.stimecmp = 0;
+
+        let prog = assemble_words(&[
+            Instr::Csrrsi {
+                rd: 20,
+                zimm: MIE_SSIE as u8,
+                csr: CSR_MIP,
+            },
+            // Test SimSBI `SBI_EID_RFENCE` with out-of-range `hart_mask_base = 99` -> `SBI_ERR_INVALID_PARAM`
+            Instr::Lui {
+                rd: 17,
+                imm: ((SBI_EID_RFENCE + 0x800) & !0xFFF) as i32 as i64,
+            },
+            Instr::Addiw {
+                rd: 17,
+                rs1: 17,
+                imm: ((SBI_EID_RFENCE as i32) << 20 >> 20) as i64,
+            },
+            Instr::Addi {
+                rd: 16,
+                rs1: 0,
+                imm: 0,
+            },
+            Instr::Addi {
+                rd: 10,
+                rs1: 0,
+                imm: 1,
+            },
+            Instr::Addi {
+                rd: 11,
+                rs1: 0,
+                imm: 99,
+            },
+            Instr::Ecall,
+            Instr::Ebreak,
+        ]);
+        m.load_flat_binary(DRAM_BASE, &prog).unwrap();
+        let out = m.run_steps(30);
+        assert!(matches!(out.reason, StopReason::Exited(MachineExit::Ebreak { .. })));
+
+        // `x20` read live `SEIP | STIP`
+        let old_mip = m.harts[0].read_gpr(20);
+        assert_ne!(old_mip & MIE_SEIE, 0);
+        assert_ne!(old_mip & MIE_STIE, 0);
+        // `mip_sw` ONLY latched `SSIP` — NOT `SEIP` and NOT `STIP`!
+        assert_eq!(m.harts[0].csrs.mip_sw, MIE_SSIE);
+        // `a0` returned `SBI_ERR_INVALID_PARAM` for out-of-bounds `hart_mask_base`!
+        assert_eq!(m.harts[0].read_gpr(10), SBI_ERR_INVALID_PARAM as u64);
     }
 }

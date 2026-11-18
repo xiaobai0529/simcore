@@ -149,6 +149,18 @@ pub fn builtin_asm_labs() -> Vec<LabSpec> {
             required_harts: 1,
             max_cycles: 180_000,
         },
+        LabSpec {
+            id: "lab11_sv48_virtio_rng",
+            number: 11,
+            title: "Lab 11: Sv48 四级页表虚存、Zbs 位图页框分配与 VirtIO-RNG 熵源",
+            category: "服务器级虚存架构 / Sv48 & Zbs & RNG",
+            description: "基于 Zbs 单比特指令实现物理页框位图分配器，构建四级 Sv48 页表 (SATP MODE=9) 跳转至 48 位高半核虚址 0xFFFF800080000000，并读取 VirtIO-RNG 硬件熵源生成 KASLR 种子。",
+            path: "labs/lab11_sv48_virtio_rng/kernel.S",
+            source: include_str!("../../../labs/lab11_sv48_virtio_rng/kernel.S"),
+            expected_uart: "[PASS] Lab11: Sv48 4-Level Paging, Zbs Bitmap & VirtIO-RNG Entropy Verified!",
+            required_harts: 1,
+            max_cycles: 150_000,
+        },
     ]
 }
 
