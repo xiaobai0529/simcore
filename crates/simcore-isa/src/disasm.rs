@@ -383,5 +383,15 @@ pub fn disassemble(pc: u64, decoded: &DecodedInstr) -> String {
         Instr::CzeroNez { rd, rs1, rs2 } => {
             format!("czero.nez {}, {}, {}", r(rd), r(rs1), r(rs2))
         }
+
+        // RVA22/RVA23 Zbs
+        Instr::Bclr { rd, rs1, rs2 } => format!("bclr {}, {}, {}", r(rd), r(rs1), r(rs2)),
+        Instr::Bext { rd, rs1, rs2 } => format!("bext {}, {}, {}", r(rd), r(rs1), r(rs2)),
+        Instr::Binv { rd, rs1, rs2 } => format!("binv {}, {}, {}", r(rd), r(rs1), r(rs2)),
+        Instr::Bset { rd, rs1, rs2 } => format!("bset {}, {}, {}", r(rd), r(rs1), r(rs2)),
+        Instr::Bclri { rd, rs1, shamt } => format!("bclri {}, {}, {}", r(rd), r(rs1), shamt),
+        Instr::Bexti { rd, rs1, shamt } => format!("bexti {}, {}, {}", r(rd), r(rs1), shamt),
+        Instr::Binvi { rd, rs1, shamt } => format!("binvi {}, {}, {}", r(rd), r(rs1), shamt),
+        Instr::Bseti { rd, rs1, shamt } => format!("bseti {}, {}, {}", r(rd), r(rs1), shamt),
     }
 }

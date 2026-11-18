@@ -454,6 +454,26 @@ pub enum Instr {
     CzeroEqz { rd: u8, rs1: u8, rs2: u8 },
     /// Conditional Zero if Non-Zero (`czero.nez`: `rd = (rs2 != 0) ? 0 : rs1`)
     CzeroNez { rd: u8, rs1: u8, rs2: u8 },
+
+    // ========================================================================
+    // RVA22/RVA23 Zbs — Single-Bit Manipulation Extension (8 instructions)
+    // ========================================================================
+    /// Single-Bit Clear, Register (`bclr`: `rd = rs1 & !(1 << (rs2 & 63))`)
+    Bclr { rd: u8, rs1: u8, rs2: u8 },
+    /// Single-Bit Extract, Register (`bext`: `rd = (rs1 >> (rs2 & 63)) & 1`)
+    Bext { rd: u8, rs1: u8, rs2: u8 },
+    /// Single-Bit Invert, Register (`binv`: `rd = rs1 ^ (1 << (rs2 & 63))`)
+    Binv { rd: u8, rs1: u8, rs2: u8 },
+    /// Single-Bit Set, Register (`bset`: `rd = rs1 | (1 << (rs2 & 63))`)
+    Bset { rd: u8, rs1: u8, rs2: u8 },
+    /// Single-Bit Clear, Immediate (`bclri`, `shamt` in `0..64`)
+    Bclri { rd: u8, rs1: u8, shamt: u8 },
+    /// Single-Bit Extract, Immediate (`bexti`, `shamt` in `0..64`)
+    Bexti { rd: u8, rs1: u8, shamt: u8 },
+    /// Single-Bit Invert, Immediate (`binvi`, `shamt` in `0..64`)
+    Binvi { rd: u8, rs1: u8, shamt: u8 },
+    /// Single-Bit Set, Immediate (`bseti`, `shamt` in `0..64`)
+    Bseti { rd: u8, rs1: u8, shamt: u8 },
 }
 
 impl Instr {
@@ -606,7 +626,15 @@ impl Instr {
             | Self::OrcB { rd, .. }
             | Self::Rev8 { rd, .. }
             | Self::CzeroEqz { rd, .. }
-            | Self::CzeroNez { rd, .. } => Some(rd),
+            | Self::CzeroNez { rd, .. }
+            | Self::Bclr { rd, .. }
+            | Self::Bext { rd, .. }
+            | Self::Binv { rd, .. }
+            | Self::Bset { rd, .. }
+            | Self::Bclri { rd, .. }
+            | Self::Bexti { rd, .. }
+            | Self::Binvi { rd, .. }
+            | Self::Bseti { rd, .. } => Some(rd),
 
             Self::Beq { .. }
             | Self::Bne { .. }
@@ -751,7 +779,15 @@ impl Instr {
             | Self::OrcB { rs1, .. }
             | Self::Rev8 { rs1, .. }
             | Self::CzeroEqz { rs1, .. }
-            | Self::CzeroNez { rs1, .. } => Some(rs1),
+            | Self::CzeroNez { rs1, .. }
+            | Self::Bclr { rs1, .. }
+            | Self::Bext { rs1, .. }
+            | Self::Binv { rs1, .. }
+            | Self::Bset { rs1, .. }
+            | Self::Bclri { rs1, .. }
+            | Self::Bexti { rs1, .. }
+            | Self::Binvi { rs1, .. }
+            | Self::Bseti { rs1, .. } => Some(rs1),
 
             Self::Lui { .. }
             | Self::Auipc { .. }
@@ -851,7 +887,11 @@ impl Instr {
             | Self::Ror { rs2, .. }
             | Self::Rorw { rs2, .. }
             | Self::CzeroEqz { rs2, .. }
-            | Self::CzeroNez { rs2, .. } => Some(rs2),
+            | Self::CzeroNez { rs2, .. }
+            | Self::Bclr { rs2, .. }
+            | Self::Bext { rs2, .. }
+            | Self::Binv { rs2, .. }
+            | Self::Bset { rs2, .. } => Some(rs2),
 
             _ => None,
         }

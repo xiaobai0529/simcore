@@ -2,14 +2,15 @@
 //!
 //! Produces a standards-compliant big-endian Devicetree Blob (`0xd00dfeed` magic, version `17`,
 //! last compatible version `16`) describing the QEMU-`virt` compatible SimCore machine:
-//! - Hart 0 `rv64imac_zicsr_zifencei` CPU with `riscv,sv39` MMU and `riscv,cpu-intc`
+//! - Hart 0 `rv64imac_zba_zbb_zbs_zicond_zicsr_zifencei_sstc` CPU with `riscv,sv39` MMU and `riscv,cpu-intc`
 //! - Main physical memory (`memory@<dram_base>`)
 //! - `/chosen` node carrying kernel `bootargs` and `stdout-path`
-//! - `/soc` simple-bus containing `rtc@101000`, `clint@2000000`, `plic@c000000`, `serial@10000000`, and `virtio_mmio@10001000`
+//! - `/soc` simple-bus containing `rtc@101000`, `clint@2000000`, `plic@c000000`, `serial@10000000`, `virtio_mmio@10001000`, and `virtio_mmio@10002000`
 
 use crate::{
     CLINT_BASE, CLINT_SIZE, PLIC_BASE, PLIC_SIZE, RTC_BASE, RTC_IRQ, RTC_SIZE, UART0_BASE,
-    UART0_IRQ, UART0_SIZE, VIRTIO0_BASE, VIRTIO0_IRQ, VIRTIO0_SIZE,
+    UART0_IRQ, UART0_SIZE, VIRTIO0_BASE, VIRTIO0_IRQ, VIRTIO0_SIZE, VIRTIO1_BASE, VIRTIO1_IRQ,
+    VIRTIO1_SIZE,
 };
 
 /// Big-endian Flattened Device Tree magic number (`0xd00dfeed`).
@@ -246,7 +247,10 @@ pub fn build_virt_dtb_smp(
         b.prop_u32("reg", hart as u32);
         b.prop_str("status", "okay");
         b.prop_str("compatible", "riscv");
-        b.prop_str("riscv,isa", "rv64imac_zicsr_zifencei");
+        b.prop_str(
+            "riscv,isa",
+            "rv64imac_zba_zbb_zbs_zicond_zicsr_zifencei_sstc",
+        );
         b.prop_str("mmu-type", "riscv,sv39");
 
         b.begin_node("interrupt-controller");
@@ -305,12 +309,20 @@ pub fn build_virt_dtb_smp(
     b.prop_u32("interrupts", UART0_IRQ);
     b.end_node();
 
-    // `/soc/virtio_mmio@10001000`
+    // `/soc/virtio_mmio@10001000` (VirtIO0 Block)
     b.begin_node(&format!("virtio_mmio@{VIRTIO0_BASE:x}"));
     b.prop_str("compatible", "virtio,mmio");
     b.prop_reg64(VIRTIO0_BASE, VIRTIO0_SIZE);
     b.prop_u32("interrupt-parent", plic_phandle);
     b.prop_u32("interrupts", VIRTIO0_IRQ);
+    b.end_node();
+
+    // `/soc/virtio_mmio@10002000` (VirtIO1 Entropy / RNG)
+    b.begin_node(&format!("virtio_mmio@{VIRTIO1_BASE:x}"));
+    b.prop_str("compatible", "virtio,mmio");
+    b.prop_reg64(VIRTIO1_BASE, VIRTIO1_SIZE);
+    b.prop_u32("interrupt-parent", plic_phandle);
+    b.prop_u32("interrupts", VIRTIO1_IRQ);
     b.end_node();
 
     b.end_node(); // end soc

@@ -6,13 +6,14 @@
 //! - `0x0C00_0000 .. 0x0C40_0000`: [`Plic`] (Platform-Level Interrupt Controller)
 //! - `0x1000_0000 .. 0x1000_0100`: [`Uart16550`] (`UART0`, IRQ `10`)
 //! - `0x1000_1000 .. 0x1000_2000`: [`VirtioBlk`] (`VIRTIO0`, IRQ `1`)
+//! - `0x1000_2000 .. 0x1000_3000`: [`VirtioRng`] (`VIRTIO1`, IRQ `2`)
 //! - `0x8000_0000 .. 0x8000_0000 + dram.size()`: [`Dram`] (cached via [`CacheProfiler`])
 
 use crate::{
     BusAccessKind, BusError, CacheProfiler, Clint, Dram, GoldfishRtc, Plic, Uart16550, VirtioBlk,
-    CLINT_BASE, CLINT_SIZE, DEFAULT_DRAM_SIZE, DRAM_BASE, PLIC_BASE, PLIC_SIZE, RTC_BASE, RTC_IRQ,
-    RTC_SIZE, UART0_BASE, UART0_IRQ, UART0_SIZE, VIRTIO0_BASE, VIRTIO0_IRQ, VIRTIO0_SIZE,
-    VIRTIO_MMIO_CONFIG,
+    VirtioRng, CLINT_BASE, CLINT_SIZE, DEFAULT_DRAM_SIZE, DRAM_BASE, PLIC_BASE, PLIC_SIZE,
+    RTC_BASE, RTC_IRQ, RTC_SIZE, UART0_BASE, UART0_IRQ, UART0_SIZE, VIRTIO0_BASE, VIRTIO0_IRQ,
+    VIRTIO0_SIZE, VIRTIO1_BASE, VIRTIO1_IRQ, VIRTIO1_SIZE, VIRTIO_MMIO_CONFIG,
 };
 
 /// Snapshot of Hart 0 interrupt lines driven by CLINT and PLIC into `mip` / `sip`.
@@ -41,6 +42,8 @@ pub struct SystemBus {
     pub plic: Plic,
     /// VirtIO-MMIO v2 block device at `0x1000_1000` (PLIC IRQ `1`).
     pub virtio_blk: VirtioBlk,
+    /// VirtIO-MMIO v2 entropy / RNG device at `0x1000_2000` (PLIC IRQ `2`).
+    pub virtio_rng: VirtioRng,
     /// Google Goldfish Real-Time Clock at `0x0010_1000` (PLIC IRQ `11`).
     pub rtc: GoldfishRtc,
     /// Teaching L1-I / L1-D / Unified L2 / Sv39 TLB hierarchy profiler.
@@ -54,7 +57,7 @@ impl Default for SystemBus {
 }
 
 impl SystemBus {
-    /// Creates a `SystemBus` with default 16 MiB DRAM, 64 KiB VirtIO disk, Goldfish RTC, and Cache/TLB hierarchy.
+    /// Creates a `SystemBus` with default 16 MiB DRAM, 64 KiB VirtIO disk, VirtIO RNG, Goldfish RTC, and Cache/TLB hierarchy.
     pub fn new() -> Self {
         Self::with_dram_size(DEFAULT_DRAM_SIZE)
     }
@@ -67,6 +70,7 @@ impl SystemBus {
             clint: Clint::new(),
             plic: Plic::new(),
             virtio_blk: VirtioBlk::new(),
+            virtio_rng: VirtioRng::new(),
             rtc: GoldfishRtc::new(),
             cache: CacheProfiler::new(),
         }
@@ -80,29 +84,33 @@ impl SystemBus {
             clint: Clint::new(),
             plic: Plic::new(),
             virtio_blk: VirtioBlk::with_disk_image(disk_image),
+            virtio_rng: VirtioRng::new(),
             rtc: GoldfishRtc::new(),
             cache: CacheProfiler::new(),
         }
     }
 
-    /// Resets DRAM, peripherals (preserving VirtIO disk image & RTC base epoch), and cache/TLB statistics.
+    /// Resets DRAM, peripherals (preserving VirtIO disk image, RNG initial seed, & RTC base epoch), and cache/TLB statistics.
     pub fn reset(&mut self) {
         self.dram.clear();
         self.uart.reset();
         self.clint.reset();
         self.plic.reset();
         self.virtio_blk.reset_controller();
+        self.virtio_rng.reset();
         self.rtc.reset();
         self.cache.reset();
     }
 
-    /// Routes current device interrupt wires (`UART0`, `VIRTIO0`, `RTC`) into `PLIC` and returns [`IrqState`].
+    /// Routes current device interrupt wires (`UART0`, `VIRTIO0`, `VIRTIO1`, `RTC`) into `PLIC` and returns [`IrqState`].
     #[inline]
     pub fn sync_irqs(&mut self) -> IrqState {
         self.rtc.poll_alarm(self.clint.mtime());
         self.plic.update_source(UART0_IRQ, self.uart.has_interrupt());
         self.plic
             .update_source(VIRTIO0_IRQ, self.virtio_blk.has_interrupt());
+        self.plic
+            .update_source(VIRTIO1_IRQ, self.virtio_rng.has_interrupt());
         self.plic.update_source(RTC_IRQ, self.rtc.has_interrupt());
         self.irq_state()
     }
@@ -164,6 +172,15 @@ impl SystemBus {
     }
 
     #[inline]
+    fn handle_virtio_rng_side_effects(&mut self) {
+        if self.virtio_rng.take_notify_pending() {
+            self.virtio_rng.process_queues(&mut self.dram);
+        }
+        self.plic
+            .update_source(VIRTIO1_IRQ, self.virtio_rng.has_interrupt());
+    }
+
+    #[inline]
     fn sync_rtc_irq(&mut self) {
         self.rtc.poll_alarm(self.clint.mtime());
         self.plic.update_source(RTC_IRQ, self.rtc.has_interrupt());
@@ -190,6 +207,13 @@ impl SystemBus {
             Self::check_mmio_not_fetch(paddr, kind)?;
             if off >= VIRTIO_MMIO_CONFIG {
                 return Ok(self.virtio_blk.read_config_byte(off - VIRTIO_MMIO_CONFIG));
+            }
+            return Err(BusError::DeviceFault(paddr));
+        }
+        if let Some(off) = Self::in_region(paddr, 1, VIRTIO1_BASE, VIRTIO1_SIZE) {
+            Self::check_mmio_not_fetch(paddr, kind)?;
+            if (VIRTIO_MMIO_CONFIG..VIRTIO_MMIO_CONFIG + 0x10).contains(&off) {
+                return Ok(self.virtio_rng.read_config_byte());
             }
             return Err(BusError::DeviceFault(paddr));
         }
@@ -229,6 +253,15 @@ impl SystemBus {
                     .virtio_blk
                     .read_config_byte(off + 1 - VIRTIO_MMIO_CONFIG);
                 return Ok(u16::from_le_bytes([b0, b1]));
+            }
+            return Err(BusError::DeviceFault(paddr));
+        }
+        if let Some(off) = Self::in_region(paddr, 2, VIRTIO1_BASE, VIRTIO1_SIZE) {
+            Self::check_mmio_not_fetch(paddr, kind)?;
+            if (VIRTIO_MMIO_CONFIG..VIRTIO_MMIO_CONFIG + 0x10).contains(&off) {
+                let mut out = [0u8; 2];
+                self.virtio_rng.fill_entropy(&mut out);
+                return Ok(u16::from_le_bytes(out));
             }
             return Err(BusError::DeviceFault(paddr));
         }
@@ -286,6 +319,10 @@ impl SystemBus {
             Self::check_mmio_not_fetch(paddr, kind)?;
             return Ok(self.virtio_blk.read_u32(off));
         }
+        if let Some(off) = Self::in_region(paddr, 4, VIRTIO1_BASE, VIRTIO1_SIZE) {
+            Self::check_mmio_not_fetch(paddr, kind)?;
+            return Ok(self.virtio_rng.read_u32(off));
+        }
         Err(BusError::Unmapped(paddr))
     }
 
@@ -329,6 +366,12 @@ impl SystemBus {
             let hi = self.virtio_blk.read_u32(off + 4) as u64;
             return Ok(lo | (hi << 32));
         }
+        if let Some(off) = Self::in_region(paddr, 8, VIRTIO1_BASE, VIRTIO1_SIZE) {
+            Self::check_mmio_not_fetch(paddr, kind)?;
+            let lo = self.virtio_rng.read_u32(off) as u64;
+            let hi = self.virtio_rng.read_u32(off + 4) as u64;
+            return Ok(lo | (hi << 32));
+        }
         Err(BusError::Unmapped(paddr))
     }
 
@@ -351,6 +394,7 @@ impl SystemBus {
         }
         if Self::in_region(paddr, 1, PLIC_BASE, PLIC_SIZE).is_some()
             || Self::in_region(paddr, 1, VIRTIO0_BASE, VIRTIO0_SIZE).is_some()
+            || Self::in_region(paddr, 1, VIRTIO1_BASE, VIRTIO1_SIZE).is_some()
             || Self::in_region(paddr, 1, RTC_BASE, RTC_SIZE).is_some()
         {
             return Err(BusError::DeviceFault(paddr));
@@ -380,6 +424,7 @@ impl SystemBus {
         }
         if Self::in_region(paddr, 2, PLIC_BASE, PLIC_SIZE).is_some()
             || Self::in_region(paddr, 2, VIRTIO0_BASE, VIRTIO0_SIZE).is_some()
+            || Self::in_region(paddr, 2, VIRTIO1_BASE, VIRTIO1_SIZE).is_some()
             || Self::in_region(paddr, 2, RTC_BASE, RTC_SIZE).is_some()
         {
             return Err(BusError::DeviceFault(paddr));
@@ -421,6 +466,11 @@ impl SystemBus {
             self.handle_virtio_side_effects();
             return Ok(());
         }
+        if let Some(off) = Self::in_region(paddr, 4, VIRTIO1_BASE, VIRTIO1_SIZE) {
+            self.virtio_rng.write_u32(off, val);
+            self.handle_virtio_rng_side_effects();
+            return Ok(());
+        }
         Err(BusError::Unmapped(paddr))
     }
 
@@ -437,7 +487,6 @@ impl SystemBus {
         if let Some(off) = Self::in_region(paddr, 8, RTC_BASE, RTC_SIZE) {
             let mtime = self.clint.mtime();
             if off == 0x00 || off == 0x08 {
-                // Stage HIGH word before committing LOW word on TIME / ALARM 64-bit stores
                 self.rtc.write_u32(off + 4, (val >> 32) as u32, mtime);
                 self.rtc.write_u32(off, val as u32, mtime);
             } else {
@@ -466,6 +515,12 @@ impl SystemBus {
             self.virtio_blk.write_u32(off, val as u32);
             self.virtio_blk.write_u32(off + 4, (val >> 32) as u32);
             self.handle_virtio_side_effects();
+            return Ok(());
+        }
+        if let Some(off) = Self::in_region(paddr, 8, VIRTIO1_BASE, VIRTIO1_SIZE) {
+            self.virtio_rng.write_u32(off, val as u32);
+            self.virtio_rng.write_u32(off + 4, (val >> 32) as u32);
+            self.handle_virtio_rng_side_effects();
             return Ok(());
         }
         Err(BusError::Unmapped(paddr))
@@ -497,12 +552,16 @@ impl SystemBus {
             let word = self.virtio_blk.peek_u32(off & !3);
             return word.to_le_bytes()[(off & 3) as usize];
         }
+        if let Some(off) = Self::in_region(paddr, 1, VIRTIO1_BASE, VIRTIO1_SIZE) {
+            let word = self.virtio_rng.peek_u32(off & !3);
+            return word.to_le_bytes()[(off & 3) as usize];
+        }
         0
     }
 
     /// Reads `len` bytes starting at `paddr` WITHOUT side effects (never pops UART RX,
-    /// never latches RTC `TIME_HIGH`, never claims PLIC IRQs, never mutates Cache/TLB counters).
-    /// Unmapped bytes return `0`.
+    /// never latches RTC `TIME_HIGH`, never advances `VirtioRng` PRNG, never claims PLIC IRQs,
+    /// never mutates Cache/TLB counters). Unmapped bytes return `0`.
     pub fn peek_bytes(&self, paddr: u64, len: usize) -> Vec<u8> {
         if let Some(off) = Self::in_region(paddr, len as u64, DRAM_BASE, self.dram.size() as u64) {
             if let Some(slice) = self.dram.slice(off as usize, len) {

@@ -6,7 +6,7 @@
 //! - **RV64M**：64 位/32 位整数乘除法扩展（13 条指令）
 //! - **RV64A**：原子读-改-写（AMO）与保留加载/条件存储（`LR/SC`）扩展（22 条 `.w`/`.d` 指令）
 //! - **RV64C**：16 位压缩指令集（Quadrant 0/1/2 全指令无损展开为规范化 [`Instr`]）
-//! - **RVA22/RVA23 `Zba` + `Zbb` + `Zicond`**：地址生成（8 条）、基础位操作（24 条）与无分支条件归零（2 条）前沿扩展
+//! - **RVA22/RVA23 `B` (`Zba` + `Zbb` + `Zbs`) + `Zicond`**：完整 RISC-V 标准位操作扩展（地址生成 8 条、基础位操作 24 条、单比特操作 8 条）与无分支条件归零（2 条）
 //! - **Zicsr & Zifencei**：控制状态寄存器原子访问、指令流同步栅栏
 //! - **Privileged ISA (v1.12)**：M/S/U 三级特权模式、`mret`/`sret`/`wfi`/`sfence.vma`、标准 CSR 地址/掩码以及同步异常/异步中断编码
 
@@ -1232,5 +1232,62 @@ mod tests {
             assert_eq!(op.rs2(), Some(rs2));
             assert!(!op.is_terminator());
         }
+    }
+
+    #[test]
+    fn test_zbs_all_8_single_bit_ops_and_sv48_mode() {
+        assert_eq!(SATP_MODE_SV39, 8);
+        assert_eq!(SATP_MODE_SV48, 9);
+
+        // Verify exact base encodings (rd=0, rs1=0, rs2/shamt=0) per ratified Zbs v1.0
+        assert_eq!(encode_u32(&Instr::Bclr { rd: 0, rs1: 0, rs2: 0 }).unwrap(), 0x4800_1033);
+        assert_eq!(encode_u32(&Instr::Bext { rd: 0, rs1: 0, rs2: 0 }).unwrap(), 0x4800_5033);
+        assert_eq!(encode_u32(&Instr::Binv { rd: 0, rs1: 0, rs2: 0 }).unwrap(), 0x6800_1033);
+        assert_eq!(encode_u32(&Instr::Bset { rd: 0, rs1: 0, rs2: 0 }).unwrap(), 0x2800_1033);
+        assert_eq!(encode_u32(&Instr::Bclri { rd: 0, rs1: 0, shamt: 0 }).unwrap(), 0x4800_1013);
+        assert_eq!(encode_u32(&Instr::Bexti { rd: 0, rs1: 0, shamt: 0 }).unwrap(), 0x4800_5013);
+        assert_eq!(encode_u32(&Instr::Binvi { rd: 0, rs1: 0, shamt: 0 }).unwrap(), 0x6800_1013);
+        assert_eq!(encode_u32(&Instr::Bseti { rd: 0, rs1: 0, shamt: 0 }).unwrap(), 0x2800_1013);
+
+        let pc = 0x8000_2400u64;
+        let r_cases: &[(Instr, &str)] = &[
+            (Instr::Bclr { rd: 10, rs1: 11, rs2: 12 }, "bclr a0, a1, a2"),
+            (Instr::Bext { rd: 10, rs1: 11, rs2: 12 }, "bext a0, a1, a2"),
+            (Instr::Binv { rd: 10, rs1: 11, rs2: 12 }, "binv a0, a1, a2"),
+            (Instr::Bset { rd: 10, rs1: 11, rs2: 12 }, "bset a0, a1, a2"),
+        ];
+        for (op, expected_asm) in r_cases {
+            let raw = encode_u32(op).unwrap();
+            let decoded = decode(&raw.to_le_bytes()).unwrap();
+            assert_eq!(&decoded.op, op);
+            assert_eq!(disassemble(pc, &decoded), *expected_asm);
+            assert_eq!(op.rd(), Some(10));
+            assert_eq!(op.rs1(), Some(11));
+            assert_eq!(op.rs2(), Some(12));
+            assert!(!op.is_terminator());
+        }
+
+        let imm_cases: &[(Instr, &str)] = &[
+            (Instr::Bclri { rd: 10, rs1: 11, shamt: 63 }, "bclri a0, a1, 63"),
+            (Instr::Bexti { rd: 10, rs1: 11, shamt: 63 }, "bexti a0, a1, 63"),
+            (Instr::Binvi { rd: 10, rs1: 11, shamt: 63 }, "binvi a0, a1, 63"),
+            (Instr::Bseti { rd: 10, rs1: 11, shamt: 63 }, "bseti a0, a1, 63"),
+        ];
+        for (op, expected_asm) in imm_cases {
+            let raw = encode_u32(op).unwrap();
+            let decoded = decode(&raw.to_le_bytes()).unwrap();
+            assert_eq!(&decoded.op, op);
+            assert_eq!(disassemble(pc, &decoded), *expected_asm);
+            assert_eq!(op.rd(), Some(10));
+            assert_eq!(op.rs1(), Some(11));
+            assert_eq!(op.rs2(), None);
+            assert!(!op.is_terminator());
+        }
+
+        // Reject shamt >= 64 on all 4 immediate Zbs ops
+        assert!(encode_u32(&Instr::Bclri { rd: 1, rs1: 2, shamt: 64 }).is_err());
+        assert!(encode_u32(&Instr::Bexti { rd: 1, rs1: 2, shamt: 64 }).is_err());
+        assert!(encode_u32(&Instr::Binvi { rd: 1, rs1: 2, shamt: 64 }).is_err());
+        assert!(encode_u32(&Instr::Bseti { rd: 1, rs1: 2, shamt: 64 }).is_err());
     }
 }

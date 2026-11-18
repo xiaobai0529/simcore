@@ -159,6 +159,8 @@ pub const SATP_MODE_SHIFT: u32 = 60;
 pub const SATP_MODE_BARE: u64 = 0;
 /// `satp` Sv39 三级页表分页模式（`MODE = 8`）
 pub const SATP_MODE_SV39: u64 = 8;
+/// `satp` Sv48 四级页表分页模式（`MODE = 9`）
+pub const SATP_MODE_SV48: u64 = 9;
 /// `satp` PPN 物理页号掩码（Bits 43:0）
 pub const SATP_PPN_MASK: u64 = (1u64 << 44) - 1;
 

@@ -3,6 +3,6 @@ name = "simcore-isa"
 version = "0.1.0"
 edition = "2021"
 license = "MulanPSL-2.0 OR Apache-2.0"
-description = "RV64IMAC + Zba + Zbb + Zicond + Zicsr + Zifencei + Privileged ISA definitions, decoder, encoder, and disassembler for SimCore RISC-V OS simulator"
+description = "RV64IMAC + B (Zba/Zbb/Zbs) + Zicond + Zicsr + Zifencei + Privileged ISA definitions, decoder, encoder, and disassembler for SimCore RISC-V OS simulator"
 
 [dependencies]

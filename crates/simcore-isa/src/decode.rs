@@ -184,17 +184,19 @@ pub fn decode_u32(raw: u32) -> Result<Instr, Exception> {
                 let imm12 = (raw >> 20) & 0xfff;
                 let funct6 = (raw >> 26) & 0x3f;
                 let shamt = ((raw >> 20) & 0x3f) as u8;
-                if funct6 == 0b000000 {
-                    Ok(Instr::Slli { rd, rs1, shamt })
-                } else {
-                    match imm12 {
+                match funct6 {
+                    0b000000 => Ok(Instr::Slli { rd, rs1, shamt }),
+                    0b001010 => Ok(Instr::Bseti { rd, rs1, shamt }),
+                    0b010010 => Ok(Instr::Bclri { rd, rs1, shamt }),
+                    0b011010 => Ok(Instr::Binvi { rd, rs1, shamt }),
+                    _ => match imm12 {
                         0x600 => Ok(Instr::Clz { rd, rs1 }),
                         0x601 => Ok(Instr::Ctz { rd, rs1 }),
                         0x602 => Ok(Instr::Cpop { rd, rs1 }),
                         0x604 => Ok(Instr::SextB { rd, rs1 }),
                         0x605 => Ok(Instr::SextH { rd, rs1 }),
                         _ => Err(Exception::IllegalInstruction(raw)),
-                    }
+                    },
                 }
             }
             0b101 => {
@@ -204,6 +206,7 @@ pub fn decode_u32(raw: u32) -> Result<Instr, Exception> {
                 match funct6 {
                     0b000000 => Ok(Instr::Srli { rd, rs1, shamt }),
                     0b010000 => Ok(Instr::Srai { rd, rs1, shamt }),
+                    0b010010 => Ok(Instr::Bexti { rd, rs1, shamt }),
                     0b011000 => Ok(Instr::Rori { rd, rs1, shamt }),
                     _ => match imm12 {
                         0x287 => Ok(Instr::OrcB { rd, rs1 }),
@@ -304,6 +307,11 @@ pub fn decode_u32(raw: u32) -> Result<Instr, Exception> {
             // Zicond v1.0
             (0b0000111, 0b101) => Ok(Instr::CzeroEqz { rd, rs1, rs2 }),
             (0b0000111, 0b111) => Ok(Instr::CzeroNez { rd, rs1, rs2 }),
+            // Zbs (64-bit single-bit register operations)
+            (0b0100100, 0b001) => Ok(Instr::Bclr { rd, rs1, rs2 }),
+            (0b0100100, 0b101) => Ok(Instr::Bext { rd, rs1, rs2 }),
+            (0b0110100, 0b001) => Ok(Instr::Binv { rd, rs1, rs2 }),
+            (0b0010100, 0b001) => Ok(Instr::Bset { rd, rs1, rs2 }),
             _ => Err(Exception::IllegalInstruction(raw)),
         },
         // OP-32 (RV64I/M/Zba/Zbb 32-bit Word Register-Register)

@@ -13,6 +13,7 @@
 //! | `0x0C00_0000`  | `0x40_0000` | [`Plic`]       | —   | Platform-Level Interrupt Controller (Contexts 0..15) |
 //! | `0x1000_0000`  | `0x00_0100` | [`Uart16550`]  | 10  | NS16550A Serial Console (`RBR`/`THR`/`IER`/`LSR`)  |
 //! | `0x1000_1000`  | `0x00_1000` | [`VirtioBlk`]  | 1   | VirtIO-MMIO v2 Block Storage (`Virtqueue` DMA)     |
+//! | `0x1000_2000`  | `0x00_1000` | [`VirtioRng`]  | 2   | VirtIO-MMIO v2 Entropy / RNG (`SplitMix64` DMA)    |
 //! | `0x8000_0000`  | Configurable| [`Dram`]       | —   | Cached Physical DRAM (`16 MiB` default)            |
 
 #![forbid(unsafe_code)]
@@ -27,6 +28,7 @@ pub mod pmp;
 pub mod rtc;
 pub mod uart;
 pub mod virtio_blk;
+pub mod virtio_rng;
 
 use std::fmt;
 
@@ -55,13 +57,20 @@ pub const VIRTIO0_BASE: u64 = 0x1000_1000;
 /// MMIO region size of `VIRTIO0` (`4 KiB`).
 pub const VIRTIO0_SIZE: u64 = 0x0000_1000;
 
+/// Physical base address of the `VIRTIO1` MMIO hardware entropy / RNG device.
+pub const VIRTIO1_BASE: u64 = 0x1000_2000;
+/// MMIO region size of `VIRTIO1` (`4 KiB`).
+pub const VIRTIO1_SIZE: u64 = 0x0000_1000;
+
 /// Physical base address of main DRAM (`0x8000_0000`).
 pub const DRAM_BASE: u64 = 0x8000_0000;
 
 /// PLIC external interrupt source ID wired to `UART0`.
 pub const UART0_IRQ: u32 = 10;
-/// PLIC external interrupt source ID wired to `VIRTIO0`.
+/// PLIC external interrupt source ID wired to `VIRTIO0` (`VirtioBlk`).
 pub const VIRTIO0_IRQ: u32 = 1;
+/// PLIC external interrupt source ID wired to `VIRTIO1` (`VirtioRng`).
+pub const VIRTIO1_IRQ: u32 = 2;
 /// PLIC external interrupt source ID wired to `RTC` (`GoldfishRtc`).
 pub const RTC_IRQ: u32 = 11;
 
@@ -153,6 +162,9 @@ pub use virtio_blk::{
     VIRTIO_MMIO_VENDOR_ID, VIRTIO_MMIO_VERSION, VIRTIO_QUEUE_NUM_MAX, VIRTIO_STATUS_ACKNOWLEDGE,
     VIRTIO_STATUS_DRIVER, VIRTIO_STATUS_DRIVER_OK, VIRTIO_STATUS_FEATURES_OK, VIRTIO_VENDOR_ID,
     VIRTIO_VERSION, VIRTQ_DESC_F_NEXT, VIRTQ_DESC_F_WRITE,
+};
+pub use virtio_rng::{
+    VirtioRng, DEFAULT_RNG_SEED, VIRTIO_DEV_RNG, VIRTIO_RNG_QUEUE_NUM_MAX,
 };
 
 #[cfg(test)]
@@ -1353,5 +1365,310 @@ mod tests {
         unit.write_pmpcfg0(0x1F);
         unit.write_pmpaddr(0, 0);
         assert!(!unit.check(0x8000_4000, 4, 3, BusAccessKind::Store));
+    }
+
+    #[test]
+    fn test_virtio_rng_mmio_header_and_deterministic_config_entropy() {
+        let mut bus = SystemBus::new();
+        assert_eq!(bus.virtio_rng.seed(), DEFAULT_RNG_SEED);
+        assert_eq!(DEFAULT_RNG_SEED, 0x5349_4D43_4F52_4531);
+        assert_eq!(bus.virtio_rng.bytes_generated(), 0);
+
+        assert_eq!(
+            bus.read_u32(VIRTIO1_BASE + VIRTIO_MMIO_MAGIC_VALUE, BusAccessKind::Load)
+                .unwrap(),
+            VIRTIO_MAGIC
+        );
+        assert_eq!(
+            bus.read_u32(VIRTIO1_BASE + VIRTIO_MMIO_VERSION, BusAccessKind::Load)
+                .unwrap(),
+            2
+        );
+        assert_eq!(
+            bus.read_u32(VIRTIO1_BASE + VIRTIO_MMIO_DEVICE_ID, BusAccessKind::Load)
+                .unwrap(),
+            VIRTIO_DEV_RNG
+        );
+        assert_eq!(
+            bus.read_u32(VIRTIO1_BASE + VIRTIO_MMIO_VENDOR_ID, BusAccessKind::Load)
+                .unwrap(),
+            VIRTIO_VENDOR_ID
+        );
+        assert_eq!(
+            bus.read_u32(
+                VIRTIO1_BASE + VIRTIO_MMIO_QUEUE_NUM_MAX,
+                BusAccessKind::Load
+            )
+            .unwrap(),
+            64
+        );
+        bus.write_u32(VIRTIO1_BASE + VIRTIO_MMIO_QUEUE_SEL, 1)
+            .unwrap();
+        assert_eq!(
+            bus.read_u32(
+                VIRTIO1_BASE + VIRTIO_MMIO_QUEUE_NUM_MAX,
+                BusAccessKind::Load
+            )
+            .unwrap(),
+            0
+        );
+        bus.write_u32(VIRTIO1_BASE + VIRTIO_MMIO_QUEUE_SEL, 0)
+            .unwrap();
+
+        // Side-effect-free peek at +0x100 must NOT advance PRNG or bytes_generated
+        let peeked = bus.peek_bytes(VIRTIO1_BASE + VIRTIO_MMIO_CONFIG, 8);
+        assert_eq!(bus.virtio_rng.bytes_generated(), 0);
+
+        // Direct read from +0x100 Config space produces exact SplitMix64 stream
+        let w0 = bus
+            .read_u32(VIRTIO1_BASE + VIRTIO_MMIO_CONFIG, BusAccessKind::Load)
+            .unwrap();
+        let w1 = bus
+            .read_u32(VIRTIO1_BASE + VIRTIO_MMIO_CONFIG + 4, BusAccessKind::Load)
+            .unwrap();
+        assert_ne!(w0, w1);
+        assert_eq!(bus.virtio_rng.bytes_generated(), 8);
+
+        let mut combined = [0u8; 8];
+        combined[0..4].copy_from_slice(&w0.to_le_bytes());
+        combined[4..8].copy_from_slice(&w1.to_le_bytes());
+        assert_eq!(&peeked[..], &combined[..]);
+
+        // Reset restores deterministic stream to byte 0 (DiffTest / Time-Travel determinism)
+        bus.reset();
+        assert_eq!(bus.virtio_rng.bytes_generated(), 0);
+        let q0 = bus
+            .read_u64(VIRTIO1_BASE + VIRTIO_MMIO_CONFIG, BusAccessKind::Load)
+            .unwrap();
+        assert_eq!(q0.to_le_bytes(), combined);
+    }
+
+    #[test]
+    fn test_virtio_rng_virtqueue_dma_chained_buffers_and_plic_irq2() {
+        let mut bus = SystemBus::new();
+        bus.virtio_rng.set_seed(0xCAFE_BABE_1234_5678);
+        let mut ref_rng = VirtioRng::with_seed(0xCAFE_BABE_1234_5678);
+
+        // Route VIRTIO1_IRQ (2) to PLIC Context 1 (S-mode)
+        bus.write_u32(PLIC_BASE + 4 * (VIRTIO1_IRQ as u64), 4)
+            .unwrap();
+        bus.write_u32(PLIC_BASE + PLIC_SENABLE_OFFSET, 1 << VIRTIO1_IRQ)
+            .unwrap();
+
+        let q_base = DRAM_BASE + 0x40_000;
+        let desc_table = q_base;
+        let avail_ring = q_base + 0x1000;
+        let used_ring = q_base + 0x2000;
+        let buf0 = DRAM_BASE + 0x50_000;
+        let buf1_a = DRAM_BASE + 0x51_000;
+        let buf1_b = DRAM_BASE + 0x52_000;
+
+        bus.write_u32(
+            VIRTIO1_BASE + VIRTIO_MMIO_STATUS,
+            VIRTIO_STATUS_ACKNOWLEDGE
+                | VIRTIO_STATUS_DRIVER
+                | VIRTIO_STATUS_FEATURES_OK
+                | VIRTIO_STATUS_DRIVER_OK,
+        )
+        .unwrap();
+        bus.write_u32(VIRTIO1_BASE + VIRTIO_MMIO_QUEUE_SEL, 0)
+            .unwrap();
+        bus.write_u32(VIRTIO1_BASE + VIRTIO_MMIO_QUEUE_NUM, 8)
+            .unwrap();
+        bus.write_u32(VIRTIO1_BASE + VIRTIO_MMIO_QUEUE_DESC_LOW, desc_table as u32)
+            .unwrap();
+        bus.write_u32(
+            VIRTIO1_BASE + VIRTIO_MMIO_QUEUE_DESC_HIGH,
+            (desc_table >> 32) as u32,
+        )
+        .unwrap();
+        bus.write_u32(
+            VIRTIO1_BASE + VIRTIO_MMIO_QUEUE_DRIVER_LOW,
+            avail_ring as u32,
+        )
+        .unwrap();
+        bus.write_u32(
+            VIRTIO1_BASE + VIRTIO_MMIO_QUEUE_DRIVER_HIGH,
+            (avail_ring >> 32) as u32,
+        )
+        .unwrap();
+        bus.write_u32(VIRTIO1_BASE + VIRTIO_MMIO_QUEUE_DEVICE_LOW, used_ring as u32)
+            .unwrap();
+        bus.write_u32(
+            VIRTIO1_BASE + VIRTIO_MMIO_QUEUE_DEVICE_HIGH,
+            (used_ring >> 32) as u32,
+        )
+        .unwrap();
+        bus.write_u32(VIRTIO1_BASE + VIRTIO_MMIO_QUEUE_READY, 1)
+            .unwrap();
+
+        // Request 0: single 32-byte writable descriptor [0]
+        // Request 1: chained 16B + 24B writable descriptors [1 -> 2]
+        let descs = [
+            VirtqDesc {
+                addr: buf0,
+                len: 32,
+                flags: VIRTQ_DESC_F_WRITE,
+                next: 0,
+            },
+            VirtqDesc {
+                addr: buf1_a,
+                len: 16,
+                flags: VIRTQ_DESC_F_WRITE | VIRTQ_DESC_F_NEXT,
+                next: 2,
+            },
+            VirtqDesc {
+                addr: buf1_b,
+                len: 24,
+                flags: VIRTQ_DESC_F_WRITE,
+                next: 0,
+            },
+        ];
+        let desc_off = (desc_table - DRAM_BASE) as usize;
+        for (i, d) in descs.iter().enumerate() {
+            bus.dram
+                .load_image(desc_off + i * 16, &d.to_le_bytes())
+                .unwrap();
+        }
+
+        // Submit both heads (0 and 1) into avail ring and notify Queue 0
+        bus.write_u16(avail_ring + 4, 0).unwrap();
+        bus.write_u16(avail_ring + 6, 1).unwrap();
+        bus.write_u16(avail_ring + 2, 2).unwrap();
+        bus.write_u32(VIRTIO1_BASE + VIRTIO_MMIO_QUEUE_NOTIFY, 0)
+            .unwrap();
+
+        assert_eq!(bus.virtio_rng.bytes_generated(), 72);
+        assert_eq!(bus.virtio_rng.requests_processed(), 2);
+        assert_eq!(bus.read_u16(used_ring + 2, BusAccessKind::Load).unwrap(), 2);
+        // Used elem 0: id=0, len=32; Used elem 1: id=1, len=40
+        assert_eq!(bus.read_u32(used_ring + 4, BusAccessKind::Load).unwrap(), 0);
+        assert_eq!(
+            bus.read_u32(used_ring + 8, BusAccessKind::Load).unwrap(),
+            32
+        );
+        assert_eq!(
+            bus.read_u32(used_ring + 12, BusAccessKind::Load).unwrap(),
+            1
+        );
+        assert_eq!(
+            bus.read_u32(used_ring + 16, BusAccessKind::Load).unwrap(),
+            40
+        );
+
+        // Verify exact byte-for-byte match against reference SplitMix64 stream
+        let mut expected = [0u8; 72];
+        ref_rng.fill_entropy(&mut expected);
+        assert_eq!(bus.peek_bytes(buf0, 32), &expected[0..32]);
+        assert_eq!(bus.peek_bytes(buf1_a, 16), &expected[32..48]);
+        assert_eq!(bus.peek_bytes(buf1_b, 24), &expected[48..72]);
+
+        // Verify PLIC IRQ 2 assertion, claim, InterruptAck, and complete
+        assert!(bus.irq_state().seip);
+        assert_eq!(
+            bus.read_u32(PLIC_BASE + PLIC_SCLAIM_OFFSET, BusAccessKind::Load)
+                .unwrap(),
+            VIRTIO1_IRQ
+        );
+        bus.write_u32(VIRTIO1_BASE + VIRTIO_MMIO_INTERRUPT_ACK, 1)
+            .unwrap();
+        bus.write_u32(PLIC_BASE + PLIC_SCLAIM_OFFSET, VIRTIO1_IRQ)
+            .unwrap();
+        assert!(!bus.irq_state().seip);
+    }
+
+    #[test]
+    fn test_dtb_includes_virtio1_rng_node() {
+        let dtb = build_virt_dtb(DRAM_BASE, DEFAULT_DRAM_SIZE as u64, "");
+        let (_, paths, props) = validate_fdt(&dtb).expect("valid DTB with VirtIO1 RNG");
+        assert!(
+            paths.iter().any(|p| p == "/soc/virtio_mmio@10002000"),
+            "missing /soc/virtio_mmio@10002000 in {paths:?}"
+        );
+        assert!(props
+            .iter()
+            .any(|(n, p)| n == "/soc/virtio_mmio@10002000" && p == "compatible"));
+        assert!(props
+            .iter()
+            .any(|(n, p)| n == "/soc/virtio_mmio@10002000" && p == "interrupts"));
+    }
+
+    #[test]
+    fn test_pmp_unlocked_m_mode_straddling_access_rejected() {
+        let mut pmpaddr = [0u64; 16];
+        // Entry 0: 4 KiB NAPOT at 0x8000_0000..0x8000_1000, R|W|X, UNLOCKED (`L = 0`)
+        pmpaddr[0] = (0x8000_0000 >> 2) | 0x1FF;
+        let pmpcfg0 = (0x18 | PMP_R | PMP_W | PMP_X) as u64;
+
+        // Fully contained 8-byte access in M-mode (`priv_mode = 3`) succeeds
+        assert!(check_pmp_access(
+            pmpcfg0,
+            0,
+            &pmpaddr,
+            0x8000_0FF8,
+            8,
+            3,
+            BusAccessKind::Load
+        ));
+        // Straddling 8-byte access across 0x8000_1000 MUST fail even in unlocked M-mode (§3.7.1)!
+        assert!(!check_pmp_access(
+            pmpcfg0,
+            0,
+            &pmpaddr,
+            0x8000_0FFC,
+            8,
+            3,
+            BusAccessKind::Load
+        ));
+    }
+
+    #[test]
+    fn test_goldfish_rtc_alarm_high_staging_avoids_torn_spurious_irq() {
+        let mut bus = SystemBus::new();
+        // Start wall clock at high=2, low=0x8000_0000 (`now_ns = 0x0000_0002_8000_0000`)
+        let epoch = 0x0000_0002_8000_0000_u64;
+        bus.rtc.set_epoch_ns(epoch);
+        bus.write_u32(PLIC_BASE + 4 * (RTC_IRQ as u64), 4).unwrap();
+        bus.write_u32(PLIC_BASE + PLIC_SENABLE_OFFSET, 1 << RTC_IRQ)
+            .unwrap();
+        bus.write_u32(RTC_BASE + RTC_IRQ_ENABLED, 1).unwrap();
+
+        // Arm initial alarm well in the future: high=3, low=0xFFFF_0000
+        bus.write_u32(RTC_BASE + RTC_ALARM_HIGH, 3).unwrap();
+        bus.write_u32(RTC_BASE + RTC_ALARM_LOW, 0xFFFF_0000)
+            .unwrap();
+        assert!(!bus.tick(1).seip);
+
+        // Reprogram active alarm to high=2, low=0x9000_0000 (still in the future vs 0x2_8000_0064!).
+        // If writing ALARM_HIGH=2 mutated live alarm_ns before ALARM_LOW was written, Wait:
+        // test the exact opposite torn hazard: initial alarm at high=3, low=0x0000_1000,
+        // reprogrammed to high=2, low=0x9000_0000! Torn `(2 << 32) | 0x0000_1000 < now_ns` would fire!
+        bus.write_u32(RTC_BASE + RTC_ALARM_HIGH, 3).unwrap();
+        bus.write_u32(RTC_BASE + RTC_ALARM_LOW, 0x0000_1000)
+            .unwrap();
+        assert!(!bus.tick(1).seip);
+
+        // Step 1 of two-store reprogram: write new ALARM_HIGH = 2 (while old low was 0x0000_1000)
+        bus.write_u32(RTC_BASE + RTC_ALARM_HIGH, 2).unwrap();
+        // Tick between the two 32-bit stores MUST NOT spuriously fire on torn 0x2_0000_1000!
+        assert!(!bus.tick(1).seip);
+        assert!(bus.rtc.alarm_running());
+
+        // Step 2: write new ALARM_LOW = 0x8000_03E8 (epoch + 1000 ns = mtime 10)
+        bus.write_u32(RTC_BASE + RTC_ALARM_LOW, 0x8000_03E8)
+            .unwrap();
+        assert_eq!(bus.rtc.alarm_ns(), 0x0000_0002_8000_03E8);
+        assert!(!bus.tick(6).seip); // mtime = 9 -> 900 ns < 1000 ns
+        assert!(bus.tick(1).seip); // mtime = 10 -> 1000 ns == alarm_ns -> fires cleanly!
+    }
+
+    #[test]
+    fn test_dtb_advertises_rva23_b_zicond_sstc_isa_string() {
+        let dtb = build_virt_dtb(DRAM_BASE, DEFAULT_DRAM_SIZE as u64, "");
+        let needle = b"rv64imac_zba_zbb_zbs_zicond_zicsr_zifencei_sstc\0";
+        assert!(
+            dtb.windows(needle.len()).any(|w| w == needle),
+            "DTB missing full RVA23/B/Zicond/Sstc riscv,isa string"
+        );
     }
 }

@@ -158,16 +158,13 @@ pub fn check_pmp_access(
         let locked = (cfg & PMP_L) != 0;
 
         // Partial overlap (straddling a PMP region boundary):
-        // Per RISC-V Privileged Spec 3.7.1, straddling accesses fail if S/U mode or if locked;
-        // even in unlocked M-mode, if it doesn't fully fit, check remaining entries or deny if S/U/L.
+        // Per RISC-V Privileged Spec v1.12 §3.7.1: "The lowest-numbered PMP entry that matches
+        // any byte of an access determines whether that access succeeds or fails. The matching
+        // PMP entry must match all bytes of an access, or the access fails, irrespective of the
+        // L, R, W, and X bits."
         let fully_contained = access_start >= region_start && access_end <= region_end;
         if !fully_contained {
-            if priv_mode_u8 != PRIV_MACHINE || locked {
-                return false;
-            }
-            // Unlocked M-mode straddling an unlocked entry: verify whether any higher-indexed
-            // locked entry overlaps and denies the access; otherwise M-mode succeeds.
-            continue;
+            return false;
         }
 
         // Full match on highest-priority matching entry `idx`:

@@ -180,8 +180,8 @@ impl GoldfishRtc {
                 self.poll_alarm(mtime);
             }
             RTC_ALARM_HIGH => {
+                // Stage upper 32 bits only; live `alarm_ns` commits atomically upon `RTC_ALARM_LOW` write.
                 self.alarm_high_staging = val;
-                self.alarm_ns = (self.alarm_ns & 0x0000_0000_FFFF_FFFF) | ((val as u64) << 32);
             }
             RTC_IRQ_ENABLED => {
                 self.irq_enabled = (val & 1) != 0;

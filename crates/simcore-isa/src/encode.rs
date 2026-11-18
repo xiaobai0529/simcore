@@ -520,5 +520,63 @@ pub fn encode_u32(op: &Instr) -> Result<u32, String> {
         // RVA23 Zicond v1.0 (2 instructions)
         Instr::CzeroEqz { rd, rs1, rs2 } => encode_r(0b0110011, 0b101, 0b0000111, rd, rs1, rs2),
         Instr::CzeroNez { rd, rs1, rs2 } => encode_r(0b0110011, 0b111, 0b0000111, rd, rs1, rs2),
+
+        // RVA22/RVA23 Zbs (8 instructions)
+        Instr::Bclr { rd, rs1, rs2 } => encode_r(0b0110011, 0b001, 0b0100100, rd, rs1, rs2),
+        Instr::Bext { rd, rs1, rs2 } => encode_r(0b0110011, 0b101, 0b0100100, rd, rs1, rs2),
+        Instr::Binv { rd, rs1, rs2 } => encode_r(0b0110011, 0b001, 0b0110100, rd, rs1, rs2),
+        Instr::Bset { rd, rs1, rs2 } => encode_r(0b0110011, 0b001, 0b0010100, rd, rs1, rs2),
+        Instr::Bclri { rd, rs1, shamt } => {
+            let rd = check_reg(rd, "rd")?;
+            let rs1 = check_reg(rs1, "rs1")?;
+            if shamt >= 64 {
+                return Err(format!("bclri shamt out of range (0..63): {shamt}"));
+            }
+            Ok((0b010010 << 26)
+                | ((shamt as u32) << 20)
+                | (rs1 << 15)
+                | (0b001 << 12)
+                | (rd << 7)
+                | 0b0010011)
+        }
+        Instr::Bexti { rd, rs1, shamt } => {
+            let rd = check_reg(rd, "rd")?;
+            let rs1 = check_reg(rs1, "rs1")?;
+            if shamt >= 64 {
+                return Err(format!("bexti shamt out of range (0..63): {shamt}"));
+            }
+            Ok((0b010010 << 26)
+                | ((shamt as u32) << 20)
+                | (rs1 << 15)
+                | (0b101 << 12)
+                | (rd << 7)
+                | 0b0010011)
+        }
+        Instr::Binvi { rd, rs1, shamt } => {
+            let rd = check_reg(rd, "rd")?;
+            let rs1 = check_reg(rs1, "rs1")?;
+            if shamt >= 64 {
+                return Err(format!("binvi shamt out of range (0..63): {shamt}"));
+            }
+            Ok((0b011010 << 26)
+                | ((shamt as u32) << 20)
+                | (rs1 << 15)
+                | (0b001 << 12)
+                | (rd << 7)
+                | 0b0010011)
+        }
+        Instr::Bseti { rd, rs1, shamt } => {
+            let rd = check_reg(rd, "rd")?;
+            let rs1 = check_reg(rs1, "rs1")?;
+            if shamt >= 64 {
+                return Err(format!("bseti shamt out of range (0..63): {shamt}"));
+            }
+            Ok((0b001010 << 26)
+                | ((shamt as u32) << 20)
+                | (rs1 << 15)
+                | (0b001 << 12)
+                | (rd << 7)
+                | 0b0010011)
+        }
     }
 }
