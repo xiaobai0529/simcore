@@ -1,0 +1,80 @@
+# =============================================================================
+# SimCore — openEuler 24.03 LTS 多阶段容器化构建与评测镜像
+# 2026 全国大学生计算机系统能力大赛 · OS应用开发赛道（系统模拟器工具）
+# Team: 复旦大学 SimCore (T2026102469913154)
+#
+# 构建命令（在项目根目录执行）：
+#   docker build -f packaging/openeuler/Dockerfile.openeuler -t simcore:openeuler-24.03 .
+# 运行 Web 可视化教学工作台与 GDB 调试桩：
+#   docker run --rm -p 8080:8080 -p 1234:1234 simcore:openeuler-24.03
+# 运行五阶 OS 实验自动化回归评测：
+#   docker run --rm simcore:openeuler-24.03 grade --all
+# =============================================================================
+
+# -----------------------------------------------------------------------------
+# Stage 1: 基于 openEuler 24.03 LTS 原生 Rust 工具链的零外部依赖离线编译与测试
+# -----------------------------------------------------------------------------
+FROM openeuler/openeuler:24.03-lts AS builder
+
+LABEL maintainer="Fudan University SimCore Team <t2026102469913154@eduxiji.net>"
+LABEL org.opencontainers.image.title="SimCore RISC-V Full-System Simulator"
+LABEL org.opencontainers.image.description="RV64IMAC+Sv39 Teaching & System Profiling Simulator built natively on openEuler 24.03 LTS"
+LABEL org.opencontainers.image.licenses="MulanPSL-2.0"
+
+# 安装 openEuler 官方源提供的原生 Rust 编译器、Cargo 及基础构建工具
+# 得益于 SimCore 全栈零第三方 crate 依赖设计，无需访问 crates.io 即可在隔离环境中原生编译
+RUN dnf -y update && \
+    dnf -y install rust cargo gcc make binutils && \
+    dnf clean all
+
+WORKDIR /workspace/simcore
+
+# 复制 Cargo 工作空间清单、核心 crates、前端资源与五阶教学实验源码
+COPY Cargo.toml ./
+COPY crates ./crates
+COPY web ./web
+COPY labs ./labs
+COPY LICENSE LICENSE-DOCS OUTLINE.md ./
+
+# 设置编译优化参数（开启 LTO 提升 Basic-Block 解释与译码缓存吞吐率）并执行完整测试套件
+ENV CARGO_TERM_COLOR=always
+RUN rustc --version && cargo --version && \
+    cargo test --workspace --release && \
+    cargo build --workspace --release --bin simcore && \
+    strip target/release/simcore
+
+# -----------------------------------------------------------------------------
+# Stage 2: 轻量级 openEuler 24.03 LTS 生产与实验教学运行环境（集成 perf 协同剖析）
+# -----------------------------------------------------------------------------
+FROM openeuler/openeuler:24.03-lts AS runtime
+
+RUN dnf -y update && \
+    dnf -y install perf procps-ng curl shadow-utils && \
+    dnf clean all && \
+    groupadd -r simcore && \
+    useradd -r -g simcore -d /usr/share/simcore -s /sbin/nologin simcore
+
+# 部署二进制可执行文件、静态可视化工作台、五阶教学微内核实验与许可证文档
+COPY --from=builder /workspace/simcore/target/release/simcore /usr/bin/simcore
+COPY --from=builder /workspace/simcore/web /usr/share/simcore/web
+COPY --from=builder /workspace/simcore/labs /usr/share/simcore/labs
+COPY --from=builder /workspace/simcore/LICENSE /usr/share/licenses/simcore/LICENSE
+COPY --from=builder /workspace/simcore/LICENSE-DOCS /usr/share/licenses/simcore/LICENSE-DOCS
+COPY --from=builder /workspace/simcore/OUTLINE.md /usr/share/doc/simcore/OUTLINE.md
+
+ENV SIMCORE_SHARE_DIR=/usr/share/simcore
+ENV SIMCORE_WEB_ROOT=/usr/share/simcore/web
+ENV SIMCORE_LABS_DIR=/usr/share/simcore/labs
+
+WORKDIR /usr/share/simcore
+USER simcore
+
+# 8080: SimCore Web 可视化调试与剖析工作台 HTTP JSON 服务
+# 1234: GDB Remote Serial Protocol (RSP) 远程硬件级调试端口
+EXPOSE 8080 1234
+
+HEALTHCHECK --interval=15s --timeout=3s --start-period=5s --retries=3 \
+    CMD curl -fsS http://127.0.0.1:8080/api/state >/dev/null || exit 1
+
+ENTRYPOINT ["/usr/bin/simcore"]
+CMD ["serve", "--addr", "0.0.0.0:8080"]
