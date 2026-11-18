@@ -1,0 +1,79 @@
+name: SimCore CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  hygiene-and-audit:
+    name: Hygiene, License & Style Audit
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Run contest readiness static gate
+        run: python3 -B scripts/verify_contest_ready.py --fast --strict-mermaid-br
+      - name: Run SimFS builder self-test
+        run: python3 -B simos/tools/mkfs_simfs.py --selftest
+
+  rust-test-and-doc:
+    name: Workspace Tests & Rustdoc
+    runs-on: ubuntu-latest
+    needs: hygiene-and-audit
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+      - name: Cache Cargo target
+        uses: actions/cache@v4
+        with:
+          path: target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('Cargo.lock') }}
+      - name: Check workspace with -D warnings
+        run: RUSTFLAGS="-D warnings" cargo check --workspace --all-targets
+      - name: Run all workspace tests
+        run: RUSTFLAGS="-D warnings" cargo test --workspace
+      - name: Build documentation without warnings
+        run: RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
+
+  difftest-and-fuzz:
+    name: 11-Lab DiffTest & Constrained Fuzz
+    runs-on: ubuntu-latest
+    needs: rust-test-and-doc
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install Rust stable toolchain
+        uses: dtolnay/rust-toolchain@stable
+      - name: Cache Cargo target
+        uses: actions/cache@v4
+        with:
+          path: target
+          key: ${{ runner.os }}-cargo-${{ hashFiles('Cargo.lock') }}
+      - name: Verify all 11 labs under DiffTest lockstep
+        run: cargo run --release -p simcore-cli -- lab --verify-all --difftest
+      - name: Run constrained-random differential fuzzer
+        run: cargo run --release -p simcore-cli -- fuzz --cases 25 --steps 300
+      - name: Verify SimOS v1.0 kernel under DiffTest
+        run: cargo run --release -p simcore-cli -- run simos/kernel/simos_v1.S --difftest --pipeline ooo
+      - name: Run release benchmark suite
+        run: cargo run --release -p simcore-cli -- bench --json bench-report.json --markdown bench-report.md
+      - name: Upload benchmark artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: simcore-benchmark-report
+          path: |
+            bench-report.json
+            bench-report.md
