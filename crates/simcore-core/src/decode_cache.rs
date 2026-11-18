@@ -1,14 +1,18 @@
-//! Direct-Mapped Basic-Block Decode Cache (`decode_cache.rs`).
+//! Direct-Mapped Basic-Block Decode Cache & SoftTLB Coherency Tracker (`decode_cache.rs`).
 //!
 //! Accelerates instruction fetch & decode by caching pre-decoded [`DecodedInstr`] basic blocks
 //! (up to [`MAX_BLOCK_INSTRS`] = `16` instructions bounded within a single 4 KiB physical page
 //! and ending at any control-flow / CSR / system terminator).
 //!
-//! Coherency is guaranteed via:
-//! 1. **Global Epoch (`fetch_epoch`)**: `O(1)` invalidation on `fence.i`, `sfence.vma`, or binary reload.
+//! Coherency across `DecodeCache`, per-hart `uITLB`/`uDTLB`, and [`CacheProfiler`](simcore_hw::CacheProfiler)
+//! is guaranteed via:
+//! 1. **Global Epoch (`fetch_epoch`)**: `O(1)` shootdown on `fence.i`, `sfence.vma`, binary reload,
+//!    or stores to physical pages holding cached code or Sv39 page-table entries.
 //! 2. **Per-Page Epoch Table (`page_epochs`)**: `O(1)` selective invalidation when a store/AMO writes
 //!    to a physical 4 KiB page that contains cached code, avoiding unnecessary flushes on normal
 //!    stack/heap data writes.
+//! 3. **Hardware Profiler Residency Generations (`hw_tlb_gen`, `l1i_gen`, `l1d_gen`)**: Mathematically
+//!    lossless `O(1)` hit accounting whenever no miss or flush has occurred since residency was verified.
 
 use simcore_hw::{Dram, DRAM_BASE};
 use simcore_isa::{decode, DecodedInstr, Exception, Instr};
@@ -19,8 +23,8 @@ pub const MAX_BLOCK_INSTRS: usize = 16;
 /// Number of direct-mapped slots in [`DecodeCache`] (power of two).
 pub const DEFAULT_DECODE_CACHE_SLOTS: usize = 2048;
 
-/// Number of physical 4 KiB page buckets tracked for fine-grained self-modifying code invalidation.
-const PAGE_EPOCH_BUCKETS: usize = 1024;
+/// Number of physical 4 KiB page buckets tracked for fine-grained self-modifying code & PTW invalidation.
+pub(crate) const PAGE_EPOCH_BUCKETS: usize = 1024;
 
 /// Hit, miss, and invalidation statistics for the Basic-Block Decode Cache.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -59,8 +63,12 @@ pub struct DecodedBlock {
     pub global_epoch: u64,
     /// Per-page epoch for `(start_paddr >> 12)` at block creation time.
     pub page_epoch: u64,
+    /// `l1i_gen` value at which all cache lines spanned by `instrs[0..len]` were verified resident in L1-I.
+    pub verified_l1i_gen: u64,
     /// Number of valid instructions in `instrs` (`1..=MAX_BLOCK_INSTRS`).
     pub len: u8,
+    /// Total byte span of `instrs[0..len]` (`2..=64`).
+    pub total_bytes: u8,
     /// Pre-decoded canonical RV64IMAC instructions.
     pub instrs: [DecodedInstr; MAX_BLOCK_INSTRS],
 }
@@ -81,13 +89,15 @@ impl Default for DecodedBlock {
             start_paddr: 0,
             global_epoch: 0,
             page_epoch: 0,
+            verified_l1i_gen: 0,
             len: 0,
+            total_bytes: 0,
             instrs: [dummy; MAX_BLOCK_INSTRS],
         }
     }
 }
 
-/// Direct-mapped Basic-Block Decode Cache.
+/// Direct-mapped Basic-Block Decode Cache and fast-path coherency tracker.
 #[derive(Debug, Clone)]
 pub struct DecodeCache {
     enabled: bool,
@@ -96,6 +106,13 @@ pub struct DecodeCache {
     fetch_epoch: u64,
     page_epochs: Vec<u64>,
     page_has_code: Vec<bool>,
+    pub(crate) pt_pages: Vec<bool>,
+    pub(crate) hw_tlb_gen: u64,
+    pub(crate) l1i_gen: u64,
+    pub(crate) l1d_gen: u64,
+    pub(crate) mru_l1d_line: u64,
+    pub(crate) mru_l1d_dirty: bool,
+    pub(crate) mru_l1d_gen: u64,
     /// Cumulative telemetry counters.
     pub stats: DecodeCacheStats,
 }
@@ -116,6 +133,13 @@ impl DecodeCache {
             fetch_epoch: 1,
             page_epochs: vec![1; PAGE_EPOCH_BUCKETS],
             page_has_code: vec![false; PAGE_EPOCH_BUCKETS],
+            pt_pages: vec![false; PAGE_EPOCH_BUCKETS],
+            hw_tlb_gen: 1,
+            l1i_gen: 1,
+            l1d_gen: 1,
+            mru_l1d_line: u64::MAX,
+            mru_l1d_dirty: false,
+            mru_l1d_gen: 0,
             stats: DecodeCacheStats::default(),
         }
     }
@@ -147,19 +171,55 @@ impl DecodeCache {
         self.page_epochs[bucket]
     }
 
+    /// Returns `true` if physical page `(paddr >> 12)` currently holds cached instructions or PTEs.
     #[inline]
-    const fn slot_index(&self, paddr: u64) -> usize {
+    pub(crate) fn is_special_phys_page(&self, paddr: u64) -> bool {
+        let b = ((paddr >> 12) as usize) & (PAGE_EPOCH_BUCKETS - 1);
+        self.page_has_code[b] || self.pt_pages[b]
+    }
+
+    #[inline]
+    pub(crate) const fn slot_index(&self, paddr: u64) -> usize {
         ((paddr >> 1) as usize) & self.slot_mask
     }
 
-    /// Invalidates all cached basic blocks in `O(1)` (`fence.i`, `sfence.vma`, binary reload).
+    /// Bumps `hw_tlb_gen` when `TlbProfiler` flushes or misses.
+    #[inline]
+    pub(crate) fn bump_tlb_gen(&mut self) {
+        self.hw_tlb_gen = self.hw_tlb_gen.wrapping_add(1);
+    }
+
+    /// Bumps `l1i_gen` when `L1-I` flushes or misses.
+    #[inline]
+    pub(crate) fn bump_l1i_gen(&mut self) {
+        self.l1i_gen = self.l1i_gen.wrapping_add(1);
+    }
+
+    /// Bumps `l1d_gen` when `L1-D` flushes or misses.
+    #[inline]
+    pub(crate) fn bump_l1d_gen(&mut self) {
+        self.l1d_gen = self.l1d_gen.wrapping_add(1);
+    }
+
+    /// Invalidates transient `SoftTlb` / MRU profiler assumptions without counting a guest code invalidation.
+    #[inline]
+    pub(crate) fn sync_host_boundary(&mut self) {
+        self.hw_tlb_gen = self.hw_tlb_gen.wrapping_add(1);
+        self.l1i_gen = self.l1i_gen.wrapping_add(1);
+        self.l1d_gen = self.l1d_gen.wrapping_add(1);
+        self.mru_l1d_gen = 0;
+    }
+
+    /// Invalidates all cached basic blocks & `SoftTlb` epochs in `O(1)` (`fence.i`, `sfence.vma`, binary reload).
     pub fn invalidate_all(&mut self) {
         self.fetch_epoch = self.fetch_epoch.wrapping_add(1);
         self.page_has_code.fill(false);
+        self.pt_pages.fill(false);
+        self.sync_host_boundary();
         self.stats.invalidations += 1;
     }
 
-    /// Invalidates cached blocks on the physical 4 KiB page touched by a store `[paddr .. paddr + width)`.
+    /// Invalidates cached blocks (and `SoftTlb` epochs if code or PTE pages were touched) on `[paddr .. paddr + width)`.
     #[inline]
     pub fn notify_phys_write(&mut self, paddr: u64, width: u64) {
         if !self.enabled {
@@ -169,14 +229,27 @@ impl DecodeCache {
         if self.page_has_code[b0] {
             self.page_epochs[b0] = self.page_epochs[b0].wrapping_add(1);
             self.page_has_code[b0] = false;
+            self.fetch_epoch = self.fetch_epoch.wrapping_add(1);
             self.stats.invalidations += 1;
         }
+        if self.pt_pages[b0] {
+            self.pt_pages[b0] = false;
+            self.fetch_epoch = self.fetch_epoch.wrapping_add(1);
+        }
+
         let end_paddr = paddr.wrapping_add(width.saturating_sub(1));
         let b1 = ((end_paddr >> 12) as usize) & (PAGE_EPOCH_BUCKETS - 1);
-        if b1 != b0 && self.page_has_code[b1] {
-            self.page_epochs[b1] = self.page_epochs[b1].wrapping_add(1);
-            self.page_has_code[b1] = false;
-            self.stats.invalidations += 1;
+        if b1 != b0 {
+            if self.page_has_code[b1] {
+                self.page_epochs[b1] = self.page_epochs[b1].wrapping_add(1);
+                self.page_has_code[b1] = false;
+                self.fetch_epoch = self.fetch_epoch.wrapping_add(1);
+                self.stats.invalidations += 1;
+            }
+            if self.pt_pages[b1] {
+                self.pt_pages[b1] = false;
+                self.fetch_epoch = self.fetch_epoch.wrapping_add(1);
+            }
         }
     }
 
@@ -184,6 +257,8 @@ impl DecodeCache {
     pub fn reset(&mut self) {
         self.fetch_epoch = self.fetch_epoch.wrapping_add(1);
         self.page_has_code.fill(false);
+        self.pt_pages.fill(false);
+        self.sync_host_boundary();
         self.stats = DecodeCacheStats::default();
     }
 
@@ -220,34 +295,16 @@ impl DecodeCache {
         Some((decoded, has_more))
     }
 
-    /// Looks up or builds a [`DecodedBlock`] starting at `paddr` inside `dram` (within a single 4 KiB page).
-    ///
-    /// Returns `(slot_idx, first_instr, block_len, global_epoch, page_epoch)`.
-    pub fn fetch_or_build(
+    #[inline]
+    fn build_block_into_slot(
         &mut self,
         dram: &Dram,
         paddr: u64,
-    ) -> Result<(usize, DecodedInstr, u8, u64, u64), Exception> {
-        let slot_idx = self.slot_index(paddr);
-        let bucket = ((paddr >> 12) as usize) & (PAGE_EPOCH_BUCKETS - 1);
-        let p_epoch = self.page_epochs[bucket];
-        let g_epoch = self.fetch_epoch;
-
-        let existing = &self.slots[slot_idx];
-        if existing.valid
-            && existing.start_paddr == paddr
-            && existing.global_epoch == g_epoch
-            && existing.page_epoch == p_epoch
-            && existing.len > 0
-        {
-            let first = existing.instrs[0];
-            let len = existing.len;
-            self.stats.hits += 1;
-            return Ok((slot_idx, first, len, g_epoch, p_epoch));
-        }
-
-        // Decode Cache miss: build a new basic block up to MAX_BLOCK_INSTRS within the same 4 KiB page.
-        self.stats.misses += 1;
+        slot_idx: usize,
+        bucket: usize,
+        g_epoch: u64,
+        p_epoch: u64,
+    ) -> Result<(), Exception> {
         let dram_bytes = dram.as_slice();
         let dram_len = dram_bytes.len();
         let start_page = paddr >> 12;
@@ -257,7 +314,9 @@ impl DecodeCache {
             start_paddr: paddr,
             global_epoch: g_epoch,
             page_epoch: p_epoch,
+            verified_l1i_gen: 0,
             len: 0,
+            total_bytes: 0,
             ..DecodedBlock::default()
         };
 
@@ -284,7 +343,6 @@ impl DecodeCache {
             if ((cur_pa + (needed_len as u64) - 1) >> 12) != start_page || off + needed_len > dram_len
             {
                 if i == 0 {
-                    // Caller's uncached cross-page path will handle exact page-boundary semantics.
                     return Err(Exception::InstructionAccessFault);
                 }
                 break;
@@ -294,6 +352,7 @@ impl DecodeCache {
                 Ok(decoded) => {
                     block.instrs[i] = decoded;
                     block.len += 1;
+                    block.total_bytes = block.total_bytes.wrapping_add(decoded.len);
                     cur_pa += decoded.len as u64;
                     if decoded.op.is_terminator() {
                         break;
@@ -303,8 +362,6 @@ impl DecodeCache {
                     if i == 0 {
                         return Err(exc);
                     }
-                    // Do not fault speculatively on unreachable bytes past an earlier instruction;
-                    // truncate the block before the invalid encoding.
                     break;
                 }
             }
@@ -313,6 +370,77 @@ impl DecodeCache {
         self.page_has_code[bucket] = true;
         self.slots[slot_idx] = block;
         self.stats.blocks_built += 1;
-        Ok((slot_idx, block.instrs[0], block.len, g_epoch, p_epoch))
+        Ok(())
+    }
+
+    /// Looks up or builds a [`DecodedBlock`] starting at `paddr` inside `dram` (within a single 4 KiB page).
+    ///
+    /// Returns `(slot_idx, first_instr, block_len, global_epoch, page_epoch)`.
+    pub fn fetch_or_build(
+        &mut self,
+        dram: &Dram,
+        paddr: u64,
+    ) -> Result<(usize, DecodedInstr, u8, u64, u64), Exception> {
+        let slot_idx = self.slot_index(paddr);
+        let bucket = ((paddr >> 12) as usize) & (PAGE_EPOCH_BUCKETS - 1);
+        let p_epoch = self.page_epochs[bucket];
+        let g_epoch = self.fetch_epoch;
+
+        let existing = &self.slots[slot_idx];
+        if existing.valid
+            && existing.start_paddr == paddr
+            && existing.global_epoch == g_epoch
+            && existing.page_epoch == p_epoch
+            && existing.len > 0
+        {
+            let first = existing.instrs[0];
+            let len = existing.len;
+            self.stats.hits += 1;
+            return Ok((slot_idx, first, len, g_epoch, p_epoch));
+        }
+
+        self.stats.misses += 1;
+        self.build_block_into_slot(dram, paddr, slot_idx, bucket, g_epoch, p_epoch)?;
+        let built = &self.slots[slot_idx];
+        Ok((slot_idx, built.instrs[0], built.len, g_epoch, p_epoch))
+    }
+
+    /// Fast block lookup/build for coupled basic-block burst execution in `Machine::run_steps`.
+    ///
+    /// Note: Does NOT pre-increment `hits` for instruction `0` so the caller can batch-account
+    /// exact retired instruction counts (`hits += retired` on hit; `misses += 1, hits += retired - 1` on miss).
+    #[inline]
+    pub(crate) fn get_or_build_block_burst(
+        &mut self,
+        dram: &Dram,
+        paddr: u64,
+    ) -> Result<(usize, DecodedBlock, bool /* was_hit */), Exception> {
+        let slot_idx = self.slot_index(paddr);
+        let bucket = ((paddr >> 12) as usize) & (PAGE_EPOCH_BUCKETS - 1);
+        let p_epoch = self.page_epochs[bucket];
+        let g_epoch = self.fetch_epoch;
+
+        let existing = &self.slots[slot_idx];
+        if existing.valid
+            && existing.start_paddr == paddr
+            && existing.global_epoch == g_epoch
+            && existing.page_epoch == p_epoch
+            && existing.len > 0
+        {
+            return Ok((slot_idx, *existing, true));
+        }
+
+        self.build_block_into_slot(dram, paddr, slot_idx, bucket, g_epoch, p_epoch)?;
+        Ok((slot_idx, self.slots[slot_idx], false))
+    }
+
+    /// Marks `slot_idx`'s block as verified resident in `L1-I` for generation `gen_val`.
+    #[inline]
+    pub(crate) fn mark_block_l1i_verified(&mut self, slot_idx: usize, start_paddr: u64, gen_val: u64) {
+        if let Some(b) = self.slots.get_mut(slot_idx) {
+            if b.valid && b.start_paddr == start_paddr {
+                b.verified_l1i_gen = gen_val;
+            }
+        }
     }
 }

@@ -34,6 +34,31 @@ pub struct BlockCursor {
     pub page_epoch: u64,
 }
 
+/// QEMU SoftTLB / Spike-style single-entry micro-TLB (`uITLB` / `uDTLB`) caching a validated
+/// 4 KiB virtual-to-physical page translation after hardware permissions and `PTE_A` (plus `PTE_D`
+/// for stores) have already been verified and committed in physical DRAM.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct SoftTlbEntry {
+    /// Whether this micro-TLB entry holds an active validated translation.
+    pub valid: bool,
+    /// Cached `satp` value (`MODE`, `ASID`, `PPN`).
+    pub satp: u64,
+    /// Effective privilege encoding (`0=U`, `1=S`, `3=M`) validated for this entry.
+    pub eff_priv: u8,
+    /// Relevant `mstatus` permission bits (`STATUS_SUM | STATUS_MXR`) at validation time.
+    pub status_perm_bits: u64,
+    /// Canonical virtual 4 KiB page base (`vaddr & !0xFFF`).
+    pub vpage: u64,
+    /// Translated physical 4 KiB page base (`paddr & !0xFFF`).
+    pub ppage: u64,
+    /// `true` if the entire 4 KiB physical page `[ppage .. ppage + 4096)` resides within `DRAM`.
+    pub is_ram: bool,
+    /// Global `DecodeCache` `fetch_epoch` when this entry was populated (`O(1)` shootdown).
+    pub epoch: u64,
+    /// Hardware `TlbProfiler` generation verifying residency in the 32-entry profiler TLB.
+    pub tlb_gen: u64,
+}
+
 /// Architectural & microarchitectural state of a single RISC-V 64-bit SMP Hart.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct HartState {
@@ -58,6 +83,12 @@ pub struct HartState {
     pub priv_cycles: [u64; 4],
     /// Ephemeral intra-block decode cache cursor (cleared on branches, jumps, CSR writes, and traps).
     pub block_cursor: Option<BlockCursor>,
+    /// Fast-path Instruction micro-TLB (`uITLB`).
+    pub uitlb: SoftTlbEntry,
+    /// Fast-path Data Read micro-TLB (`uDTLB` Load/LR).
+    pub udtlb_r: SoftTlbEntry,
+    /// Fast-path Data Write micro-TLB (`uDTLB` Store/SC/AMO, populated only after `PTE_D == 1`).
+    pub udtlb_w: SoftTlbEntry,
 }
 
 impl HartState {
@@ -80,7 +111,19 @@ impl HartState {
             lr_reservation: None,
             priv_cycles: [0; 4],
             block_cursor: None,
+            uitlb: SoftTlbEntry::default(),
+            udtlb_r: SoftTlbEntry::default(),
+            udtlb_w: SoftTlbEntry::default(),
         }
+    }
+
+    /// Flushes transient `uITLB`, `uDTLB`, and `BlockCursor` fast-path caches on this hart.
+    #[inline]
+    pub fn flush_soft_tlb(&mut self) {
+        self.block_cursor = None;
+        self.uitlb.valid = false;
+        self.udtlb_r.valid = false;
+        self.udtlb_w.valid = false;
     }
 
     /// Resets this hart to power-on state at `reset_pc`.
@@ -125,7 +168,7 @@ impl HartState {
         self.wfi = false;
         self.started = true;
         self.lr_reservation = None;
-        self.block_cursor = None;
+        self.flush_soft_tlb();
     }
 
     /// Returns cumulative cycles spent in User mode (`U`).
@@ -251,7 +294,7 @@ impl HartState {
         let cause = trap.cause_code();
         self.wfi = false;
         self.lr_reservation = None;
-        self.block_cursor = None;
+        self.flush_soft_tlb();
 
         match target_priv {
             PrivMode::Supervisor => {
@@ -337,7 +380,7 @@ impl HartState {
 
         self.priv_mode = next_priv;
         self.lr_reservation = None;
-        self.block_cursor = None;
+        self.flush_soft_tlb();
         Ok(self.csrs.mepc & !1)
     }
 
@@ -371,7 +414,7 @@ impl HartState {
 
         self.priv_mode = next_priv;
         self.lr_reservation = None;
-        self.block_cursor = None;
+        self.flush_soft_tlb();
         Ok(self.csrs.sepc & !1)
     }
 }

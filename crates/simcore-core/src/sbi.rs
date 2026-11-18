@@ -297,7 +297,7 @@ pub fn handle_sbi_ecall(
                 harts[hart_id].started = false;
                 harts[hart_id].wfi = false;
                 harts[hart_id].lr_reservation = None;
-                harts[hart_id].block_cursor = None;
+                harts[hart_id].flush_soft_tlb();
                 (SBI_SUCCESS, 0)
             }
             // sbi_hart_get_status(hartid = a0) -> 0=STARTED, 1=STOPPED

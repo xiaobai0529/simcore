@@ -63,7 +63,7 @@ pub use exec::{
     step_hart_once, HartStepOutcome, SIFIVE_TEST_BASE, SIFIVE_TEST_FAIL, SIFIVE_TEST_PASS,
     SIFIVE_TEST_RESET, SIFIVE_TEST_SIZE,
 };
-pub use hart::{BlockCursor, HartState};
+pub use hart::{BlockCursor, HartState, SoftTlbEntry};
 pub use machine::{
     CoreStateSnapshot, DisasmLine, Machine, MachineConfig, RunOutcome, StepResult, StepTrace,
     StopReason, TrapRecord, MAX_TRAP_LOG_ENTRIES,
@@ -2759,5 +2759,103 @@ mod tests {
         assert_eq!(m_cached.harts[1].read_gpr(10), 20 * 100);
         assert_eq!(m_cached.harts[1].read_gpr(11), 0x55);
         assert_eq!(m_cached.harts[1].read_gpr(12) as i64, -60);
+    }
+
+    #[test]
+    fn test_sv39_soft_tlb_uitlb_udtlb_coupled_fast_path_equivalence() {
+        // Run an S-mode Sv39 virtual-memory loop exercising both `uITLB` (code page) and
+        // read/write `uDTLB` (data page with initial A=0, D=0!) across 200 iterations,
+        // verifying 100% bit-exact GPRs, DRAM, PTE A/D bits, L1I, L1D, L2, and TLB stats!
+        let run_sv39_variant = |enable_dc: bool| -> Machine {
+            let mut m = Machine::new(
+                MachineConfig::default()
+                    .with_boot_mode(PrivMode::Supervisor)
+                    .with_dram_size(4 * 1024 * 1024)
+                    .with_decode_cache(enable_dc)
+                    .with_halt_on_ebreak(true),
+            );
+            let root_pa = DRAM_BASE + 0x10_000;
+            let l1_pa = DRAM_BASE + 0x11_000;
+            let l0_pa = DRAM_BASE + 0x12_000;
+            let code_pa = DRAM_BASE + 0x20_000;
+            let data_pa = DRAM_BASE + 0x30_000;
+            let code_va = 0x0000_0000_2000_0000u64;
+            let data_va = 0x0000_0000_2000_1000u64;
+
+            // Leave PTE_A and PTE_D = 0 initially so hardware A/D updates are tested too!
+            map_sv39_4k(&mut m, root_pa, l1_pa, l0_pa, code_va, code_pa, PTE_R | PTE_X);
+            map_sv39_4k(&mut m, root_pa, l1_pa, l0_pa, data_va, data_pa, PTE_R | PTE_W);
+
+            let loop_prog = assemble_words(&[
+                // t0 = data_va, a0 = 0, a1 = 200
+                Instr::Lui {
+                    rd: 5,
+                    imm: data_va as i64,
+                },
+                Instr::Addi {
+                    rd: 10,
+                    rs1: 0,
+                    imm: 0,
+                },
+                Instr::Addi {
+                    rd: 11,
+                    rs1: 0,
+                    imm: 200,
+                },
+                // loop:
+                Instr::Ld {
+                    rd: 6,
+                    rs1: 5,
+                    offset: 0,
+                },
+                Instr::Add {
+                    rd: 6,
+                    rs1: 6,
+                    rs2: 11,
+                },
+                Instr::Sd {
+                    rs1: 5,
+                    rs2: 6,
+                    offset: 0,
+                },
+                Instr::Add {
+                    rd: 10,
+                    rs1: 10,
+                    rs2: 6,
+                },
+                Instr::Addi {
+                    rd: 11,
+                    rs1: 11,
+                    imm: -1,
+                },
+                Instr::Bne {
+                    rs1: 11,
+                    rs2: 0,
+                    offset: -20,
+                },
+                Instr::Ebreak,
+            ]);
+            m.load_flat_binary(code_pa, &loop_prog).unwrap();
+            m.harts[0].csrs.satp =
+                (SATP_MODE_SV39 << SATP_MODE_SHIFT) | (7u64 << 44) | (root_pa >> 12);
+            m.harts[0].pc = code_va;
+            m.bus.cache.reset_stats();
+
+            let out = m.run_steps(5000);
+            assert!(matches!(out.reason, StopReason::Exited(MachineExit::Ebreak { .. })));
+            m
+        };
+
+        let m_ref = run_sv39_variant(false);
+        let m_dut = run_sv39_variant(true);
+
+        assert_eq!(m_ref.cycles, m_dut.cycles);
+        assert_eq!(m_ref.total_instret, m_dut.total_instret);
+        assert_eq!(m_ref.harts[0].gpr, m_dut.harts[0].gpr);
+        assert_eq!(m_ref.bus.dram.as_slice(), m_dut.bus.dram.as_slice());
+        assert_eq!(m_ref.bus.cache.tlb.stats, m_dut.bus.cache.tlb.stats);
+        assert_eq!(m_ref.bus.cache.l1i.stats, m_dut.bus.cache.l1i.stats);
+        assert_eq!(m_ref.bus.cache.l1d.stats, m_dut.bus.cache.l1d.stats);
+        assert_eq!(m_ref.bus.cache.l2.stats, m_dut.bus.cache.l2.stats);
     }
 }

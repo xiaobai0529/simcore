@@ -156,9 +156,32 @@ pub fn translate_vaddr(
     mstatus: u64,
     satp: u64,
 ) -> Result<u64, Exception> {
+    translate_vaddr_with_pt_track(
+        bus,
+        vaddr,
+        access_kind,
+        effective_priv,
+        mstatus,
+        satp,
+        None,
+    )
+    .map(|(pa, _)| pa)
+}
+
+/// Internal translation helper returning `(paddr, was_tlb_miss)` and optionally marking touched
+/// physical page-table buckets in `pt_buckets` (`len == 1024`) for automatic `SoftTlb` coherency.
+pub(crate) fn translate_vaddr_with_pt_track(
+    bus: &mut SystemBus,
+    vaddr: u64,
+    access_kind: MmuAccessKind,
+    effective_priv: PrivMode,
+    mstatus: u64,
+    satp: u64,
+    mut pt_buckets: Option<&mut [bool]>,
+) -> Result<(u64, bool), Exception> {
     let mode = satp >> SATP_MODE_SHIFT;
     if effective_priv == PrivMode::Machine || mode == SATP_MODE_BARE {
-        return Ok(vaddr);
+        return Ok((vaddr, false));
     }
     if mode != SATP_MODE_SV39 {
         return Err(access_kind.page_fault());
@@ -180,6 +203,10 @@ pub fn translate_vaddr(
     let mut table_pa = root_ppn << 12;
     for level in (0..=2usize).rev() {
         let pte_pa = table_pa + vpn[level] * 8;
+        if let Some(ref mut buckets) = pt_buckets {
+            let b = ((pte_pa >> 12) as usize) & (buckets.len() - 1);
+            buckets[b] = true;
+        }
         let pte = read_pte_phys(&bus.dram, pte_pa, access_kind)?;
 
         if (pte & PTE_RESERVED_HIGH_MASK) != 0 {
@@ -262,7 +289,7 @@ pub fn translate_vaddr(
         }
 
         // 5. Record TLB lookup in hardware profiler
-        bus.cache.record_tlb_lookup(vpn_full, asid);
+        let tlb_hit = bus.cache.record_tlb_lookup(vpn_full, asid);
 
         // 6. Compose final physical address
         let paddr = match level {
@@ -270,7 +297,7 @@ pub fn translate_vaddr(
             1 => ((ppn & !0x1FF) << 12) | (vaddr & 0x001F_FFFF),
             _ => (ppn << 12) | (vaddr & 0xFFF),
         };
-        return Ok(paddr);
+        return Ok((paddr, !tlb_hit));
     }
 
     Err(access_kind.page_fault())

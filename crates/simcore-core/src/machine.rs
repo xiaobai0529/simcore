@@ -7,7 +7,7 @@
 
 use crate::csr_file::{DEFAULT_SMODE_MEDELEG, DEFAULT_SMODE_MIDELEG};
 use crate::decode_cache::DecodeCache;
-use crate::exec::{step_hart_once, HartStepOutcome};
+use crate::exec::{step_hart_once, try_exec_cached_block, BurstOutcome, HartStepOutcome};
 use crate::hart::HartState;
 use crate::mmu::{inspect_sv39_page_table, peek_translate_vaddr, PageTableReport};
 use crate::sbi::MachineExit;
@@ -15,7 +15,7 @@ use simcore_hw::{
     build_virt_dtb_smp, CacheProfiler, Clint, Plic, SystemBus, Uart16550, VirtioBlk,
     DEFAULT_DRAM_SIZE, DRAM_BASE, MAX_HARTS,
 };
-use simcore_isa::{decode, disassemble, DecodedInstr, PrivMode};
+use simcore_isa::{decode, disassemble, DecodedInstr, Instr, PrivMode};
 use std::collections::BTreeSet;
 
 /// Maximum number of trap records retained in `Machine::trap_log` before oldest entries roll off.
@@ -396,7 +396,7 @@ impl Machine {
         self.bus.cache.flush_icache();
         self.decode_cache.invalidate_all();
         for hart in &mut self.harts {
-            hart.block_cursor = None;
+            hart.flush_soft_tlb();
         }
         Ok(())
     }
@@ -605,8 +605,179 @@ impl Machine {
     }
 
     /// Runs the machine for up to `max_cycles` cycles until a breakpoint, clean exit, or cycle limit.
+    ///
+    /// Uses a zero-heap-allocation inner loop and, when `enable_decode_cache` is active with no
+    /// breakpoints and a single running hart, engages the coupled `uITLB` + `uDTLB` + `DecodedBlock`
+    /// burst fast-path while keeping architectural state and cache/TLB profiler counters 100% exact.
     pub fn run_steps(&mut self, max_cycles: u64) -> RunOutcome {
-        self.run_steps_with_hook(max_cycles, |_, _| true)
+        if let Some(exit) = self.exit {
+            return RunOutcome {
+                cycles_executed: 0,
+                instructions_retired: 0,
+                total_cycles: self.cycles,
+                total_instret: self.total_instret,
+                reason: StopReason::Exited(exit),
+                last_trace: None,
+            };
+        }
+        if !self.breakpoints.is_empty() {
+            return self.run_steps_with_hook(max_cycles, |_, _| true);
+        }
+
+        let _ = self.bus.sync_irqs();
+        self.decode_cache.sync_host_boundary();
+        for h in &mut self.harts {
+            h.flush_soft_tlb();
+        }
+
+        let start_cycles = self.cycles;
+        let start_instret = self.total_instret;
+        let num_harts = self.harts.len();
+        let mut last_trace: Option<StepTrace> = None;
+        let mut last_burst: Option<(usize, u64, u64, PrivMode, DecodedInstr, Option<(u64, bool)>)> =
+            None;
+
+        let mut cycles_done = 0u64;
+        while cycles_done < max_cycles {
+            // Check if coupled single-hart basic-block burst can run
+            if self.decode_cache.is_enabled() {
+                let mut active_hid: Option<usize> = None;
+                let mut multi = false;
+                for (i, h) in self.harts.iter().enumerate() {
+                    if h.started {
+                        if active_hid.is_some() {
+                            multi = true;
+                            break;
+                        }
+                        active_hid = Some(i);
+                    }
+                }
+
+                if !multi {
+                    if let Some(hid) = active_hid {
+                        let rem = max_cycles - cycles_done;
+                        if let BurstOutcome::Retired {
+                            count,
+                            last_pc,
+                            next_pc,
+                            priv_mode,
+                            last_decoded,
+                            last_mem,
+                        } = try_exec_cached_block(
+                            hid,
+                            rem,
+                            &mut self.harts,
+                            &mut self.bus,
+                            &mut self.decode_cache,
+                        ) {
+                            self.cycles = self.cycles.wrapping_add(count);
+                            self.total_instret = self.total_instret.wrapping_add(count);
+                            self.bus.clint.tick(count);
+                            if num_harts > 1 {
+                                self.rr_cursor = ((self.rr_cursor as u64 + count)
+                                    % (num_harts as u64))
+                                    as usize;
+                            }
+                            cycles_done += count;
+                            last_trace = None;
+                            last_burst =
+                                Some((hid, last_pc, next_pc, priv_mode, last_decoded, last_mem));
+                            continue;
+                        }
+                    }
+                }
+            }
+
+            // Zero-allocation single-cycle fallback across all started harts
+            let current_cycle = self.cycles;
+            for offset in 0..num_harts {
+                let hid = (self.rr_cursor + offset) % num_harts;
+                if !self.harts[hid].started {
+                    continue;
+                }
+                match step_hart_once(
+                    current_cycle,
+                    hid,
+                    &mut self.harts,
+                    &mut self.bus,
+                    &mut self.decode_cache,
+                    &self.config,
+                ) {
+                    HartStepOutcome::Stepped { trace, exit } => {
+                        if trace.trap.is_none() && trace.decoded.is_some() {
+                            self.total_instret = self.total_instret.wrapping_add(1);
+                        }
+                        if let Some(ref trap_rec) = trace.trap {
+                            if self.trap_log.len() >= MAX_TRAP_LOG_ENTRIES {
+                                self.trap_log.remove(0);
+                            }
+                            self.trap_log.push(trap_rec.clone());
+                        }
+                        last_burst = None;
+                        last_trace = Some(trace);
+                        if let Some(ex) = exit {
+                            self.exit = Some(ex);
+                            break;
+                        }
+                    }
+                    HartStepOutcome::IdleWfi => {}
+                }
+            }
+
+            self.rr_cursor = (self.rr_cursor + 1) % num_harts;
+            self.bus.clint.tick(1);
+            self.cycles = self.cycles.wrapping_add(1);
+            cycles_done += 1;
+
+            if let Some(exit) = self.exit {
+                let _ = self.bus.sync_irqs();
+                return RunOutcome {
+                    cycles_executed: self.cycles - start_cycles,
+                    instructions_retired: self.total_instret - start_instret,
+                    total_cycles: self.cycles,
+                    total_instret: self.total_instret,
+                    reason: StopReason::Exited(exit),
+                    last_trace,
+                };
+            }
+        }
+
+        let _ = self.bus.sync_irqs();
+        if last_trace.is_none() {
+            if let Some((hid, pc, next_pc, priv_mode, dec, mem)) = last_burst {
+                let (is_call, is_ret) = match dec.op {
+                    Instr::Jal { rd, .. } => (rd == 1 || rd == 5, false),
+                    Instr::Jalr { rd, rs1, .. } => {
+                        let rl = rd == 1 || rd == 5;
+                        let sl = rs1 == 1 || rs1 == 5;
+                        (rl, (!rl && sl) || (rl && sl && rd != rs1))
+                    }
+                    _ => (false, false),
+                };
+                last_trace = Some(StepTrace {
+                    hart_id: hid,
+                    pc,
+                    next_pc,
+                    priv_mode,
+                    decoded: Some(dec),
+                    mem_paddr: mem.map(|(pa, _)| pa),
+                    mem_is_write: mem.map_or(false, |(_, w)| w),
+                    trap: None,
+                    is_call,
+                    is_ret,
+                    syscall_no: None,
+                });
+            }
+        }
+
+        RunOutcome {
+            cycles_executed: self.cycles - start_cycles,
+            instructions_retired: self.total_instret - start_instret,
+            total_cycles: self.cycles,
+            total_instret: self.total_instret,
+            reason: StopReason::MaxCyclesReached,
+            last_trace,
+        }
     }
 
     /// Runs the machine for up to `max_cycles` cycles, invoking `on_step(&self, &step_result)`
@@ -794,7 +965,7 @@ impl Machine {
         self.dtb_paddr = snap.dtb_paddr;
         self.harts = snap.harts.clone();
         for hart in &mut self.harts {
-            hart.block_cursor = None;
+            hart.flush_soft_tlb();
         }
         self.bus.clint = snap.clint.clone();
         self.bus.plic = snap.plic.clone();
