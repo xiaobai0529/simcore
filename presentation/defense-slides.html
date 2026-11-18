@@ -1,0 +1,2971 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>2026 全国大学生计算机系统能力大赛 · 操作系统设计赛华东区域赛答辩汇报 — 复旦大学 SimCore 团队</title>
+  <style>
+    /* ==========================================================================
+     * SimCore Contest Defense Presentation Deck (18 Slides, 16:9 Widescreen)
+     * 100% Air-Gapped Self-Contained HTML5 + CSS3 + Inline SVG + Vanilla JS
+     * Zero External CDN / Zero Remote Fonts / Print-Ready 18-Page PDF Export
+     * Synchronized 1-to-1 with presentation/speaker-script.md (Slides 01 - 18)
+     * ========================================================================== */
+
+    :root,
+    [data-theme="dark"] {
+      --bg-viewport: #050811;
+      --bg-slide: #09101f;
+      --bg-slide-grad: radial-gradient(circle at 88% 12%, rgba(56, 189, 248, 0.11) 0%, transparent 46%),
+                       radial-gradient(circle at 10% 88%, rgba(99, 102, 241, 0.09) 0%, transparent 45%),
+                       linear-gradient(160deg, #080e1c 0%, #0b1426 55%, #091120 100%);
+      --bg-card: rgba(19, 30, 50, 0.86);
+      --bg-card-strong: #152238;
+      --bg-elevated: #1b2b46;
+      --bg-code: #070d19;
+      --bg-table-head: rgba(30, 46, 74, 0.92);
+      --bg-table-alt: rgba(255, 255, 255, 0.024);
+      --bg-table-hi: rgba(56, 189, 248, 0.13);
+      --bg-hud: rgba(11, 19, 35, 0.92);
+
+      --border-subtle: rgba(148, 163, 184, 0.18);
+      --border-strong: rgba(96, 165, 250, 0.36);
+      --border-accent: #38bdf8;
+
+      --text-primary: #eef4fc;
+      --text-secondary: #b2c3db;
+      --text-muted: #768ba8;
+      --text-invert: #06101f;
+
+      --accent-cyan: #38bdf8;
+      --accent-cyan-soft: rgba(56, 189, 248, 0.15);
+      --accent-blue: #60a5fa;
+      --accent-blue-soft: rgba(96, 165, 250, 0.15);
+      --accent-emerald: #34d399;
+      --accent-emerald-soft: rgba(52, 211, 153, 0.15);
+      --accent-amber: #fbbf24;
+      --accent-amber-soft: rgba(251, 191, 36, 0.15);
+      --accent-violet: #a78bfa;
+      --accent-violet-soft: rgba(167, 139, 250, 0.15);
+      --accent-rose: #fb7185;
+      --accent-rose-soft: rgba(251, 113, 133, 0.15);
+
+      --bar-track: rgba(148, 163, 184, 0.14);
+      --grid-line: rgba(148, 163, 184, 0.055);
+      --shadow-card: 0 10px 28px rgba(0, 0, 0, 0.34);
+      --shadow-stage: 0 24px 70px rgba(0, 0, 0, 0.68);
+    }
+
+    [data-theme="academic"] {
+      --bg-viewport: #dce5f2;
+      --bg-slide: #f8fafd;
+      --bg-slide-grad: radial-gradient(circle at 90% 10%, rgba(15, 58, 125, 0.08) 0%, transparent 46%),
+                       radial-gradient(circle at 8% 92%, rgba(2, 132, 199, 0.07) 0%, transparent 44%),
+                       linear-gradient(160deg, #ffffff 0%, #f4f8fd 60%, #eef4fb 100%);
+      --bg-card: rgba(255, 255, 255, 0.95);
+      --bg-card-strong: #edf3fb;
+      --bg-elevated: #e3ecf8;
+      --bg-code: #0f1b2e;
+      --bg-table-head: #e4edf9;
+      --bg-table-alt: rgba(15, 58, 125, 0.03);
+      --bg-table-hi: rgba(2, 132, 199, 0.12);
+      --bg-hud: rgba(255, 255, 255, 0.95);
+
+      --border-subtle: #cbd8ea;
+      --border-strong: #8fb0da;
+      --border-accent: #0f3a7d;
+
+      --text-primary: #0d1b30;
+      --text-secondary: #2d4262;
+      --text-muted: #5b708f;
+      --text-invert: #ffffff;
+
+      --accent-cyan: #0284c7;
+      --accent-cyan-soft: rgba(2, 132, 199, 0.12);
+      --accent-blue: #0f3a7d;
+      --accent-blue-soft: rgba(15, 58, 125, 0.11);
+      --accent-emerald: #059669;
+      --accent-emerald-soft: rgba(5, 150, 105, 0.12);
+      --accent-amber: #c26a06;
+      --accent-amber-soft: rgba(194, 106, 6, 0.12);
+      --accent-violet: #6d28d9;
+      --accent-violet-soft: rgba(109, 40, 217, 0.11);
+      --accent-rose: #dc2626;
+      --accent-rose-soft: rgba(220, 38, 38, 0.11);
+
+      --bar-track: rgba(15, 58, 125, 0.11);
+      --grid-line: rgba(15, 58, 125, 0.045);
+      --shadow-card: 0 6px 20px rgba(15, 35, 70, 0.07);
+      --shadow-stage: 0 20px 56px rgba(15, 35, 70, 0.2);
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background: var(--bg-viewport);
+      color: var(--text-primary);
+      font-family: "PingFang SC", "HarmonyOS Sans SC", "Microsoft YaHei UI", "Microsoft YaHei",
+                   -apple-system, BlinkMacSystemFont, "Segoe UI", system-ui, sans-serif;
+      -webkit-font-smoothing: antialiased;
+      user-select: none;
+    }
+
+    code, pre, .mono {
+      font-family: "JetBrains Mono", "Cascadia Mono", "Consolas", "SFMono-Regular",
+                   "Liberation Mono", monospace;
+    }
+
+    /* Viewport & 16:9 Stage Scaling */
+    .deck-viewport {
+      position: relative;
+      width: 100vw;
+      height: 100vh;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      overflow: hidden;
+    }
+
+    .deck-stage {
+      position: relative;
+      width: 1600px;
+      height: 900px;
+      transform: scale(var(--deck-scale, 1));
+      transform-origin: center center;
+      box-shadow: var(--shadow-stage);
+      border-radius: 10px;
+      overflow: hidden;
+      background: var(--bg-slide);
+    }
+
+    /* Progress Bar */
+    .progress-track {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 5px;
+      background: rgba(148, 163, 184, 0.16);
+      z-index: 40;
+    }
+
+    .progress-fill {
+      height: 100%;
+      width: 5.56%;
+      background: linear-gradient(90deg, var(--accent-blue), var(--accent-cyan), var(--accent-emerald));
+      transition: width 260ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    /* Slide Base */
+    .slide {
+      position: absolute;
+      inset: 0;
+      width: 1600px;
+      height: 900px;
+      padding: 38px 54px 44px 54px;
+      display: none;
+      flex-direction: column;
+      justify-content: space-between;
+      background: var(--bg-slide-grad);
+      overflow: hidden;
+    }
+
+    .slide::before {
+      content: "";
+      position: absolute;
+      inset: 0;
+      background-image:
+        linear-gradient(to right, var(--grid-line) 1px, transparent 1px),
+        linear-gradient(to bottom, var(--grid-line) 1px, transparent 1px);
+      background-size: 40px 40px;
+      pointer-events: none;
+      z-index: 0;
+    }
+
+    .slide.active {
+      display: flex;
+      animation: slideFadeIn 240ms cubic-bezier(0.2, 0.9, 0.3, 1);
+    }
+
+    @keyframes slideFadeIn {
+      from { opacity: 0.35; transform: translateY(6px); }
+      to   { opacity: 1; transform: translateY(0); }
+    }
+
+    .slide > * {
+      position: relative;
+      z-index: 1;
+    }
+
+    /* Header & Footer */
+    .slide-header {
+      display: flex;
+      align-items: flex-start;
+      justify-content: space-between;
+      gap: 20px;
+      padding-bottom: 12px;
+      border-bottom: 1px solid var(--border-subtle);
+      margin-bottom: 16px;
+      flex-shrink: 0;
+    }
+
+    .section-tag {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 4px 12px;
+      border-radius: 999px;
+      font-size: 13px;
+      font-weight: 700;
+      letter-spacing: 0.04em;
+      background: var(--accent-cyan-soft);
+      color: var(--accent-cyan);
+      border: 1px solid var(--border-strong);
+      margin-bottom: 7px;
+    }
+
+    .slide-title {
+      font-size: 31px;
+      font-weight: 800;
+      line-height: 1.22;
+      letter-spacing: -0.01em;
+      color: var(--text-primary);
+    }
+
+    .slide-subtitle {
+      font-size: 15px;
+      color: var(--text-secondary);
+      margin-top: 4px;
+    }
+
+    .header-kpi-pill {
+      display: flex;
+      flex-direction: column;
+      align-items: flex-end;
+      justify-content: center;
+      padding: 8px 16px;
+      border-radius: 10px;
+      background: var(--bg-card);
+      border: 1px solid var(--border-strong);
+      flex-shrink: 0;
+    }
+
+    .header-kpi-pill .val {
+      font-size: 22px;
+      font-weight: 800;
+      color: var(--accent-cyan);
+      line-height: 1.15;
+    }
+
+    .header-kpi-pill .lbl {
+      font-size: 12px;
+      color: var(--text-muted);
+    }
+
+    .slide-body {
+      flex: 1;
+      min-height: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 14px;
+    }
+
+    .slide-footer {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding-top: 10px;
+      margin-top: 12px;
+      border-top: 1px solid var(--border-subtle);
+      font-size: 12.5px;
+      color: var(--text-muted);
+      flex-shrink: 0;
+    }
+
+    .footer-brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+    }
+
+    .footer-dot {
+      width: 7px;
+      height: 7px;
+      border-radius: 50%;
+      background: var(--accent-cyan);
+      display: inline-block;
+    }
+
+    .footer-page {
+      font-weight: 700;
+      color: var(--text-secondary);
+    }
+
+    /* Reusable Layout Grids & Cards */
+    .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 16px; flex: 1; min-height: 0; }
+    .grid-2-wide-left { display: grid; grid-template-columns: 1.18fr 0.82fr; gap: 16px; flex: 1; min-height: 0; }
+    .grid-2-wide-right { display: grid; grid-template-columns: 0.88fr 1.12fr; gap: 16px; flex: 1; min-height: 0; }
+    .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 15px; }
+    .grid-4 { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; }
+    .grid-6 { display: grid; grid-template-columns: repeat(6, 1fr); gap: 12px; }
+    .col-stack { display: flex; flex-direction: column; gap: 14px; min-height: 0; }
+
+    .card {
+      background: var(--bg-card);
+      border: 1px solid var(--border-subtle);
+      border-radius: 12px;
+      padding: 16px 18px;
+      box-shadow: var(--shadow-card);
+      display: flex;
+      flex-direction: column;
+      gap: 9px;
+    }
+
+    .card.highlight {
+      border-color: var(--border-strong);
+    }
+
+    .card-title {
+      font-size: 17px;
+      font-weight: 700;
+      color: var(--text-primary);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+    }
+
+    .badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 2px 9px;
+      border-radius: 6px;
+      font-size: 12px;
+      font-weight: 700;
+      white-space: nowrap;
+    }
+    .badge-cyan { background: var(--accent-cyan-soft); color: var(--accent-cyan); }
+    .badge-blue { background: var(--accent-blue-soft); color: var(--accent-blue); }
+    .badge-emerald { background: var(--accent-emerald-soft); color: var(--accent-emerald); }
+    .badge-amber { background: var(--accent-amber-soft); color: var(--accent-amber); }
+    .badge-violet { background: var(--accent-violet-soft); color: var(--accent-violet); }
+    .badge-rose { background: var(--accent-rose-soft); color: var(--accent-rose); }
+
+    .bullet-list {
+      list-style: none;
+      display: flex;
+      flex-direction: column;
+      gap: 7px;
+      font-size: 14px;
+      line-height: 1.48;
+      color: var(--text-secondary);
+    }
+
+    .bullet-list li {
+      position: relative;
+      padding-left: 16px;
+    }
+
+    .bullet-list li::before {
+      content: "▸";
+      position: absolute;
+      left: 0;
+      top: 0;
+      color: var(--accent-cyan);
+      font-weight: 800;
+    }
+
+    .bullet-list strong {
+      color: var(--text-primary);
+    }
+
+    /* KPI Stat Boxes */
+    .stat-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border-subtle);
+      border-top: 3px solid var(--accent-cyan);
+      border-radius: 11px;
+      padding: 13px 15px;
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+    .stat-card.emerald { border-top-color: var(--accent-emerald); }
+    .stat-card.amber { border-top-color: var(--accent-amber); }
+    .stat-card.violet { border-top-color: var(--accent-violet); }
+    .stat-card.blue { border-top-color: var(--accent-blue); }
+    .stat-card.rose { border-top-color: var(--accent-rose); }
+
+    .stat-num {
+      font-size: 26px;
+      font-weight: 800;
+      color: var(--text-primary);
+      line-height: 1.15;
+    }
+    .stat-lbl {
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--accent-cyan);
+    }
+    .stat-card.emerald .stat-lbl { color: var(--accent-emerald); }
+    .stat-card.amber .stat-lbl { color: var(--accent-amber); }
+    .stat-card.violet .stat-lbl { color: var(--accent-violet); }
+    .stat-card.blue .stat-lbl { color: var(--accent-blue); }
+    .stat-card.rose .stat-lbl { color: var(--accent-rose); }
+    .stat-sub {
+      font-size: 12px;
+      color: var(--text-muted);
+      line-height: 1.35;
+    }
+
+    /* Animated KPI Horizontal Bars */
+    .kpi-bars {
+      display: flex;
+      flex-direction: column;
+      gap: 11px;
+    }
+
+    .kpi-row {
+      display: flex;
+      flex-direction: column;
+      gap: 5px;
+    }
+
+    .kpi-meta {
+      display: flex;
+      align-items: baseline;
+      justify-content: space-between;
+      font-size: 13.5px;
+    }
+
+    .kpi-name {
+      font-weight: 600;
+      color: var(--text-secondary);
+    }
+
+    .kpi-name.strong {
+      font-weight: 800;
+      color: var(--text-primary);
+    }
+
+    .kpi-val {
+      font-weight: 700;
+      color: var(--text-primary);
+    }
+
+    .kpi-track {
+      width: 100%;
+      height: 15px;
+      background: var(--bar-track);
+      border-radius: 999px;
+      overflow: hidden;
+      position: relative;
+    }
+
+    .kpi-fill {
+      height: 100%;
+      width: 0%;
+      border-radius: 999px;
+      transition: width 680ms cubic-bezier(0.22, 1, 0.36, 1);
+    }
+
+    .slide.active .kpi-fill {
+      width: var(--bar-w, 50%);
+    }
+
+    .fill-muted { background: linear-gradient(90deg, #64748b, #94a3b8); }
+    .fill-cyan { background: linear-gradient(90deg, #0284c7, #38bdf8); }
+    .fill-emerald { background: linear-gradient(90deg, #059669, #34d399); }
+    .fill-amber { background: linear-gradient(90deg, #d97706, #fbbf24); }
+    .fill-violet { background: linear-gradient(90deg, #7c3aed, #a78bfa); }
+    .fill-rose { background: linear-gradient(90deg, #e11d48, #fb7185); }
+
+    /* Tables */
+    .data-table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 13px;
+      border-radius: 10px;
+      overflow: hidden;
+      border: 1px solid var(--border-subtle);
+    }
+
+    .data-table th {
+      background: var(--bg-table-head);
+      color: var(--text-primary);
+      font-weight: 700;
+      text-align: left;
+      padding: 9px 11px;
+      border-bottom: 1px solid var(--border-strong);
+    }
+
+    .data-table td {
+      padding: 8px 11px;
+      color: var(--text-secondary);
+      border-bottom: 1px solid var(--border-subtle);
+      line-height: 1.38;
+    }
+
+    .data-table tr:nth-child(even) td {
+      background: var(--bg-table-alt);
+    }
+
+    .data-table td.simcore-col,
+    .data-table th.simcore-col {
+      background: var(--bg-table-hi);
+      color: var(--text-primary);
+      font-weight: 600;
+      border-left: 2px solid var(--accent-cyan);
+    }
+
+    .data-table tr.total-row td {
+      background: var(--bg-table-hi);
+      color: var(--text-primary);
+      font-weight: 800;
+    }
+
+    /* Code Blocks */
+    .code-box {
+      background: var(--bg-code);
+      color: #e2e8f0;
+      border: 1px solid var(--border-strong);
+      border-radius: 9px;
+      padding: 10px 13px;
+      font-size: 12.5px;
+      line-height: 1.48;
+      overflow: hidden;
+    }
+    .code-box .cm { color: #64748b; }
+    .code-box .kw { color: #38bdf8; font-weight: 700; }
+    .code-box .hl { color: #34d399; font-weight: 700; }
+    .code-box .am { color: #fbbf24; }
+
+    /* Callout Banner */
+    .callout {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 11px 18px;
+      border-radius: 10px;
+      background: var(--accent-cyan-soft);
+      border: 1px solid var(--border-strong);
+      font-size: 14px;
+      color: var(--text-primary);
+    }
+
+    /* Cover Slide Specific */
+    .cover-grid {
+      display: grid;
+      grid-template-columns: 1.24fr 0.76fr;
+      gap: 28px;
+      align-items: center;
+      flex: 1;
+    }
+
+    .cover-eyebrow {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      padding: 6px 15px;
+      border-radius: 999px;
+      background: var(--accent-cyan-soft);
+      border: 1px solid var(--border-strong);
+      color: var(--accent-cyan);
+      font-size: 14px;
+      font-weight: 700;
+      margin-bottom: 16px;
+    }
+
+    .cover-main-title {
+      font-size: 46px;
+      font-weight: 900;
+      line-height: 1.18;
+      letter-spacing: -0.015em;
+      margin-bottom: 14px;
+    }
+
+    .cover-accent {
+      background: linear-gradient(90deg, var(--accent-cyan), var(--accent-emerald));
+      -webkit-background-clip: text;
+      background-clip: text;
+      color: transparent;
+    }
+
+    [data-theme="academic"] .cover-accent {
+      background: none;
+      color: var(--accent-blue);
+    }
+
+    .cover-desc {
+      font-size: 17px;
+      line-height: 1.58;
+      color: var(--text-secondary);
+      margin-bottom: 20px;
+    }
+
+    .meta-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 10px;
+    }
+
+    .meta-item {
+      background: var(--bg-card);
+      border: 1px solid var(--border-subtle);
+      border-left: 3px solid var(--accent-cyan);
+      border-radius: 8px;
+      padding: 9px 13px;
+      font-size: 13.5px;
+    }
+    .meta-item .k { color: var(--text-muted); font-size: 12px; }
+    .meta-item .v { color: var(--text-primary); font-weight: 700; margin-top: 2px; }
+
+    /* Floating Navigation HUD (Hidden in Print) */
+    .hud-dock {
+      position: fixed;
+      bottom: 14px;
+      right: 20px;
+      z-index: 90;
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      padding: 6px 10px;
+      border-radius: 999px;
+      background: var(--bg-hud);
+      border: 1px solid var(--border-strong);
+      backdrop-filter: blur(10px);
+      box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35);
+      opacity: 0.48;
+      transition: opacity 180ms ease;
+    }
+
+    .hud-dock:hover,
+    .hud-dock:focus-within {
+      opacity: 1;
+    }
+
+    .hud-btn {
+      appearance: none;
+      border: 1px solid transparent;
+      background: transparent;
+      color: var(--text-primary);
+      padding: 5px 10px;
+      border-radius: 999px;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      transition: background 140ms ease, border-color 140ms ease;
+    }
+
+    .hud-btn:hover {
+      background: var(--accent-cyan-soft);
+      border-color: var(--border-strong);
+    }
+
+    .hud-counter {
+      font-size: 12.5px;
+      font-weight: 800;
+      color: var(--accent-cyan);
+      padding: 0 6px;
+      min-width: 56px;
+      text-align: center;
+    }
+
+    /* Overview Grid Modal (G Key) */
+    .overview-modal {
+      position: fixed;
+      inset: 0;
+      z-index: 120;
+      background: rgba(5, 10, 20, 0.92);
+      backdrop-filter: blur(12px);
+      display: none;
+      flex-direction: column;
+      padding: 28px 42px;
+      overflow-y: auto;
+    }
+
+    [data-theme="academic"] .overview-modal {
+      background: rgba(235, 242, 252, 0.95);
+    }
+
+    .overview-modal.open {
+      display: flex;
+    }
+
+    .overview-top {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      margin-bottom: 20px;
+    }
+
+    .overview-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fill, minmax(250px, 1fr));
+      gap: 14px;
+    }
+
+    .overview-card {
+      background: var(--bg-card);
+      border: 1px solid var(--border-subtle);
+      border-radius: 10px;
+      padding: 13px 15px;
+      cursor: pointer;
+      text-align: left;
+      color: var(--text-primary);
+      transition: transform 140ms ease, border-color 140ms ease;
+    }
+
+    .overview-card:hover,
+    .overview-card.current {
+      border-color: var(--accent-cyan);
+      transform: translateY(-2px);
+      background: var(--bg-card-strong);
+    }
+
+    .overview-card .ov-num {
+      font-size: 12px;
+      font-weight: 800;
+      color: var(--accent-cyan);
+      margin-bottom: 4px;
+    }
+
+    .overview-card .ov-title {
+      font-size: 14px;
+      font-weight: 700;
+      line-height: 1.35;
+      margin-bottom: 5px;
+    }
+
+    .overview-card .ov-tag {
+      font-size: 11.5px;
+      color: var(--text-muted);
+    }
+
+    /* ==========================================================================
+     * Crisp 18-Page Widescreen PPT PDF Export (`Ctrl+P -> Save as PDF`)
+     * ========================================================================== */
+    @page {
+      size: 1600px 900px;
+      margin: 0;
+    }
+
+    @media print {
+      * {
+        -webkit-print-color-adjust: exact !important;
+        print-color-adjust: exact !important;
+        animation: none !important;
+        transition: none !important;
+      }
+
+      html, body {
+        width: 1600px !important;
+        height: auto !important;
+        overflow: visible !important;
+        background: var(--bg-slide) !important;
+      }
+
+      .deck-viewport {
+        display: block !important;
+        width: 1600px !important;
+        height: auto !important;
+        overflow: visible !important;
+      }
+
+      .deck-stage {
+        position: static !important;
+        width: 1600px !important;
+        height: auto !important;
+        transform: none !important;
+        box-shadow: none !important;
+        border-radius: 0 !important;
+        overflow: visible !important;
+      }
+
+      .slide {
+        position: relative !important;
+        display: flex !important;
+        width: 1600px !important;
+        height: 900px !important;
+        page-break-after: always !important;
+        break-after: page !important;
+        page-break-inside: avoid !important;
+        break-inside: avoid !important;
+        overflow: hidden !important;
+      }
+
+      .slide:last-of-type {
+        page-break-after: auto !important;
+        break-after: auto !important;
+      }
+
+      .kpi-fill {
+        width: var(--bar-w, 50%) !important;
+      }
+
+      .cover-accent {
+        background: none !important;
+        color: var(--accent-cyan) !important;
+      }
+
+      .hud-dock,
+      .progress-track,
+      .overview-modal {
+        display: none !important;
+      }
+    }
+  </style>
+</head>
+<body>
+  <main class="deck-viewport" id="deckViewport">
+    <div class="deck-stage" id="deckStage">
+      <div class="progress-track" aria-hidden="true">
+        <div class="progress-fill" id="progressFill"></div>
+      </div>
+
+      <!-- ====================================================================
+           SLIDE 01: COVER & CONTEST TEAM IDENTITY
+           ==================================================================== -->
+      <section class="slide active" data-title="项目概览：SimCore 全栈系统模拟器与编译调试平台" data-section="Slide 01 · 答辩封面">
+        <div class="slide-body">
+          <div class="cover-grid">
+            <div>
+              <div class="cover-eyebrow">
+                <span>2026 全国大学生计算机系统能力大赛 · 操作系统设计赛华东区域赛答辩汇报 — 复旦大学 SimCore 团队</span>
+              </div>
+              <h1 class="cover-main-title">
+                <span class="cover-accent">SimCore</span>：面向操作系统教学与全栈系统剖析的多核 RISC-V 全系统模拟器及编译调试平台
+              </h1>
+              <p class="cover-desc">
+                基于 <strong>openEuler 24.03 LTS</strong> 原生构建 · 贯通 <strong>编译技术（SysC -O3 RVA23）× 乱序超标量体系结构（4-Wide OoO）× 多核操作系统（Sv39 CoW / Sstc）</strong> 的 100% 纯 Safe Rust 零依赖全栈白盒平台
+              </p>
+              <div class="meta-grid">
+                <div class="meta-item">
+                  <div class="k">参赛高校与赛队信息</div>
+                  <div class="v">复旦大学 · SimCore 团队（ID: <span class="mono">T2026102469913154</span>）</div>
+                </div>
+                <div class="meta-item">
+                  <div class="k">参赛赛道与方向</div>
+                  <div class="v">OS 应用开发赛道 — 方向（1）：系统模拟器工具</div>
+                </div>
+                <div class="meta-item">
+                  <div class="k">自主研发与安全声明</div>
+                  <div class="v">9 大 Rust Crate · <span class="mono">0</span> 外部依赖 · <span class="mono">#![forbid(unsafe_code)]</span></div>
+                </div>
+                <div class="meta-item">
+                  <div class="k">双开源合规协议</div>
+                  <div class="v">源码 <span class="mono">MulanPSL-2.0 / Apache-2.0</span> · 文档 <span class="mono">CC-BY-SA 4.0</span></div>
+                </div>
+              </div>
+            </div>
+
+            <!-- Custom Inline SVG 3D Co-Design Emblem -->
+            <div class="card highlight" style="align-items:center; justify-content:center; padding:22px;">
+              <svg viewBox="0 0 460 410" width="100%" height="380">
+                <defs>
+                  <linearGradient id="ringGrad1" x1="0%" y1="0%" x2="100%" y2="100%">
+                    <stop offset="0%" stop-color="var(--accent-cyan)" />
+                    <stop offset="100%" stop-color="var(--accent-emerald)" />
+                  </linearGradient>
+                  <linearGradient id="chipFill" x1="0%" y1="0%" x2="100%" y2="100%">
+                    <stop offset="0%" stop-color="var(--bg-elevated)" />
+                    <stop offset="100%" stop-color="var(--bg-card-strong)" />
+                  </linearGradient>
+                </defs>
+                <circle cx="230" cy="205" r="168" fill="none" stroke="var(--border-strong)" stroke-width="1.5" stroke-dasharray="6 6" />
+                <circle cx="230" cy="205" r="128" fill="none" stroke="url(#ringGrad1)" stroke-width="2.5" opacity="0.85" />
+                <rect x="148" y="123" width="164" height="164" rx="22" fill="url(#chipFill)" stroke="var(--accent-cyan)" stroke-width="2.5" />
+                <rect x="166" y="141" width="128" height="128" rx="14" fill="none" stroke="var(--border-strong)" stroke-width="1.5" />
+                <g stroke="var(--accent-cyan)" stroke-width="3" stroke-linecap="round">
+                  <path d="M180 105v18M205 105v18M230 105v18M255 105v18M280 105v18" />
+                  <path d="M180 287v18M205 287v18M230 287v18M255 287v18M280 287v18" />
+                  <path d="M130 155h18M130 180h18M130 205h18M130 230h18M130 255h18" />
+                  <path d="M312 155h18M312 180h18M312 205h18M312 230h18M312 255h18" />
+                </g>
+                <text x="230" y="188" text-anchor="middle" fill="var(--accent-cyan)" font-size="24" font-weight="900">SimCore</text>
+                <text x="230" y="213" text-anchor="middle" fill="var(--text-primary)" font-size="13" font-weight="700">RV64IMAC + RVA23</text>
+                <text x="230" y="234" text-anchor="middle" fill="var(--accent-emerald)" font-size="12.5" font-weight="700">1..8 SMP · Sv39 · 4-OoO</text>
+                <text x="230" y="254" text-anchor="middle" fill="var(--accent-amber)" font-size="12" font-weight="700">368.58 MIPS · DiffTest</text>
+
+                <rect x="135" y="14" width="190" height="52" rx="12" fill="var(--bg-card-strong)" stroke="var(--accent-violet)" stroke-width="2" />
+                <text x="230" y="36" text-anchor="middle" fill="var(--accent-violet)" font-size="13.5" font-weight="800">编译技术维 · SysC -O3</text>
+                <text x="230" y="55" text-anchor="middle" fill="var(--text-secondary)" font-size="11.5">CSE + Zba/Zbb + Zicond 无分支</text>
+
+                <rect x="14" y="330" width="200" height="56" rx="12" fill="var(--bg-card-strong)" stroke="var(--accent-cyan)" stroke-width="2" />
+                <text x="114" y="353" text-anchor="middle" fill="var(--accent-cyan)" font-size="13.5" font-weight="800">体系结构维 · 4-Wide OoO</text>
+                <text x="114" y="373" text-anchor="middle" fill="var(--text-secondary)" font-size="11.5">ROB/PRF/STLF + TAGE + RPT</text>
+
+                <rect x="246" y="330" width="200" height="56" rx="12" fill="var(--bg-card-strong)" stroke="var(--accent-emerald)" stroke-width="2" />
+                <text x="346" y="353" text-anchor="middle" fill="var(--accent-emerald)" font-size="13.5" font-weight="800">操作系统维 · 多核 CoW</text>
+                <text x="346" y="373" text-anchor="middle" fill="var(--text-secondary)" font-size="11.5">Sv39 + Sstc + 743.2x 逆向调试</text>
+              </svg>
+            </div>
+          </div>
+
+          <!-- 6 Flagship KPI Strip -->
+          <div class="grid-6">
+            <div class="stat-card">
+              <div class="stat-num mono">368.58 <span style="font-size:15px">MIPS</span></div>
+              <div class="stat-lbl">宏操作融合超循环</div>
+              <div class="stat-sub">Sv39 分页 324.86 MIPS (17.30x)</div>
+            </div>
+            <div class="stat-card emerald">
+              <div class="stat-num mono">2.729 <span style="font-size:15px">IPC</span></div>
+              <div class="stat-lbl">4-Wide 乱序超标量</div>
+              <div class="stat-sub">相对 5 级顺序核 3.27x 加速</div>
+            </div>
+            <div class="stat-card violet">
+              <div class="stat-num mono">-26.9%</div>
+              <div class="stat-lbl">SysC -O3 (RVA23)</div>
+              <div class="stat-sub">代码体积精简 / 周期 -26.5%</div>
+            </div>
+            <div class="stat-card amber">
+              <div class="stat-num mono">97.78%</div>
+              <div class="stat-lbl">Seznec TAGE 预测</div>
+              <div class="stat-sub">4.60 MPKI · RPT 98.86% 准确</div>
+            </div>
+            <div class="stat-card blue">
+              <div class="stat-num mono">743.2x</div>
+              <div class="stat-lbl">4KB 脏页时间旅行</div>
+              <div class="stat-sub">节省 99.87% 内存 · 毫秒回退</div>
+            </div>
+            <div class="stat-card rose">
+              <div class="stat-num mono">87,939</div>
+              <div class="stat-lbl">DiffTest 零偏差提交</div>
+              <div class="stat-sub">10+ 实验 100% 黄金锁步等价</div>
+            </div>
+          </div>
+        </div>
+
+        <footer class="slide-footer">
+          <div class="footer-brand">
+            <span class="footer-dot"></span>
+            <span>复旦大学 · SimCore 团队（T2026102469913154）｜ 快捷键：← / → / Space 翻页 · G 18页概览 · T 深色/学术蓝主题 · F 全屏 · Ctrl+P 导出 PDF</span>
+          </div>
+          <div class="footer-page mono">01 / 18</div>
+        </footer>
+      </section>
+
+      <!-- ====================================================================
+           SLIDE 02: PROBLEM STATEMENT & FOUR CAPABILITY GAPS
+           ==================================================================== -->
+      <section class="slide" data-title="赛题背景与传统系统工具四大断层" data-section="Slide 02 · 背景与痛点">
+        <header class="slide-header">
+          <div>
+            <div class="section-tag">01 · 赛题背景与痛点剖析</div>
+            <h2 class="slide-title">高校全栈系统能力培养与内核研发中的“四大能力断层”</h2>
+            <p class="slide-subtitle">在“编译原理 × 计算机体系结构 × 操作系统”三课贯通中，现有模拟与调试工具难以兼顾全系统速度与微架构白盒深度</p>
+          </div>
+          <div class="header-kpi-pill">
+            <span class="val">四大核心痛点</span>
+            <span class="lbl">黑盒 · 缺虚存 · 沉重 · 割裂</span>
+          </div>
+        </header>
+
+        <div class="slide-body">
+          <div class="grid-2-wide-right">
+            <div class="col-stack" style="gap:11px;">
+              <div class="card" style="padding:13px 16px;">
+                <div class="card-title" style="font-size:15.5px;">
+                  <span>断层 1：QEMU (TCG) — 高速全系统但微架构“黑盒”</span>
+                  <span class="badge badge-rose">无时序内省</span>
+                </div>
+                <p style="font-size:13px; color:var(--text-secondary); line-height:1.45;">动态二进制翻译屏蔽了乱序 ROB/LSQ 重命名、多核缓存乒乓与硬件 PTW 页表遍历细节，缺乏原生火焰图与时间旅行。</p>
+              </div>
+
+              <div class="card" style="padding:13px 16px;">
+                <div class="card-title" style="font-size:15.5px;">
+                  <span>断层 2：Ripes — 五级流水线直观但缺位 OS 全系统</span>
+                  <span class="badge badge-amber">无特权/MMU</span>
+                </div>
+                <p style="font-size:13px; color:var(--text-secondary); line-height:1.45;">仅支持单核用户态基础指令，<strong>无 M/S/U 特权级、无 Sv39 虚存与写时复制 (CoW) 缺页、无中断外设与多核 SMP</strong>。</p>
+              </div>
+
+              <div class="card" style="padding:13px 16px;">
+                <div class="card-title" style="font-size:15.5px;">
+                  <span>断层 3：gem5 / RTL — 微架构精细但构建沉重缓慢</span>
+                  <span class="badge badge-violet">KIPS 级低吞吐</span>
+                </div>
+                <p style="font-size:13px; color:var(--text-secondary); line-height:1.45;">C++/Python 混合编译耗时数十分钟，全系统模拟仅 KIPS 级，无法支撑百人课堂秒级交互与毫秒级逆向回退。</p>
+              </div>
+
+              <div class="card" style="padding:13px 16px;">
+                <div class="card-title" style="font-size:15.5px;">
+                  <span>断层 4：外部交叉编译链繁琐 &amp; 纯 SSH 云主机割裂</span>
+                  <span class="badge badge-blue">部署门槛高</span>
+                </div>
+                <p style="font-size:13px; color:var(--text-secondary); line-height:1.45;">宿主机交叉 GCC 配置易错，Qt 桌面工具无法在无图形界面的 <strong>openEuler 远程 SSH 服务器</strong>上直接联调。</p>
+              </div>
+            </div>
+
+            <!-- Inline SVG Capability Quadrant Chart -->
+            <div class="card highlight" style="justify-content:space-between;">
+              <div class="card-title">
+                <span>系统模拟工具全栈能力象限对比图</span>
+                <span class="badge badge-cyan">SimCore 填补右上黄金象限</span>
+              </div>
+              <svg viewBox="0 0 740 455" width="100%" height="415">
+                <rect x="70" y="25" width="635" height="375" rx="10" fill="var(--bg-code)" opacity="0.26" />
+                <rect x="388" y="25" width="317" height="188" rx="8" fill="var(--accent-cyan-soft)" stroke="var(--accent-cyan)" stroke-width="1.5" stroke-dasharray="5 4" />
+                <line x1="70" y1="213" x2="705" y2="213" stroke="var(--border-strong)" stroke-width="1.5" stroke-dasharray="4 4" />
+                <line x1="388" y1="25" x2="388" y2="400" stroke="var(--border-strong)" stroke-width="1.5" stroke-dasharray="4 4" />
+                <line x1="70" y1="400" x2="705" y2="400" stroke="var(--text-secondary)" stroke-width="2" />
+                <line x1="70" y1="400" x2="70" y2="25" stroke="var(--text-secondary)" stroke-width="2" />
+
+                <text x="388" y="438" text-anchor="middle" fill="var(--text-primary)" font-size="14" font-weight="700">全系统 OS 能力与交互吞吐速度（SMP / Sv39 CoW / 外设 / MIPS） →</text>
+                <text x="24" y="212" text-anchor="middle" fill="var(--text-primary)" font-size="14" font-weight="700" transform="rotate(-90 24 212)">微架构白盒深度与非侵入式观测能力 →</text>
+
+                <circle cx="175" cy="145" r="24" fill="var(--accent-amber-soft)" stroke="var(--accent-amber)" stroke-width="2" />
+                <text x="175" y="149" text-anchor="middle" fill="var(--accent-amber)" font-size="13" font-weight="800">Ripes</text>
+                <text x="175" y="186" text-anchor="middle" fill="var(--text-muted)" font-size="12">单核 5 级 · 无 MMU/OS</text>
+
+                <circle cx="255" cy="78" r="26" fill="var(--accent-violet-soft)" stroke="var(--accent-violet)" stroke-width="2" />
+                <text x="255" y="82" text-anchor="middle" fill="var(--accent-violet)" font-size="13" font-weight="800">gem5</text>
+                <text x="255" y="120" text-anchor="middle" fill="var(--text-muted)" font-size="12">O3 精细 · KIPS 级极慢</text>
+
+                <circle cx="465" cy="310" r="24" fill="var(--accent-blue-soft)" stroke="var(--accent-blue)" stroke-width="2" />
+                <text x="465" y="314" text-anchor="middle" fill="var(--accent-blue)" font-size="13" font-weight="800">Spike</text>
+                <text x="465" y="350" text-anchor="middle" fill="var(--text-muted)" font-size="12">ISA 标准 · 无时序/GUI</text>
+
+                <circle cx="605" cy="332" r="26" fill="var(--accent-rose-soft)" stroke="var(--accent-rose)" stroke-width="2" />
+                <text x="605" y="336" text-anchor="middle" fill="var(--accent-rose)" font-size="13" font-weight="800">QEMU</text>
+                <text x="605" y="373" text-anchor="middle" fill="var(--text-muted)" font-size="12">TCG 极快 · 微架构黑盒</text>
+
+                <path d="M202 138 Q 360 118 495 96" fill="none" stroke="var(--accent-emerald)" stroke-width="2" stroke-dasharray="6 4" />
+                <path d="M598 302 Q 585 210 568 138" fill="none" stroke="var(--accent-cyan)" stroke-width="2" stroke-dasharray="6 4" />
+
+                <rect x="442" y="46" width="242" height="96" rx="14" fill="var(--bg-card-strong)" stroke="var(--accent-emerald)" stroke-width="3" />
+                <text x="563" y="74" text-anchor="middle" fill="var(--accent-emerald)" font-size="18" font-weight="900">★ SimCore 全栈白盒平台</text>
+                <text x="563" y="96" text-anchor="middle" fill="var(--text-primary)" font-size="12.5" font-weight="700">324.86–368.58 MIPS · 4-Wide OoO</text>
+                <text x="563" y="115" text-anchor="middle" fill="var(--text-secondary)" font-size="12">SysC -O3 + Sv39 CoW + 743.2x 逆向</text>
+                <text x="563" y="133" text-anchor="middle" fill="var(--accent-cyan)" font-size="11.5" font-weight="700">Web Studio + openEuler SSH TUI</text>
+              </svg>
+            </div>
+          </div>
+        </div>
+
+        <footer class="slide-footer">
+          <div class="footer-brand"><span class="footer-dot"></span><span>复旦大学 · SimCore 团队（T2026102469913154）｜ 赛题背景与传统工具四大断层</span></div>
+          <div class="footer-page mono">02 / 18</div>
+        </footer>
+      </section>
+
+      <!-- ====================================================================
+           SLIDE 03: 3D CO-DESIGN & COMPREHENSIVE COMPARISON MATRIX
+           ==================================================================== -->
+      <section class="slide" data-title="破局之道：三维贯通理念与主流平台横向对比" data-section="Slide 03 · 三维贯通与横向对比">
+        <header class="slide-header">
+          <div>
+            <div class="section-tag">01 · 破局理念与同类对比</div>
+            <h2 class="slide-title">三维白盒贯通理念与主流模拟器 / 开源验证架构深度对比</h2>
+            <p class="slide-subtitle">向上内置 <code class="mono">SysC -O3</code> 编译器 · 居中构建超循环与 <code class="mono">4-Wide OoO</code> 双擎 · 向下支撑多核 <code class="mono">Sv39 CoW</code> 与 <code class="mono">DiffTest</code> 锁步</p>
+          </div>
+          <div class="header-kpi-pill">
+            <span class="val">8 大评估维度</span>
+            <span class="lbl">全系统高速 × 微架构白盒</span>
+          </div>
+        </header>
+
+        <div class="slide-body" style="justify-content:space-between;">
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th style="width:13%">对比维度</th>
+                <th style="width:15%">QEMU (TCG)</th>
+                <th style="width:13%">Spike</th>
+                <th style="width:15%">gem5 (O3/Ruby)</th>
+                <th style="width:13%">Ripes</th>
+                <th class="simcore-col" style="width:31%">★ SimCore（复旦大学自主研发 9-Crate 平台）</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>工程与安全依赖</strong></td>
+                <td>百万行 C（强依赖 GLib）</td>
+                <td>C++（外部构建脚本）</td>
+                <td>C++/Python 庞大混合</td>
+                <td>C++（重度依赖 Qt6）</td>
+                <td class="simcore-col">100% Safe Rust（9 大 Crate 零第三方依赖，<code>#![forbid(unsafe_code)]</code>）</td>
+              </tr>
+              <tr>
+                <td><strong>现代 RVA23 规范</strong></td>
+                <td>支持 RVA23（黑盒转换）</td>
+                <td>标准扩展参考实现</td>
+                <td>跟进较慢、构建沉重</td>
+                <td>仅基础 RV32/64IM</td>
+                <td class="simcore-col">RV64IMAC + RVA23 (<code>Zba/Zbb/Zicond/Sstc</code>) + 16-PMP + Goldfish RTC</td>
+              </tr>
+              <tr>
+                <td><strong>多核与虚存内省</strong></td>
+                <td>SMP + Sv39（黑盒页表）</td>
+                <td>多核 Sv39（无映射重构）</td>
+                <td>多核 Sv39（启动缓慢）</td>
+                <td>单核用户态，无 MMU</td>
+                <td class="simcore-col">1..8 核 SMP + SimSBI + 无副作用 Sv39 区间重构 + CoW 缺页实验</td>
+              </tr>
+              <tr>
+                <td><strong>仿真快路径吞吐</strong></td>
+                <td>JIT 快（无精确微架构）</td>
+                <td>解释 + 轻量译码缓存</td>
+                <td>离散事件仅 KIPS 级</td>
+                <td>GUI 步进吞吐受限</td>
+                <td class="simcore-col">耦合 SoftTLB + 宏操作融合超循环：<code>324.86 MIPS</code> (Sv39) / <code>368.58 MIPS</code> (Bare)</td>
+              </tr>
+              <tr>
+                <td><strong>内置系统编译链</strong></td>
+                <td>无（需宿主机交叉 GCC）</td>
+                <td>无（需外部 GCC/LLVM）</td>
+                <td>无（需外部交叉编译链）</td>
+                <td>仅基础用户态汇编器</td>
+                <td class="simcore-col">自研 <code>SysC -O0..-O3 (RVA23)</code> 优化编译器 + 双遍汇编 + 双向 ELF64</td>
+              </tr>
+              <tr>
+                <td><strong>乱序与预测预取</strong></td>
+                <td>无流水线与预测器模型</td>
+                <td>仅基础单核缓存计数</td>
+                <td>O3CPU + LTAGE + Ruby</td>
+                <td>单发射 5 级 + 简单预测</td>
+                <td class="simcore-col">5级 / 2发射 / <code>4-Wide OoO (ROB/PRF/LSQ)</code> + TAGE + RPT + MESI + Roofline</td>
+              </tr>
+              <tr>
+                <td><strong>锁步验证与探针</strong></td>
+                <td>无锁步；插件需编 <code>.so</code></td>
+                <td>常作为被动参考端 REF</td>
+                <td>Python 探针耦合较深</td>
+                <td>无锁步验证与动态探针</td>
+                <td class="simcore-col">香山风格逐提交 <code>DiffTest</code> (<code>87,939</code> 提交 <code>0</code> 偏差) + 类 eBPF 安全探针 <code>SimProbe</code></td>
+              </tr>
+              <tr>
+                <td><strong>时间旅行与多模界面</strong></td>
+                <td>录制重放繁琐，无火焰图</td>
+                <td>纯命令行，无逆向/GUI</td>
+                <td>无时间旅行与原生火焰图</td>
+                <td>不可运行于无头 SSH</td>
+                <td class="simcore-col">4KB 脏页 <code>Time-Travel (743.2x)</code> + SVG 火焰图 + Web Studio / SSH <code>TUI</code> / GDB</td>
+              </tr>
+            </tbody>
+          </table>
+
+          <div class="callout">
+            <span><strong>核心优势象限：</strong>在保持 <strong>零外部依赖轻量交付</strong> 的前提下，首次将 <strong>368.58 MIPS 高速全系统执行</strong> 与 <strong>乱序微架构/CoW 虚存白盒透视</strong> 融为一体。</span>
+            <span class="badge badge-emerald">全栈自研闭环</span>
+          </div>
+        </div>
+
+        <footer class="slide-footer">
+          <div class="footer-brand"><span class="footer-dot"></span><span>复旦大学 · SimCore 团队（T2026102469913154）｜ 三维贯通理念与主流平台横向对比</span></div>
+          <div class="footer-page mono">03 / 18</div>
+        </footer>
+      </section>
+
+      <!-- ====================================================================
+           SLIDE 04: 9-CRATE DAG LAYERED ARCHITECTURE & TRI-MODAL GATEWAY
+           ==================================================================== -->
+      <section class="slide" data-title="系统总体架构：9 大零依赖纯 Safe Rust Crate" data-section="Slide 04 · 总体架构设计">
+        <header class="slide-header">
+          <div>
+            <div class="section-tag">02 · 系统总体架构设计</div>
+            <h2 class="slide-title">9 大零依赖纯 Safe Rust Crate 有向无环（DAG）分层架构</h2>
+            <p class="slide-subtitle">全仓顶层强制声明 <code class="mono">#![forbid(unsafe_code)]</code> · <code class="mono">crates.io</code> 外部依赖严格为 <code class="mono">0</code> · 共享统一协同仿真会话</p>
+          </div>
+          <div class="header-kpi-pill">
+            <span class="val mono">9 Crates · 0 Deps</span>
+            <span class="lbl">100% 纯标准库 std 实现</span>
+          </div>
+        </header>
+
+        <div class="slide-body">
+          <div class="card highlight" style="padding:14px 18px; flex:1; justify-content:center;">
+            <svg viewBox="0 0 1440 535" width="100%" height="500">
+              <!-- Layer 5: Interactive Frontends -->
+              <rect x="12" y="8" width="1416" height="84" rx="12" fill="var(--accent-cyan-soft)" stroke="var(--accent-cyan)" stroke-width="1.8" />
+              <text x="30" y="31" fill="var(--accent-cyan)" font-size="13" font-weight="800">L5 · 三模交互工作台与标准剖析生态层</text>
+              <rect x="30" y="40" width="355" height="40" rx="8" fill="var(--bg-card-strong)" stroke="var(--border-strong)" />
+              <text x="207" y="65" text-anchor="middle" fill="var(--text-primary)" font-size="13.5" font-weight="700">SimCore Studio 离线 Web 驾驶舱 (web/* 零 CDN)</text>
+              <rect x="400" y="40" width="355" height="40" rx="8" fill="var(--bg-card-strong)" stroke="var(--border-strong)" />
+              <text x="577" y="65" text-anchor="middle" fill="var(--text-primary)" font-size="13.5" font-weight="700">openEuler 无头 SSH 终端座舱 (simcore tui)</text>
+              <rect x="770" y="40" width="290" height="40" rx="8" fill="var(--bg-card-strong)" stroke="var(--border-strong)" />
+              <text x="915" y="65" text-anchor="middle" fill="var(--text-primary)" font-size="13.5" font-weight="700">GDB 客户端 (gdb-multiarch / VS Code)</text>
+              <rect x="1075" y="40" width="335" height="40" rx="8" fill="var(--bg-card-strong)" stroke="var(--border-strong)" />
+              <text x="1242" y="65" text-anchor="middle" fill="var(--text-primary)" font-size="13" font-weight="700">SVG 火焰图 · Roofline · Perfetto · Kanata</text>
+
+              <!-- Layer 4: Unified Gateway Crate 9 -->
+              <rect x="12" y="108" width="1416" height="80" rx="12" fill="var(--accent-blue-soft)" stroke="var(--accent-blue)" stroke-width="1.8" />
+              <text x="30" y="131" fill="var(--accent-blue)" font-size="13" font-weight="800">L4 · 统一协同会话与协议门户层 — [Crate 9] simcore-cli</text>
+              <rect x="30" y="140" width="465" height="38" rx="8" fill="var(--bg-card-strong)" stroke="var(--border-strong)" />
+              <text x="262" y="164" text-anchor="middle" fill="var(--text-primary)" font-size="13" font-weight="700">CLI 9 大子命令 (run / cc / asm / disasm / lab / bench / tui / gdb / serve)</text>
+              <rect x="512" y="140" width="460" height="38" rx="8" fill="var(--bg-card-strong)" stroke="var(--border-strong)" />
+              <text x="742" y="164" text-anchor="middle" fill="var(--text-primary)" font-size="13" font-weight="700">纯标准库 HTTP/1.1 服务 (18 个 /api/* JSON 与 SVG 矢量端点)</text>
+              <rect x="988" y="140" width="422" height="38" rx="8" fill="var(--bg-card-strong)" stroke="var(--border-strong)" />
+              <text x="1199" y="164" text-anchor="middle" fill="var(--text-primary)" font-size="13" font-weight="700">GDB RSP 调试服务器 (:1234 支持正向与 $bs/$bc 逆向)</text>
+
+              <!-- Layer 3: Toolchain + Core Execution -->
+              <rect x="12" y="204" width="668" height="104" rx="12" fill="var(--accent-violet-soft)" stroke="var(--accent-violet)" stroke-width="1.8" />
+              <text x="30" y="227" fill="var(--accent-violet)" font-size="13" font-weight="800">L3A · 自研 RVA23 优化编译与二进制工具链层</text>
+              <rect x="30" y="237" width="318" height="58" rx="8" fill="var(--bg-card-strong)" stroke="var(--border-strong)" />
+              <text x="189" y="260" text-anchor="middle" fill="var(--accent-violet)" font-size="13.5" font-weight="800">[Crate 4] simcore-compiler</text>
+              <text x="189" y="281" text-anchor="middle" fill="var(--text-secondary)" font-size="12">SysC 前端 · TAC IR · -O0..-O3 (CSE/Zba/Zicond)</text>
+              <rect x="362" y="237" width="300" height="58" rx="8" fill="var(--bg-card-strong)" stroke="var(--border-strong)" />
+              <text x="512" y="260" text-anchor="middle" fill="var(--accent-violet)" font-size="13.5" font-weight="800">[Crate 3] simcore-asm</text>
+              <text x="512" y="281" text-anchor="middle" fill="var(--text-secondary)" font-size="12">双遍 RVA23 汇编器 · 重定位 · 双向 ELF64 符号</text>
+
+              <rect x="698" y="204" width="730" height="104" rx="12" fill="var(--accent-emerald-soft)" stroke="var(--accent-emerald)" stroke-width="1.8" />
+              <text x="716" y="227" fill="var(--accent-emerald)" font-size="13" font-weight="800">L3B · 多核全系统高速执行引擎层 — [Crate 5] simcore-core</text>
+              <rect x="716" y="237" width="340" height="58" rx="8" fill="var(--bg-card-strong)" stroke="var(--border-strong)" />
+              <text x="886" y="260" text-anchor="middle" fill="var(--text-primary)" font-size="13" font-weight="700">1..8 Hart SMP · SimSBI v1.0 · Sstc · 16-PMP</text>
+              <text x="886" y="281" text-anchor="middle" fill="var(--text-secondary)" font-size="12">Sv39 硬件 PTW + 无副作用页表区间合并内省</text>
+              <rect x="1070" y="237" width="340" height="58" rx="8" fill="var(--bg-card-strong)" stroke="var(--accent-emerald)" stroke-width="1.6" />
+              <text x="1240" y="260" text-anchor="middle" fill="var(--accent-emerald)" font-size="13" font-weight="800">SoftTLB (uITLB/uDTLB) + 宏操作融合超循环</text>
+              <text x="1240" y="281" text-anchor="middle" fill="var(--text-secondary)" font-size="12">324.86 MIPS (Sv39) / 368.58 MIPS (Bare) · 17.30x</text>
+
+              <!-- Layer 2: Microarch, Frontier, Trace -->
+              <rect x="12" y="324" width="1416" height="98" rx="12" fill="var(--accent-amber-soft)" stroke="var(--accent-amber)" stroke-width="1.8" />
+              <text x="30" y="347" fill="var(--accent-amber)" font-size="13" font-weight="800">L2 · 乱序超标量微架构仿真、前沿研究子系统与时间旅行可观测层</text>
+              <rect x="30" y="356" width="445" height="54" rx="8" fill="var(--bg-card-strong)" stroke="var(--border-strong)" />
+              <text x="252" y="377" text-anchor="middle" fill="var(--accent-amber)" font-size="13.5" font-weight="800">[Crate 6] simcore-pipeline</text>
+              <text x="252" y="397" text-anchor="middle" fill="var(--text-secondary)" font-size="12">5级顺序 / 2发射 / 4-Wide OoO (ROB=64, PRF=96, LSQ STLF) · SMP MESI</text>
+              <rect x="492" y="356" width="475" height="54" rx="8" fill="var(--bg-card-strong)" stroke="var(--border-strong)" />
+              <text x="729" y="377" text-anchor="middle" fill="var(--accent-amber)" font-size="13.5" font-weight="800">[Crate 8] simcore-frontier</text>
+              <text x="729" y="397" text-anchor="middle" fill="var(--text-secondary)" font-size="12">Seznec TAGE · Chen&amp;Baer RPT · DiffTest 引擎 · SimProbe VM · Roofline · Kanata</text>
+              <rect x="984" y="356" width="426" height="54" rx="8" fill="var(--bg-card-strong)" stroke="var(--border-strong)" />
+              <text x="1197" y="377" text-anchor="middle" fill="var(--accent-amber)" font-size="13.5" font-weight="800">[Crate 7] simcore-trace</text>
+              <text x="1197" y="397" text-anchor="middle" fill="var(--text-secondary)" font-size="12">4KB 稀疏脏页 Time-Travel (743.2x) · SVG 火焰图 · Perfetto · 故障注入</text>
+
+              <!-- Layer 1: HW + ISA + Labs -->
+              <rect x="12" y="438" width="960" height="88" rx="12" fill="var(--bg-elevated)" stroke="var(--border-strong)" stroke-width="1.8" />
+              <text x="30" y="460" fill="var(--accent-cyan)" font-size="13" font-weight="800">L1 · 硬件外设总线与现代 RISC-V 指令集规范基座层</text>
+              <rect x="30" y="469" width="485" height="46" rx="8" fill="var(--bg-card-strong)" stroke="var(--border-strong)" />
+              <text x="272" y="489" text-anchor="middle" fill="var(--accent-cyan)" font-size="13" font-weight="800">[Crate 2] simcore-hw</text>
+              <text x="272" y="507" text-anchor="middle" fill="var(--text-secondary)" font-size="11.5">SystemBus · DRAM · CLINT · PLIC · UART · VirtIO · Goldfish RTC · 16-PMP · DTB</text>
+              <rect x="530" y="469" width="424" height="46" rx="8" fill="var(--bg-card-strong)" stroke="var(--border-strong)" />
+              <text x="742" y="489" text-anchor="middle" fill="var(--accent-cyan)" font-size="13" font-weight="800">[Crate 1] simcore-isa</text>
+              <text x="742" y="507" text-anchor="middle" fill="var(--text-secondary)" font-size="11.5">RV64IMAC + RVA23 (Zba/Zbb/Zicond) + RVC 16b 归一化 + Sstc/PMP CSR</text>
+
+              <rect x="988" y="438" width="440" height="88" rx="12" fill="var(--accent-rose-soft)" stroke="var(--accent-rose)" stroke-width="1.8" />
+              <text x="1208" y="465" text-anchor="middle" fill="var(--accent-rose)" font-size="14" font-weight="800">教学实验与系统生态套件</text>
+              <text x="1208" y="488" text-anchor="middle" fill="var(--text-primary)" font-size="12.5" font-weight="700">labs/lab1..lab10 · SimOS v1.0 综合微内核</text>
+              <text x="1208" y="508" text-anchor="middle" fill="var(--text-secondary)" font-size="12">packaging/openeuler/* (RPM Spec · 24.03 容器 · perf)</text>
+            </svg>
+          </div>
+        </div>
+
+        <footer class="slide-footer">
+          <div class="footer-brand"><span class="footer-dot"></span><span>复旦大学 · SimCore 团队（T2026102469913154）｜ 9-Crate 有向无环总体架构</span></div>
+          <div class="footer-page mono">04 / 18</div>
+        </footer>
+      </section>
+
+      <!-- ====================================================================
+           SLIDE 05: RVA23 ISA & QEMU-VIRT SOC HARDWARE MODEL
+           ==================================================================== -->
+      <section class="slide" data-title="现代 RISC-V RVA23 指令基座与全系统硬件模型" data-section="Slide 05 · 指令集与全系统硬件">
+        <header class="slide-header">
+          <div>
+            <div class="section-tag">02 · 指令集与全系统硬件基座</div>
+            <h2 class="slide-title"><code class="mono">simcore-isa</code> &amp; <code class="mono">simcore-hw</code>：现代 RVA23 扩展与 QEMU-virt 兼容 SoC</h2>
+            <p class="slide-subtitle">全面落地 RVA22/RVA23 位操作与无分支条件指令、<code class="mono">Sstc</code> 监管态直通定时器、16 项硬件 PMP 与确定性中断总线</p>
+          </div>
+          <div class="header-kpi-pill">
+            <span class="val mono">RVA23 + Sstc</span>
+            <span class="lbl">M 态零陷入时钟调度</span>
+          </div>
+        </header>
+
+        <div class="slide-body">
+          <div class="grid-2-wide-right">
+            <div class="col-stack">
+              <div class="card">
+                <div class="card-title">
+                  <span>现代 RISC-V RVA22/RVA23 指令集演进</span>
+                  <span class="badge badge-cyan">RV64IMAC + RVA23</span>
+                </div>
+                <ul class="bullet-list">
+                  <li><strong>基础与压缩指令全集：</strong>完整支持 RV64I/M/A(LR/SC &amp; AMO)/C(16 位透明展开归一化) + Zicsr + Zifencei。</li>
+                  <li><strong>34+ 条现代扩展指令：</strong>涵盖 <code>Zba</code>（8 条变址加法 <code>sh1/2/3add</code> 等）、<code>Zbb</code>（24 条位操作 <code>clz/ctz/cpop/rev8/orc.b/min/max</code> 等）与 <code>Zicond</code>（<code>czero.eqz/nez</code> 无分支清零）。</li>
+                </ul>
+              </div>
+
+              <div class="card">
+                <div class="card-title">
+                  <span>16 项硬件 PMP 与 <code class="mono">Sstc</code> 直通定时器</span>
+                  <span class="badge badge-emerald">0 M-Mode Trap</span>
+                </div>
+                <ul class="bullet-list">
+                  <li><strong>RVA23 <code class="mono">Sstc</code> 监管态定时器：</strong>开启 <code>menvcfg.STCE</code> 后，S 态内核直写 <code>stimecmp</code>，硬件自动置位/清除 <code>STIP</code>，消除每次时钟中断的 M 态 SBI 陷入开销。</li>
+                  <li><strong>16 项硬件 PMP 单元：</strong>支持 <code>OFF / TOR / NA4 / NAPOT</code> 地址匹配与 <code>L</code> 锁定位强制检查，贯穿取指、访存与隐式 Sv39 页表遍历。</li>
+                  <li><strong><code class="mono">SimSBI v1.0</code> 与 FDT：</strong>内置 Base/TIME/IPI/HSM 从核唤醒/SRST 关机扩展，自动注入大端序设备树 <code>.dtb (0xd00dfeed)</code>。</li>
+                </ul>
+              </div>
+            </div>
+
+            <!-- Inline SVG QEMU-virt Memory Map & Interrupt Bus Topology -->
+            <div class="card highlight" style="justify-content:space-between;">
+              <div class="card-title">
+                <span>QEMU-<code class="mono">virt</code> 兼容物理地址空间与中断拓扑</span>
+                <span class="badge badge-blue">SystemBus 精确映射</span>
+              </div>
+              <svg viewBox="0 0 760 465" width="100%" height="425">
+                <rect x="30" y="14" width="700" height="72" rx="10" fill="var(--bg-card-strong)" stroke="var(--accent-cyan)" stroke-width="2" />
+                <text x="380" y="41" text-anchor="middle" fill="var(--accent-cyan)" font-size="14.5" font-weight="800">1..8 Hart RV64 SMP 处理器核集群 (M / S / U 特权级 + Sv39 MMU + uITLB/uDTLB)</text>
+                <text x="380" y="65" text-anchor="middle" fill="var(--text-secondary)" font-size="12.5">16-Entry Hardware PMP 物理边界守卫 ｜ Sstc stimecmp 直通比较器 ｜ L1-I / L1-D / L2 层次缓存剖析</text>
+
+                <rect x="20" y="114" width="720" height="32" rx="6" fill="var(--accent-cyan-soft)" stroke="var(--accent-cyan)" stroke-width="2" />
+                <text x="380" y="135" text-anchor="middle" fill="var(--text-primary)" font-size="13" font-weight="800">SystemBus 全系统物理互连总线（支持正常访存 + 无副作用调试内省 peek_bytes）</text>
+                <line x1="380" y1="86" x2="380" y2="114" stroke="var(--accent-cyan)" stroke-width="3" />
+
+                <g font-size="12">
+                  <rect x="24" y="172" width="224" height="78" rx="9" fill="var(--bg-card-strong)" stroke="var(--border-strong)" />
+                  <text x="38" y="194" fill="var(--accent-amber)" font-weight="800" class="mono">0x0000_1000 (4 KiB)</text>
+                  <text x="38" y="215" fill="var(--text-primary)" font-weight="700">Boot ROM &amp; FDT v17 (.dtb)</text>
+                  <text x="38" y="235" fill="var(--text-muted)">a0=hartid, a1=dtb_pa 自动注入</text>
+
+                  <rect x="268" y="172" width="224" height="78" rx="9" fill="var(--bg-card-strong)" stroke="var(--border-strong)" />
+                  <text x="282" y="194" fill="var(--accent-emerald)" font-weight="800" class="mono">0x0010_1000 (4 KiB)</text>
+                  <text x="282" y="215" fill="var(--text-primary)" font-weight="700">Goldfish RTC 实时时钟</text>
+                  <text x="282" y="235" fill="var(--text-muted)">纳秒锁存墙钟 + Alarm → IRQ 11</text>
+
+                  <rect x="512" y="172" width="224" height="78" rx="9" fill="var(--bg-card-strong)" stroke="var(--border-strong)" />
+                  <text x="526" y="194" fill="var(--accent-violet)" font-weight="800" class="mono">0x0200_0000 (64 KiB)</text>
+                  <text x="526" y="215" fill="var(--text-primary)" font-weight="700">CLINT 核内中断器</text>
+                  <text x="526" y="235" fill="var(--text-muted)">8 核独立 MSIP (IPI) + mtimecmp</text>
+
+                  <rect x="24" y="268" width="224" height="82" rx="9" fill="var(--bg-card-strong)" stroke="var(--border-strong)" />
+                  <text x="38" y="290" fill="var(--accent-rose)" font-weight="800" class="mono">0x0C00_0000 (4 MiB)</text>
+                  <text x="38" y="311" fill="var(--text-primary)" font-weight="700">PLIC 平台级中断控制器</text>
+                  <text x="38" y="331" fill="var(--text-muted)">汇聚 IRQ 1/10/11 → 16 个 M/S 上下文</text>
+
+                  <rect x="268" y="268" width="224" height="82" rx="9" fill="var(--bg-card-strong)" stroke="var(--border-strong)" />
+                  <text x="282" y="290" fill="var(--accent-cyan)" font-weight="800" class="mono">0x1000_0000 (256 B)</text>
+                  <text x="282" y="311" fill="var(--text-primary)" font-weight="700">UART0 (NS16550A 串口)</text>
+                  <text x="282" y="331" fill="var(--text-muted)">PLIC IRQ 10 · 桥接 CLI/TUI/Web</text>
+
+                  <rect x="512" y="268" width="224" height="82" rx="9" fill="var(--bg-card-strong)" stroke="var(--border-strong)" />
+                  <text x="526" y="290" fill="var(--accent-blue)" font-weight="800" class="mono">0x1000_1000 (4 KiB)</text>
+                  <text x="526" y="311" fill="var(--text-primary)" font-weight="700">VIRTIO0 (VirtIO-Blk v2)</text>
+                  <text x="526" y="331" fill="var(--text-muted)">Split Virtqueue DMA 读写 · IRQ 1</text>
+                </g>
+
+                <rect x="24" y="368" width="712" height="80" rx="10" fill="var(--accent-emerald-soft)" stroke="var(--accent-emerald)" stroke-width="2" />
+                <text x="380" y="396" text-anchor="middle" fill="var(--accent-emerald)" font-size="14.5" font-weight="800" class="mono">0x8000_0000 .. 0x80FF_FFFF+ — 主物理内存 DRAM（默认 16 MiB，可动态配置）</text>
+                <text x="380" y="420" text-anchor="middle" fill="var(--text-primary)" font-size="12.5">内核加载入口 0x8000_0000 ｜ 代码页桶精确写侦听（自动失效 DecodeCache）｜ 4KiB 稀疏脏页位图实时追踪</text>
+                <text x="380" y="439" text-anchor="middle" fill="var(--text-muted)" font-size="11.5">另含 0x0010_0000 SiFive Test Finisher（写入 0x5555 自动触发干净测试退出码）</text>
+              </svg>
+            </div>
+          </div>
+        </div>
+
+        <footer class="slide-footer">
+          <div class="footer-brand"><span class="footer-dot"></span><span>复旦大学 · SimCore 团队（T2026102469913154）｜ 现代 RVA23 指令基座与全系统硬件模型</span></div>
+          <div class="footer-page mono">05 / 18</div>
+        </footer>
+      </section>
+
+      <!-- ====================================================================
+           SLIDE 06: COUPLED SOFTTLB & MACRO-OP FUSED SUPERLOOP (368.58 MIPS)
+           ==================================================================== -->
+      <section class="slide" data-title="极速全系统引擎：耦合式 SoftTLB 与宏操作融合超循环" data-section="Slide 06 · 368.58 MIPS 超循环引擎">
+        <header class="slide-header">
+          <div>
+            <div class="section-tag">03 · 核心技术创新一（极速模拟快路径）</div>
+            <h2 class="slide-title">耦合式 <code class="mono">SoftTLB</code> + 宏操作融合超循环：<code class="mono">324.86–368.58 MIPS</code></h2>
+            <p class="slide-subtitle">在 100% 纯 Safe Rust（零 JIT、零 <code class="mono">unsafe</code> 裸指针）前提下，实现 <code class="mono">17.30x</code> Sv39 分页全系统加速且保持零语义偏差</p>
+          </div>
+          <div class="header-kpi-pill">
+            <span class="val mono">17.30x 加速</span>
+            <span class="lbl">Sv39 分页 324.86 MIPS</span>
+          </div>
+        </header>
+
+        <div class="slide-body">
+          <div class="card highlight" style="padding:14px 18px;">
+            <div class="card-title" style="font-size:15.5px;">
+              <span><code class="mono">simcore-core</code> 快路径耦合加速流水线（每核独立 <code class="mono">uITLB/uDTLB</code> + 4 类 <code class="mono">FusedOp</code> 宏指令融合）</span>
+              <span class="badge badge-emerald">99.98% 块命中率</span>
+            </div>
+            <svg viewBox="0 0 1440 165" width="100%" height="152">
+              <rect x="10" y="18" width="245" height="128" rx="10" fill="var(--bg-card-strong)" stroke="var(--accent-cyan)" stroke-width="2" />
+              <text x="132" y="46" text-anchor="middle" fill="var(--accent-cyan)" font-size="14" font-weight="800">1. PC 哈希与 uITLB 查表</text>
+              <text x="132" y="72" text-anchor="middle" fill="var(--text-secondary)" font-size="12">直接映射每核 SoftTLB</text>
+              <text x="132" y="94" text-anchor="middle" fill="var(--text-secondary)" font-size="12">跳过三级 DRAM 页表遍历</text>
+              <text x="132" y="118" text-anchor="middle" fill="var(--accent-emerald)" font-size="11.5" font-weight="700">已验权限 + PMP + PTE A/D</text>
+
+              <path d="M258 82h34" stroke="var(--accent-cyan)" stroke-width="3" />
+              <polygon points="292,82 282,76 282,88" fill="var(--accent-cyan)" />
+
+              <rect x="296" y="18" width="355" height="128" rx="10" fill="var(--bg-card-strong)" stroke="var(--accent-violet)" stroke-width="2" />
+              <text x="473" y="46" text-anchor="middle" fill="var(--accent-violet)" font-size="14" font-weight="800">2. DecodeCache 静态宏操作融合</text>
+              <text x="473" y="72" text-anchor="middle" fill="var(--text-primary)" font-size="12" class="mono">LiConst (lui+addi) · AuipcAddi</text>
+              <text x="473" y="94" text-anchor="middle" fill="var(--text-primary)" font-size="12" class="mono">ShiftLeftAdd (slli+add)</text>
+              <text x="473" y="118" text-anchor="middle" fill="var(--accent-amber)" font-size="12" font-weight="700" class="mono">AddiBranchZero (addi+bnez/beqz)</text>
+
+              <path d="M655 82h34" stroke="var(--accent-violet)" stroke-width="3" />
+              <polygon points="689,82 679,76 679,88" fill="var(--accent-violet)" />
+
+              <rect x="693" y="18" width="385" height="128" rx="10" fill="var(--bg-card-strong)" stroke="var(--accent-emerald)" stroke-width="2.2" />
+              <text x="885" y="46" text-anchor="middle" fill="var(--accent-emerald)" font-size="14" font-weight="800">3. 寄存器常驻多基本块链接超循环</text>
+              <text x="885" y="72" text-anchor="middle" fill="var(--text-secondary)" font-size="12">栈上常驻 regs: [u64; 32] 零拷贝分发</text>
+              <text x="885" y="94" text-anchor="middle" fill="var(--text-secondary)" font-size="12">uDTLB 加速 8/16/32/64 位访存快路径</text>
+              <text x="885" y="118" text-anchor="middle" fill="var(--accent-cyan)" font-size="12" font-weight="700">热循环跨块直接跳转 (Multi-Block Chaining)</text>
+
+              <path d="M1082 82h34" stroke="var(--accent-emerald)" stroke-width="3" />
+              <polygon points="1116,82 1106,76 1106,88" fill="var(--accent-emerald)" />
+
+              <rect x="1120" y="18" width="310" height="128" rx="10" fill="var(--bg-card-strong)" stroke="var(--accent-amber)" stroke-width="2" />
+              <text x="1275" y="46" text-anchor="middle" fill="var(--accent-amber)" font-size="14" font-weight="800">4. 精确边界钳制与同步失效</text>
+              <text x="1275" y="72" text-anchor="middle" fill="var(--text-secondary)" font-size="12">精确钳制 mtimecmp / stimecmp / RTC</text>
+              <text x="1275" y="94" text-anchor="middle" fill="var(--text-secondary)" font-size="12">同步累加 L1/L2/TLB 硬件计数器</text>
+              <text x="1275" y="118" text-anchor="middle" fill="var(--accent-emerald)" font-size="11.5" font-weight="700">sfence.vma / satp / 代码写即时失效</text>
+            </svg>
+          </div>
+
+          <div class="grid-2-wide-left">
+            <div class="card">
+              <div class="card-title">
+                <span>实测宿主机仿真吞吐率对比（<code class="mono">simcore bench</code> Release 实测）</span>
+                <span class="badge badge-cyan">单位：MIPS（越高越快）</span>
+              </div>
+              <div class="kpi-bars" style="margin-top:6px;">
+                <div class="kpi-row">
+                  <div class="kpi-meta">
+                    <span class="kpi-name">Sv39 三级分页 · 无缓存黄金参考路径 (REF, 102.30 ms)</span>
+                    <span class="kpi-val mono">18.78 MIPS (1.00x)</span>
+                  </div>
+                  <div class="kpi-track"><div class="kpi-fill fill-muted" style="--bar-w: 5.1%;"></div></div>
+                </div>
+
+                <div class="kpi-row">
+                  <div class="kpi-meta">
+                    <span class="kpi-name strong">★ Sv39 三级分页 · SoftTLB + 宏操作融合超循环 (DUT, 5.91 ms)</span>
+                    <span class="kpi-val mono" style="color:var(--accent-cyan);">324.86 MIPS (17.30x 加速)</span>
+                  </div>
+                  <div class="kpi-track"><div class="kpi-fill fill-cyan" style="--bar-w: 88.1%;"></div></div>
+                </div>
+
+                <div class="kpi-row">
+                  <div class="kpi-meta">
+                    <span class="kpi-name">Bare M-Mode 裸机 · 无缓存参考路径 (REF)</span>
+                    <span class="kpi-val mono">22.46 MIPS (1.00x)</span>
+                  </div>
+                  <div class="kpi-track"><div class="kpi-fill fill-muted" style="--bar-w: 6.1%;"></div></div>
+                </div>
+
+                <div class="kpi-row">
+                  <div class="kpi-meta">
+                    <span class="kpi-name strong">★ Bare M-Mode 裸机 · 宏操作融合超循环 (100.00% 命中)</span>
+                    <span class="kpi-val mono" style="color:var(--accent-emerald);">368.58 MIPS (16.41x 加速)</span>
+                  </div>
+                  <div class="kpi-track"><div class="kpi-fill fill-emerald" style="--bar-w: 100%;"></div></div>
+                </div>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-title">
+                <span>硬件级精确失效不变量保障</span>
+                <span class="badge badge-amber">零精度妥协</span>
+              </div>
+              <ul class="bullet-list">
+                <li><strong>480,108 对动态融合执行：</strong>在 <code>1,920,795</code> 条 Sv39 分页内核指令中静态构建 311 个热块，消除约 25% 分发迭代。</li>
+                <li><strong>完备失效守卫：</strong>任意 <code>sfence.vma</code>、<code>fence.i</code>、<code>satp / mstatus / pmp*</code> 改写及命中代码页桶的物理写均在当拍即时失效快表与块纪元。</li>
+                <li><strong>十阶实验毫秒级完成：</strong>执行全部 10 个实验 <code>87,891</code> 条指令耗时 <strong><code>&lt; 0.3 ms</code></strong>。</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+
+        <footer class="slide-footer">
+          <div class="footer-brand"><span class="footer-dot"></span><span>复旦大学 · SimCore 团队（T2026102469913154）｜ 耦合式 SoftTLB + 宏操作融合超循环</span></div>
+          <div class="footer-page mono">06 / 18</div>
+        </footer>
+      </section>
+
+      <!-- ====================================================================
+           SLIDE 07: SYSC -O3 (RVA23) MULTI-PASS COMPILER & ELF64 TOOLCHAIN
+           ==================================================================== -->
+      <section class="slide" data-title="自研 SysC -O3 (RVA23) 多遍优化编译器与 ELF64 工具链" data-section="Slide 07 · SysC -O3 编译工具链">
+        <header class="slide-header">
+          <div>
+            <div class="section-tag">03 · 核心技术创新二（自研系统编译工具链）</div>
+            <h2 class="slide-title"><code class="mono">SysC -O3 (RVA23)</code> 多遍优化编译器与双向 <code class="mono">ELF64</code> 闭环</h2>
+            <p class="slide-subtitle">免除复杂宿主机交叉 GCC 环境配置，白盒透视 <code class="mono">-O0..-O3</code> 三地址码优化与 <code class="mono">Zba / Zicond</code> 无分支机器码生成</p>
+          </div>
+          <div class="header-kpi-pill">
+            <span class="val mono">-26.9% 体积</span>
+            <span class="lbl">IR -16.2% · 周期 -26.5%</span>
+          </div>
+        </header>
+
+        <div class="slide-body">
+          <div class="card highlight" style="padding:12px 16px;">
+            <svg viewBox="0 0 1440 105" width="100%" height="96">
+              <rect x="8" y="14" width="215" height="76" rx="9" fill="var(--bg-card-strong)" stroke="var(--border-strong)" />
+              <text x="115" y="42" text-anchor="middle" fill="var(--accent-cyan)" font-size="13.5" font-weight="800">SysC 系统语言前端</text>
+              <text x="115" y="64" text-anchor="middle" fill="var(--text-secondary)" font-size="11.5">指针步长缩放 · 对齐 struct</text>
+              <text x="115" y="80" text-anchor="middle" fill="var(--text-muted)" font-size="11">mmio_* / csr_* / ecall / clz</text>
+
+              <path d="M226 52h26" stroke="var(--accent-cyan)" stroke-width="2.5" />
+              <rect x="255" y="14" width="255" height="76" rx="9" fill="var(--bg-card-strong)" stroke="var(--accent-blue)" />
+              <text x="382" y="42" text-anchor="middle" fill="var(--accent-blue)" font-size="13.5" font-weight="800">TAC 三地址码 (-O1 / -O2)</text>
+              <text x="382" y="64" text-anchor="middle" fill="var(--text-secondary)" font-size="11.5">跨块常量传播 · 2^k 乘除削减</text>
+              <text x="382" y="80" text-anchor="middle" fill="var(--text-muted)" font-size="11">不动点死代码消除 + 副作用屏障</text>
+
+              <path d="M513 52h26" stroke="var(--accent-violet)" stroke-width="2.5" />
+              <rect x="542" y="10" width="350" height="84" rx="9" fill="var(--accent-violet-soft)" stroke="var(--accent-violet)" stroke-width="2" />
+              <text x="717" y="38" text-anchor="middle" fill="var(--accent-violet)" font-size="14" font-weight="800">★ -O3 (RVA23) 深度优化遍</text>
+              <text x="717" y="60" text-anchor="middle" fill="var(--text-primary)" font-size="12" font-weight="700">基本块局部 CSE（消除 33 条冗余 TAC）</text>
+              <text x="717" y="80" text-anchor="middle" fill="var(--accent-emerald)" font-size="12" font-weight="700">Zba sh1/2/3add + Zicond 无分支 If-Conversion</text>
+
+              <path d="M895 52h26" stroke="var(--accent-emerald)" stroke-width="2.5" />
+              <rect x="924" y="14" width="248" height="76" rx="9" fill="var(--bg-card-strong)" stroke="var(--accent-amber)" />
+              <text x="1048" y="42" text-anchor="middle" fill="var(--accent-amber)" font-size="13.5" font-weight="800">RV64 代码生成 + 活性窥孔</text>
+              <text x="1048" y="64" text-anchor="middle" fill="var(--text-secondary)" font-size="11.5">t6 前向活性验证窥孔压缩</text>
+              <text x="1048" y="80" text-anchor="middle" fill="var(--text-muted)" font-size="11">Zbb 位操作内建单指令映射</text>
+
+              <path d="M1175 52h26" stroke="var(--accent-amber)" stroke-width="2.5" />
+              <rect x="1204" y="14" width="226" height="76" rx="9" fill="var(--bg-card-strong)" stroke="var(--accent-emerald)" />
+              <text x="1317" y="42" text-anchor="middle" fill="var(--accent-emerald)" font-size="13.5" font-weight="800">双遍汇编与双向 ELF64</text>
+              <text x="1317" y="64" text-anchor="middle" fill="var(--text-secondary)" font-size="11.5">生成带 .symtab/.strtab ELF64</text>
+              <text x="1317" y="80" text-anchor="middle" fill="var(--text-muted)" font-size="11">直通火焰图符号与 GDB 调试</text>
+            </svg>
+          </div>
+
+          <div class="grid-2">
+            <div class="card">
+              <div class="card-title">
+                <span><code class="mono">-O0</code> vs <code class="mono">-O3 (RVA23)</code> 后端指令选择实例对比</span>
+                <span class="badge badge-violet">消除分支误预测惩罚</span>
+              </div>
+              <div class="grid-2" style="gap:10px;">
+                <div class="code-box mono">
+                  <div class="cm"># -O0 基线：数组寻址 + 分支菱形跳转</div>
+                  <div>slli  t1, a1, 3      <span class="cm"># idx * 8</span></div>
+                  <div>add   t2, a0, t1     <span class="cm"># base + offset</span></div>
+                  <div>ld    t3, 0(t2)</div>
+                  <div>beqz  a2, .L_else    <span class="cm"># 存在误预测冲刷开销</span></div>
+                  <div>mv    a0, t3</div>
+                  <div>j     .L_end</div>
+                  <div>.L_else: mv a0, a3</div>
+                </div>
+                <div class="code-box mono">
+                  <div class="cm"># -O3 (RVA23)：Zba 变址 + Zicond 无分支</div>
+                  <div><span class="hl">sh3add</span> t2, a1, a0    <span class="cm"># 单周期 base+(idx&lt;&lt;3)</span></div>
+                  <div>ld     t3, 0(t2)</div>
+                  <div><span class="kw">czero.eqz</span> t4, t3, a2 <span class="cm"># cond==0 ? 0 : t3</span></div>
+                  <div><span class="kw">czero.nez</span> t5, a3, a2 <span class="cm"># cond!=0 ? 0 : a3</span></div>
+                  <div><span class="hl">or</span>     a0, t4, t5    <span class="cm"># 无条件跳转，纯顺序流</span></div>
+                  <div class="am"># 严格校验纯值无内存/除零副作用</div>
+                </div>
+              </div>
+              <p style="font-size:13px; color:var(--text-secondary);">
+                四档优化运行结果经锁步验证严格满足 <strong><code>Result(-O0) == Result(-O1) == Result(-O2) == Result(-O3)</code></strong>。
+              </p>
+            </div>
+
+            <div class="card">
+              <div class="card-title">
+                <span><code class="mono">Lab 8</code> 内核诊断终端四级优化实测（<code class="mono">kernel.sc</code>）</span>
+                <span class="badge badge-emerald">代码与周期双降</span>
+              </div>
+              <div class="kpi-bars" style="margin-top:4px;">
+                <div class="kpi-row">
+                  <div class="kpi-meta">
+                    <span class="kpi-name">-O0 无优化直通基线（444 TAC · 1,446 行汇编）</span>
+                    <span class="kpi-val mono">5,372 B ｜ 24,831 cyc (0.0%)</span>
+                  </div>
+                  <div class="kpi-track"><div class="kpi-fill fill-muted" style="--bar-w: 100%;"></div></div>
+                </div>
+                <div class="kpi-row">
+                  <div class="kpi-meta">
+                    <span class="kpi-name">-O1 局部常量折叠 + 强度削减 + DCE（436 TAC, -1.8%）</span>
+                    <span class="kpi-val mono">4,908 B (-8.6%) ｜ 22,601 cyc (-9.0%)</span>
+                  </div>
+                  <div class="kpi-track"><div class="kpi-fill fill-amber" style="--bar-w: 91.0%;"></div></div>
+                </div>
+                <div class="kpi-row">
+                  <div class="kpi-meta">
+                    <span class="kpi-name">-O2 多遍不动点传播 + t6 活性窥孔（405 TAC, -8.8%）</span>
+                    <span class="kpi-val mono">4,148 B (-22.8%) ｜ 18,411 cyc (-25.9%)</span>
+                  </div>
+                  <div class="kpi-track"><div class="kpi-fill fill-cyan" style="--bar-w: 74.1%;"></div></div>
+                </div>
+                <div class="kpi-row">
+                  <div class="kpi-meta">
+                    <span class="kpi-name strong">★ -O3 (RVA23) 局部 CSE + Zba + Zicond + Zbb（372 TAC, -16.2%）</span>
+                    <span class="kpi-val mono" style="color:var(--accent-emerald);">3,928 B (-26.9%) ｜ 18,251 cyc (-26.5%)</span>
+                  </div>
+                  <div class="kpi-track"><div class="kpi-fill fill-emerald" style="--bar-w: 73.1%;"></div></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <footer class="slide-footer">
+          <div class="footer-brand"><span class="footer-dot"></span><span>复旦大学 · SimCore 团队（T2026102469913154）｜ 自研 SysC -O3 (RVA23) 优化编译器</span></div>
+          <div class="footer-page mono">07 / 18</div>
+        </footer>
+      </section>
+
+      <!-- ====================================================================
+           SLIDE 08: 3-GENERATION PIPELINE SHOOTOUT & 4-WIDE OOO ENGINE
+           ==================================================================== -->
+      <section class="slide" data-title="三代微架构同负载对决：从 5 级顺序到 4-Wide OoO 乱序核" data-section="Slide 08 · 4-Wide OoO 乱序微架构">
+        <header class="slide-header">
+          <div>
+            <div class="section-tag">03 · 核心技术创新三（乱序超标量微架构）</div>
+            <h2 class="slide-title">从 5 级顺序、2 发射超标量到 <code class="mono">4-Wide OoO</code>：<code class="mono">2.729 IPC</code>（<code class="mono">3.27x</code> 加速）</h2>
+            <p class="slide-subtitle"><code class="mono">simcore-pipeline</code> 同台驱动三代微架构，定量揭示物理寄存器重命名（PRF）与存储到加载转发（STLF）的性能本质</p>
+          </div>
+          <div class="header-kpi-pill">
+            <span class="val mono">2.729 IPC</span>
+            <span class="lbl">ROB=64 · PRF=96 · LSQ=16</span>
+          </div>
+        </header>
+
+        <div class="slide-body">
+          <div class="grid-2-wide-left">
+            <div class="card highlight" style="justify-content:space-between;">
+              <div class="card-title">
+                <span><code class="mono">OooCoreSim</code> 四发射乱序超标量微架构数据通路</span>
+                <span class="badge badge-cyan">支持 Kanata v0004 导出</span>
+              </div>
+              <svg viewBox="0 0 840 440" width="100%" height="400">
+                <rect x="16" y="20" width="170" height="165" rx="10" fill="var(--bg-card-strong)" stroke="var(--accent-cyan)" stroke-width="2" />
+                <text x="101" y="48" text-anchor="middle" fill="var(--accent-cyan)" font-size="14" font-weight="800">4-Wide 取指/译码</text>
+                <text x="101" y="76" text-anchor="middle" fill="var(--text-secondary)" font-size="12">L1-I Cache + BTB + RAS</text>
+                <text x="101" y="100" text-anchor="middle" fill="var(--accent-emerald)" font-size="12" font-weight="700">Seznec TAGE 分支预测</text>
+                <text x="101" y="126" text-anchor="middle" fill="var(--text-muted)" font-size="11.5">每周期至多取入 4 条指令</text>
+                <text x="101" y="148" text-anchor="middle" fill="var(--text-muted)" font-size="11.5">RVC 16b/32b 混合对齐</text>
+
+                <rect x="214" y="20" width="190" height="165" rx="10" fill="var(--bg-card-strong)" stroke="var(--accent-violet)" stroke-width="2" />
+                <text x="309" y="48" text-anchor="middle" fill="var(--accent-violet)" font-size="14" font-weight="800">寄存器重命名 (Rename)</text>
+                <text x="309" y="76" text-anchor="middle" fill="var(--text-primary)" font-size="12.5" font-weight="700">96 项物理寄存器堆 PRF</text>
+                <text x="309" y="100" text-anchor="middle" fill="var(--text-secondary)" font-size="12">前端 RAT + 退休 Arch-RAT</text>
+                <rect x="228" y="118" width="162" height="48" rx="7" fill="var(--accent-violet-soft)" />
+                <text x="309" y="139" text-anchor="middle" fill="var(--accent-violet)" font-size="12" font-weight="800">彻底消除 WAR / WAW</text>
+                <text x="309" y="157" text-anchor="middle" fill="var(--text-primary)" font-size="11.5">Lab 8 消除 7,791 次假相关</text>
+
+                <rect x="432" y="20" width="185" height="165" rx="10" fill="var(--bg-card-strong)" stroke="var(--accent-amber)" stroke-width="2" />
+                <text x="524" y="48" text-anchor="middle" fill="var(--accent-amber)" font-size="14" font-weight="800">派发与动态唤醒</text>
+                <text x="524" y="76" text-anchor="middle" fill="var(--text-primary)" font-size="12.5" font-weight="700">64 项重排序缓冲 ROB</text>
+                <text x="524" y="100" text-anchor="middle" fill="var(--text-primary)" font-size="12.5" font-weight="700">32 项动态发射队列 IQ</text>
+                <text x="524" y="128" text-anchor="middle" fill="var(--text-secondary)" font-size="11.5">操作数就绪即刻跨序唤醒</text>
+                <text x="524" y="150" text-anchor="middle" fill="var(--accent-amber)" font-size="11.5" font-weight="700">Oldest-First 4-Wide 选择</text>
+
+                <rect x="645" y="20" width="178" height="165" rx="10" fill="var(--bg-card-strong)" stroke="var(--accent-emerald)" stroke-width="2" />
+                <text x="734" y="48" text-anchor="middle" fill="var(--accent-emerald)" font-size="14" font-weight="800">4-Wide 顺序退休</text>
+                <text x="734" y="76" text-anchor="middle" fill="var(--text-secondary)" font-size="12">按程序序提交 ROB 队头</text>
+                <text x="734" y="100" text-anchor="middle" fill="var(--text-secondary)" font-size="12">回收旧物理寄存器至空闲表</text>
+                <text x="734" y="126" text-anchor="middle" fill="var(--accent-rose)" font-size="11.5" font-weight="700">精确异常与分支误预测冲刷</text>
+                <text x="734" y="148" text-anchor="middle" fill="var(--text-muted)" font-size="11.5">恢复 Arch-RAT 检查点</text>
+
+                <rect x="16" y="222" width="388" height="196" rx="10" fill="var(--bg-card-strong)" stroke="var(--border-strong)" stroke-width="1.8" />
+                <text x="210" y="250" text-anchor="middle" fill="var(--accent-cyan)" font-size="14" font-weight="800">多端口乱序功能执行单元集群 (CDB 广播唤醒)</text>
+                <rect x="34" y="268" width="166" height="58" rx="8" fill="var(--bg-elevated)" />
+                <text x="117" y="293" text-anchor="middle" fill="var(--text-primary)" font-size="12.5" font-weight="700">4× 单周期整数/RVA23 ALU</text>
+                <text x="117" y="313" text-anchor="middle" fill="var(--text-muted)" font-size="11.5">Zba / Zbb / Zicond 全流水</text>
+                <rect x="218" y="268" width="168" height="58" rx="8" fill="var(--bg-elevated)" />
+                <text x="302" y="293" text-anchor="middle" fill="var(--text-primary)" font-size="12.5" font-weight="700">2× 分支解析单元 BRU</text>
+                <text x="302" y="313" text-anchor="middle" fill="var(--text-muted)" font-size="11.5">提早解析条件跳转方向</text>
+                <rect x="34" y="340" width="352" height="58" rx="8" fill="var(--bg-elevated)" />
+                <text x="210" y="365" text-anchor="middle" fill="var(--text-primary)" font-size="12.5" font-weight="700">多周期流水化整数乘除法单元 (RV64M MUL = 3 cyc / DIV = 12 cyc)</text>
+                <text x="210" y="385" text-anchor="middle" fill="var(--text-muted)" font-size="11.5">独立指令可在乘除执行期间绕过阻塞提前发射完成</text>
+
+                <rect x="432" y="222" width="391" height="196" rx="10" fill="var(--accent-emerald-soft)" stroke="var(--accent-emerald)" stroke-width="2" />
+                <text x="627" y="250" text-anchor="middle" fill="var(--accent-emerald)" font-size="14.5" font-weight="800">16 项加载存储队列 LSQ + 1 周期 STLF 转发</text>
+                <text x="627" y="280" text-anchor="middle" fill="var(--text-primary)" font-size="12.5">动态内存地址消歧（Store Queue 按序提交防止投机污染）</text>
+                <rect x="454" y="298" width="348" height="96" rx="9" fill="var(--bg-card-strong)" stroke="var(--accent-emerald)" />
+                <text x="628" y="324" text-anchor="middle" fill="var(--accent-emerald)" font-size="13.5" font-weight="800">★ Store-to-Load Forwarding (STLF)</text>
+                <text x="628" y="348" text-anchor="middle" fill="var(--text-secondary)" font-size="12">当年轻 Load 命中尚未退休的同地址前序 Store 时，</text>
+                <text x="628" y="369" text-anchor="middle" fill="var(--text-primary)" font-size="12" font-weight="700">1 周期直接旁路转发数据（Lab 8 命中 2,380 次）</text>
+              </svg>
+            </div>
+
+            <div class="col-stack">
+              <div class="card">
+                <div class="card-title">
+                  <span>三代微架构横向实测对决（<code class="mono">Lab 8 SysC -O3</code>）</span>
+                  <span class="badge badge-emerald">18,251 条指令</span>
+                </div>
+                <div class="kpi-bars" style="margin-top:6px;">
+                  <div class="kpi-row">
+                    <div class="kpi-meta">
+                      <span class="kpi-name">5-Stage In-Order (单发射顺序 · 21,851 cyc)</span>
+                      <span class="kpi-val mono">0.835 IPC (1.00x)</span>
+                    </div>
+                    <div class="kpi-track"><div class="kpi-fill fill-muted" style="--bar-w: 30.6%;"></div></div>
+                  </div>
+                  <div class="kpi-row">
+                    <div class="kpi-meta">
+                      <span class="kpi-name">2-Wide Superscalar (双发射顺序 · 17,268 cyc)</span>
+                      <span class="kpi-val mono">1.057 IPC (1.27x)</span>
+                    </div>
+                    <div class="kpi-track"><div class="kpi-fill fill-amber" style="--bar-w: 38.7%;"></div></div>
+                  </div>
+                  <div class="kpi-row">
+                    <div class="kpi-meta">
+                      <span class="kpi-name strong">★ 4-Wide Out-of-Order (乱序核 · 6,688 cyc)</span>
+                      <span class="kpi-val mono" style="color:var(--accent-emerald);">2.729 IPC (3.27x)</span>
+                    </div>
+                    <div class="kpi-track"><div class="kpi-fill fill-emerald" style="--bar-w: 100%;"></div></div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="grid-3">
+                <div class="stat-card violet">
+                  <div class="stat-num mono">7,791</div>
+                  <div class="stat-lbl">消除假相关</div>
+                  <div class="stat-sub">PRF 重命名化解 WAR/WAW</div>
+                </div>
+                <div class="stat-card emerald">
+                  <div class="stat-num mono">2,380</div>
+                  <div class="stat-lbl">STLF 转发命中</div>
+                  <div class="stat-sub">栈帧存取 1 周期直通</div>
+                </div>
+                <div class="stat-card">
+                  <div class="stat-num mono">8,378</div>
+                  <div class="stat-lbl">跨序动态发射</div>
+                  <div class="stat-sub">绕过队头长延迟访存</div>
+                </div>
+              </div>
+
+              <div class="card" style="padding:13px 16px;">
+                <div class="card-title" style="font-size:15px;"><span>微架构实验定量结论</span><span class="badge badge-amber">数据驱动对比</span></div>
+                <p style="font-size:13.5px; color:var(--text-secondary); line-height:1.48;">
+                  实测表明：单纯拓宽顺序发射宽度仅带来 <code>1.27x</code> 收益，而结合<strong>物理寄存器重命名 + LSQ 转发 + ROB 动态调度</strong>可将有效 IPC 提升至 <strong><code>3.27x</code></strong>。
+                </p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <footer class="slide-footer">
+          <div class="footer-brand"><span class="footer-dot"></span><span>复旦大学 · SimCore 团队（T2026102469913154）｜ 三代微架构对决与 4-Wide OoO 乱序核</span></div>
+          <div class="footer-page mono">08 / 18</div>
+        </footer>
+      </section>
+
+      <!-- ====================================================================
+           SLIDE 09: FRONTIER MICROARCH - TAGE, RPT & SMP MESI
+           ==================================================================== -->
+      <section class="slide" data-title="国际顶会级微架构前沿：TAGE 预测、RPT 预取与 SMP MESI" data-section="Slide 09 · TAGE · RPT · SMP MESI">
+        <header class="slide-header">
+          <div>
+            <div class="section-tag">03 · 核心技术创新四（预测、预取与多核一致性）</div>
+            <h2 class="slide-title">国际顶会级 Seznec <code class="mono">TAGE</code>、Chen &amp; Baer <code class="mono">RPT</code> 与 <code class="mono">SMP MESI</code></h2>
+            <p class="slide-subtitle"><code class="mono">simcore-frontier</code> 完整复现几何历史长度分支预测、影子缓存污染量化步长预取与多核总线侦听协议</p>
+          </div>
+          <div class="header-kpi-pill">
+            <span class="val mono">4.60 MPKI · 98.86%</span>
+            <span class="lbl">TAGE 预测 &amp; RPT 预取</span>
+          </div>
+        </header>
+
+        <div class="slide-body">
+          <div class="grid-2">
+            <div class="card highlight" style="justify-content:space-between;">
+              <div>
+                <div class="card-title">
+                  <span>五类分支预测器准确率与 MPKI 对比（<code class="mono">Lab 7</code> 3,511 分支）</span>
+                  <span class="badge badge-cyan">MPKI 越低越优</span>
+                </div>
+                <p style="font-size:13px; color:var(--text-muted); margin-top:4px;">
+                  <code>Seznec TAGE</code> 采用双模态基表 <code>T0</code> + 四张几何历史折叠标签表 <code>L = [4, 12, 32, 96]</code>，由最长匹配提供预测并配合有用位 <code>u</code> 老化分配。
+                </p>
+              </div>
+
+              <div class="kpi-bars">
+                <div class="kpi-row">
+                  <div class="kpi-meta">
+                    <span class="kpi-name">AlwaysNotTaken（静态不跳转 · 2,933 次误预测）</span>
+                    <span class="kpi-val mono">16.46% ｜ 172.86 MPKI</span>
+                  </div>
+                  <div class="kpi-track"><div class="kpi-fill fill-rose" style="--bar-w: 16.5%;"></div></div>
+                </div>
+                <div class="kpi-row">
+                  <div class="kpi-meta">
+                    <span class="kpi-name">GShare（全局历史异或 · 156 次误预测）</span>
+                    <span class="kpi-val mono">95.56% ｜ 9.19 MPKI</span>
+                  </div>
+                  <div class="kpi-track"><div class="kpi-fill fill-amber" style="--bar-w: 88%;"></div></div>
+                </div>
+                <div class="kpi-row">
+                  <div class="kpi-meta">
+                    <span class="kpi-name">Tournament（局部/全局竞争选择 · 120 次误预测）</span>
+                    <span class="kpi-val mono">96.58% ｜ 7.07 MPKI</span>
+                  </div>
+                  <div class="kpi-track"><div class="kpi-fill fill-violet" style="--bar-w: 92%;"></div></div>
+                </div>
+                <div class="kpi-row">
+                  <div class="kpi-meta">
+                    <span class="kpi-name">Bimodal（2-bit 饱和计数器 · 83 次误预测）</span>
+                    <span class="kpi-val mono">97.64% ｜ 4.89 MPKI</span>
+                  </div>
+                  <div class="kpi-track"><div class="kpi-fill fill-cyan" style="--bar-w: 96%;"></div></div>
+                </div>
+                <div class="kpi-row">
+                  <div class="kpi-meta">
+                    <span class="kpi-name strong">★ Seznec TAGE（L=[4,12,32,96] · 仅 78 次误预测）</span>
+                    <span class="kpi-val mono" style="color:var(--accent-emerald);">97.78% ｜ 4.60 MPKI (-97.3%)</span>
+                  </div>
+                  <div class="kpi-track"><div class="kpi-fill fill-emerald" style="--bar-w: 100%;"></div></div>
+                </div>
+              </div>
+
+              <div class="callout" style="padding:9px 14px; font-size:13px;">
+                <span>精准捕捉跨循环超长相关性，相比静态基线削减 <strong><code>97.3%</code></strong> MPKI，双发射 IPC 达 <strong><code>1.160</code></strong>。</span>
+                <span class="badge badge-emerald">最低 MPKI</span>
+              </div>
+            </div>
+
+            <div class="col-stack">
+              <div class="card">
+                <div class="card-title">
+                  <span>Chen &amp; Baer 四状态 <code class="mono">RPT</code> 硬件步长预取器</span>
+                  <span class="badge badge-emerald">污染率仅 0.38%</span>
+                </div>
+                <svg viewBox="0 0 660 88" width="100%" height="82">
+                  <rect x="8" y="18" width="135" height="50" rx="8" fill="var(--bg-card-strong)" stroke="var(--border-strong)" />
+                  <text x="75" y="47" text-anchor="middle" fill="var(--text-primary)" font-size="12.5" font-weight="700">Initial 初始态</text>
+                  <path d="M146 43h28" stroke="var(--accent-amber)" stroke-width="2" />
+                  <rect x="176" y="18" width="145" height="50" rx="8" fill="var(--bg-card-strong)" stroke="var(--accent-amber)" />
+                  <text x="248" y="47" text-anchor="middle" fill="var(--accent-amber)" font-size="12.5" font-weight="700">Transient 过渡态</text>
+                  <path d="M324 43h28" stroke="var(--accent-emerald)" stroke-width="2.5" />
+                  <rect x="354" y="14" width="150" height="58" rx="8" fill="var(--accent-emerald-soft)" stroke="var(--accent-emerald)" stroke-width="2" />
+                  <text x="429" y="40" text-anchor="middle" fill="var(--accent-emerald)" font-size="13" font-weight="800">Steady 稳态触发</text>
+                  <text x="429" y="58" text-anchor="middle" fill="var(--text-secondary)" font-size="11">投机预取 addr + stride</text>
+                  <path d="M506 43h24" stroke="var(--accent-rose)" stroke-width="2" stroke-dasharray="4 3" />
+                  <rect x="532" y="18" width="120" height="50" rx="8" fill="var(--bg-card-strong)" stroke="var(--accent-rose)" />
+                  <text x="592" y="47" text-anchor="middle" fill="var(--accent-rose)" font-size="12" font-weight="700">NoPrediction</text>
+                </svg>
+                <div class="grid-4">
+                  <div class="stat-card emerald" style="padding:9px 11px;">
+                    <div class="stat-num mono" style="font-size:20px;">98.86%</div>
+                    <div class="stat-lbl" style="font-size:11.5px;">预取准确率</div>
+                  </div>
+                  <div class="stat-card" style="padding:9px 11px;">
+                    <div class="stat-num mono" style="font-size:20px;">97.75%</div>
+                    <div class="stat-lbl" style="font-size:11.5px;">缺失覆盖率</div>
+                  </div>
+                  <div class="stat-card blue" style="padding:9px 11px;">
+                    <div class="stat-num mono" style="font-size:20px;">97.72%</div>
+                    <div class="stat-lbl" style="font-size:11.5px;">净缺失削减</div>
+                  </div>
+                  <div class="stat-card amber" style="padding:9px 11px;">
+                    <div class="stat-num mono" style="font-size:20px;">0.38%</div>
+                    <div class="stat-lbl" style="font-size:11.5px;">影子缓存污染率</div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="card">
+                <div class="card-title">
+                  <span>多核 <code class="mono">SMP MESI</code> 总线侦听与伪共享检测（<code class="mono">Lab 6</code> 自旋锁）</span>
+                  <span class="badge badge-violet">64B 乒乓统计</span>
+                </div>
+                <ul class="bullet-list">
+                  <li>维护每核私有 L1 缓存行 <code>Modified / Exclusive / Shared / Invalid</code> 四态转换与原子总线事务。</li>
+                  <li>双核争用 <code>amoswap.w.aq/rl</code> 锁实测捕获：<strong><code>BusRd = 205</code>、<code>BusRdX = 934</code>、<code>BusUpgr = 199</code>、远端作废 <code>1,123</code> 次及 <code>1,123</code> 次 64B 缓存行乒乓事件</strong>。</li>
+                </ul>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <footer class="slide-footer">
+          <div class="footer-brand"><span class="footer-dot"></span><span>复旦大学 · SimCore 团队（T2026102469913154）｜ TAGE 分支预测 · RPT 步长预取 · SMP MESI</span></div>
+          <div class="footer-page mono">09 / 18</div>
+        </footer>
+      </section>
+
+      <!-- ====================================================================
+           SLIDE 10: DIFFTEST LOCKSTEP, SIMPROBE VM & BERKELEY ROOFLINE
+           ==================================================================== -->
+      <section class="slide" data-title="形式化信心与非侵入剖析：DiffTest、SimProbe 与 Roofline" data-section="Slide 10 · DiffTest · SimProbe · Roofline">
+        <header class="slide-header">
+          <div>
+            <div class="section-tag">03 · 核心技术创新五（黄金锁步验证与非侵入式观测）</div>
+            <h2 class="slide-title">香山风格 <code class="mono">DiffTest</code>、类 eBPF 安全探针 <code class="mono">SimProbe</code> 与 <code class="mono">Roofline</code></h2>
+            <p class="slide-subtitle">以逐提交黄金锁步消除快路径正确性疑虑，以宿主侧静态校验字节码探针消除客户机插桩“海森堡扰动”</p>
+          </div>
+          <div class="header-kpi-pill">
+            <span class="val mono">87,939 提交</span>
+            <span class="lbl">DiffTest 0 比特偏差</span>
+          </div>
+        </header>
+
+        <div class="slide-body">
+          <div class="grid-2">
+            <!-- Left: DiffTest + SimProbe -->
+            <div class="col-stack">
+              <div class="card highlight">
+                <div class="card-title">
+                  <span>1. 香山 / NEMU 风格 <code class="mono">DiffTest</code> 逐提交黄金锁步引擎</span>
+                  <span class="badge badge-emerald">100% 等价认证</span>
+                </div>
+                <svg viewBox="0 0 660 112" width="100%" height="104">
+                  <rect x="10" y="14" width="240" height="84" rx="9" fill="var(--bg-card-strong)" stroke="var(--accent-cyan)" stroke-width="1.8" />
+                  <text x="130" y="42" text-anchor="middle" fill="var(--accent-cyan)" font-size="13" font-weight="800">DUT 被测高速引擎</text>
+                  <text x="130" y="64" text-anchor="middle" fill="var(--text-secondary)" font-size="11.5">SoftTLB + 宏操作融合超循环</text>
+                  <text x="130" y="82" text-anchor="middle" fill="var(--accent-cyan)" font-size="11.5" font-weight="700">324.86–368.58 MIPS</text>
+
+                  <rect x="410" y="14" width="240" height="84" rx="9" fill="var(--bg-card-strong)" stroke="var(--accent-amber)" stroke-width="1.8" />
+                  <text x="530" y="42" text-anchor="middle" fill="var(--accent-amber)" font-size="13" font-weight="800">REF 黄金参考解释器</text>
+                  <text x="530" y="64" text-anchor="middle" fill="var(--text-secondary)" font-size="11.5">无缓存逐拍三级 PTW 步进</text>
+                  <text x="530" y="82" text-anchor="middle" fill="var(--accent-amber)" font-size="11.5" font-weight="700">严格特权规范语义基准</text>
+
+                  <rect x="268" y="24" width="124" height="64" rx="9" fill="var(--accent-emerald-soft)" stroke="var(--accent-emerald)" stroke-width="2" />
+                  <text x="330" y="51" text-anchor="middle" fill="var(--accent-emerald)" font-size="13" font-weight="900">逐退休比对</text>
+                  <text x="330" y="71" text-anchor="middle" fill="var(--text-primary)" font-size="11">GPR+PC+Priv+CSR</text>
+                </svg>
+                <p style="font-size:13px; color:var(--text-secondary);">
+                  覆盖 PMP 锁定、<code>Sstc</code> 直通中断与动态改写叶 PTE 的 <code>Lab 10 CoW</code>，累计 <strong><code>87,939</code> 次提交 <code>0</code> 偏差</strong>。
+                </p>
+              </div>
+
+              <div class="card">
+                <div class="card-title">
+                  <span>2. 类 eBPF 静态验证探针虚拟机 <code class="mono">SimProbeVm</code></span>
+                  <span class="badge badge-violet">0 客户机开销</span>
+                </div>
+                <ul class="bullet-list">
+                  <li><strong>五类旁路挂载点：</strong>支持 <code>OnPc</code>、<code>OnSymbol</code>、<code>OnTrap</code>、<code>OnSyscall</code>、<code>OnTlbMiss</code> 动态注入观测脚本。</li>
+                  <li><strong>形式化停机与栈安全证明：</strong>加载期 <code>verify_bytecode</code> 强制<strong>无后向跳转（DAG 控制流至多 |P| 步停机）</strong>并推导每拍操作数栈上下界，杜绝死循环与越界，采集 Log2 延迟直方图消耗 <strong><code>0</code> 个客户机周期</strong>。</li>
+                </ul>
+              </div>
+            </div>
+
+            <!-- Right: Inline Berkeley Multi-Ceiling Roofline SVG -->
+            <div class="card highlight" style="justify-content:space-between;">
+              <div class="card-title">
+                <span>3. 原生双对数坐标系 Berkeley <code class="mono">Roofline</code> 多级屋顶图谱</span>
+                <span class="badge badge-amber">L1 / L2 / DRAM 自动瓶颈归因</span>
+              </div>
+              <svg viewBox="0 0 680 365" width="100%" height="330">
+                <rect x="64" y="20" width="586" height="290" rx="8" fill="var(--bg-code)" opacity="0.28" />
+                <g stroke="var(--border-subtle)" stroke-width="1" stroke-dasharray="3 3">
+                  <line x1="64" y1="85" x2="650" y2="85" />
+                  <line x1="64" y1="155" x2="650" y2="155" />
+                  <line x1="64" y1="230" x2="650" y2="230" />
+                  <line x1="205" y1="20" x2="205" y2="310" />
+                  <line x1="365" y1="20" x2="365" y2="310" />
+                  <line x1="525" y1="20" x2="525" y2="310" />
+                </g>
+                <line x1="64" y1="310" x2="650" y2="310" stroke="var(--text-secondary)" stroke-width="2" />
+                <line x1="64" y1="310" x2="64" y2="20" stroke="var(--text-secondary)" stroke-width="2" />
+
+                <path d="M80 265 L 255 68 L 635 68" fill="none" stroke="var(--accent-cyan)" stroke-width="3" />
+                <path d="M115 285 L 325 68" fill="none" stroke="var(--accent-violet)" stroke-width="2.4" stroke-dasharray="7 4" />
+                <path d="M165 298 L 415 68" fill="none" stroke="var(--accent-amber)" stroke-width="2.4" stroke-dasharray="5 4" />
+                <line x1="64" y1="175" x2="635" y2="175" stroke="var(--border-strong)" stroke-width="1.6" stroke-dasharray="4 4" />
+
+                <text x="495" y="57" fill="var(--accent-cyan)" font-size="12" font-weight="800">4-Wide OoO 算力屋顶 (4.0 Ops/Cyc)</text>
+                <text x="515" y="168" fill="var(--text-muted)" font-size="11.5">5-Stage 顺序算力上限 (1.0 IPC)</text>
+                <text x="128" y="152" fill="var(--accent-cyan)" font-size="11.5" font-weight="700" transform="rotate(-48 128 152)">L1 带宽斜坡</text>
+                <text x="208" y="172" fill="var(--accent-violet)" font-size="11.5" font-weight="700" transform="rotate(-48 208 172)">L2 带宽斜坡</text>
+                <text x="292" y="192" fill="var(--accent-amber)" font-size="11.5" font-weight="700" transform="rotate(-48 292 192)">DRAM 带宽斜坡</text>
+
+                <circle cx="315" cy="226" r="9" fill="var(--accent-rose)" />
+                <text x="332" y="230" fill="var(--accent-rose)" font-size="12" font-weight="700">优化前 (5-Stage 顺序: 0.835 IPC)</text>
+
+                <path d="M315 214 L 315 112" fill="none" stroke="var(--accent-emerald)" stroke-width="2.5" stroke-dasharray="5 3" />
+                <polygon points="315,106 309,116 321,116" fill="var(--accent-emerald)" />
+
+                <circle cx="315" cy="98" r="10" fill="var(--accent-emerald)" stroke="#ffffff" stroke-width="2" />
+                <text x="333" y="102" fill="var(--accent-emerald)" font-size="12.5" font-weight="800">★ 启用 4-Wide OoO + TAGE + RPT (2.729 IPC)</text>
+
+                <text x="357" y="346" text-anchor="middle" fill="var(--text-primary)" font-size="12.5" font-weight="700">算术强度 Operational Intensity (Ops / DRAM Byte, Log10) →</text>
+                <text x="24" y="168" text-anchor="middle" fill="var(--text-primary)" font-size="12.5" font-weight="700" transform="rotate(-90 24 168)">有效吞吐率 (IPC, Log10) →</text>
+              </svg>
+              <p style="font-size:12.5px; color:var(--text-secondary);">
+                自动计算负载算术强度并标定受限边界（算力受限 / L1 / L2 / DRAM / 前端控制停顿），直观验证软硬件协同收益。
+              </p>
+            </div>
+          </div>
+        </div>
+
+        <footer class="slide-footer">
+          <div class="footer-brand"><span class="footer-dot"></span><span>复旦大学 · SimCore 团队（T2026102469913154）｜ DiffTest 黄金锁步 · SimProbe · Berkeley Roofline</span></div>
+          <div class="footer-page mono">10 / 18</div>
+        </footer>
+      </section>
+
+      <!-- ====================================================================
+           SLIDE 11: 743.2x TIME-TRAVEL, SV39 COW INTROSPECTION & TRACE ECOSYSTEM
+           ==================================================================== -->
+      <section class="slide" data-title="743.2 倍压缩时间旅行逆向调试与 Sv39 CoW 白盒排障" data-section="Slide 11 · 743.2x 时间旅行与 CoW 透视">
+        <header class="slide-header">
+          <div>
+            <div class="section-tag">03 · 核心技术创新六（时间旅行逆向排障与虚存透视）</div>
+            <h2 class="slide-title"><code class="mono">743.2x</code> 压缩时间旅行调试、<code class="mono">Sv39 CoW</code> 透视与轨迹生态</h2>
+            <p class="slide-subtitle">4KiB 稀疏脏页写时差分节省 <code class="mono">99.87%</code> 内存，0.1 毫秒内一键逆向定格缺页或崩溃触发前一瞬</p>
+          </div>
+          <div class="header-kpi-pill">
+            <span class="val mono">743.2x 压缩比</span>
+            <span class="lbl">928 MiB → 1.25 MiB</span>
+          </div>
+        </header>
+
+        <div class="slide-body">
+          <div class="grid-2-wide-left">
+            <!-- Left: Sv39 CoW + Rewind Flow SVG -->
+            <div class="card highlight" style="justify-content:space-between;">
+              <div class="card-title">
+                <span><code class="mono">Sv39</code> 按需调页 / 写时复制（CoW）分裂与 <code class="mono">Time-Travel</code> 逆向观测</span>
+                <span class="badge badge-cyan">Lab 10 白盒内省</span>
+              </div>
+              <svg viewBox="0 0 820 390" width="100%" height="358">
+                <rect x="16" y="14" width="380" height="260" rx="10" fill="var(--bg-card-strong)" stroke="var(--accent-blue)" stroke-width="1.8" />
+                <text x="206" y="42" text-anchor="middle" fill="var(--accent-blue)" font-size="14" font-weight="800">1. LoadPageFault(13) 按需调页</text>
+                <text x="206" y="70" text-anchor="middle" fill="var(--text-secondary)" font-size="12">U 态首读匿名页 0x4000_1000 (PTE.V=0)</text>
+                <text x="206" y="96" text-anchor="middle" fill="var(--accent-cyan)" font-size="12" font-weight="700">→ S 态分配零页 + 填入 U|R|W|V + sfence.vma</text>
+                <rect x="34" y="118" width="344" height="136" rx="8" fill="var(--bg-elevated)" />
+                <text x="206" y="145" text-anchor="middle" fill="var(--text-primary)" font-size="12.5" font-weight="700">无副作用页表重构器 inspect_sv39_mappings</text>
+                <text x="206" y="170" text-anchor="middle" fill="var(--text-secondary)" font-size="11.5">只读旁路遍历，绝不污染 SoftTLB 与 PTE A/D；</text>
+                <text x="206" y="192" text-anchor="middle" fill="var(--text-secondary)" font-size="11.5">自动合并恒等区与 0xFFFF_FFC0_8000_0000 高半核</text>
+                <text x="206" y="218" text-anchor="middle" fill="var(--accent-emerald)" font-size="12" font-weight="700">实时拆解 VPN[2..0] 与 DAGUXWRV 权限位</text>
+
+                <rect x="420" y="14" width="384" height="260" rx="10" fill="var(--bg-card-strong)" stroke="var(--accent-emerald)" stroke-width="2" />
+                <text x="612" y="42" text-anchor="middle" fill="var(--accent-emerald)" font-size="14" font-weight="800">2. StorePageFault(15) 写时复制分裂</text>
+                <text x="612" y="70" text-anchor="middle" fill="var(--text-secondary)" font-size="12">U 态 sd 写共享只读父页 (W=0, RSW=CoW)</text>
+                <text x="612" y="96" text-anchor="middle" fill="var(--accent-amber)" font-size="12" font-weight="700">→ 分配新 4KiB 帧、逐字拷贝父页并升级 W=1</text>
+                <rect x="438" y="118" width="348" height="136" rx="8" fill="var(--accent-emerald-soft)" stroke="var(--accent-emerald)" />
+                <text x="612" y="146" text-anchor="middle" fill="var(--accent-emerald)" font-size="13" font-weight="800">★ 一键执行「回退至上次Trap」</text>
+                <text x="612" y="172" text-anchor="middle" fill="var(--text-primary)" font-size="12">0.1 ms 内恢复最近 4KB 稀疏检查点并微步重放，</text>
+                <text x="612" y="195" text-anchor="middle" fill="var(--text-primary)" font-size="12">光标精准停在触发缺页的 sd 指令前一瞬，</text>
+                <text x="612" y="222" text-anchor="middle" fill="var(--accent-amber)" font-size="12" font-weight="700">支持前后单步对比分裂前 W=0 与分裂后新 PPN</text>
+
+                <!-- Bottom Trace Export Strip -->
+                <rect x="16" y="292" width="788" height="84" rx="10" fill="var(--bg-card-strong)" stroke="var(--accent-violet)" stroke-width="1.8" />
+                <text x="410" y="320" text-anchor="middle" fill="var(--accent-violet)" font-size="13.5" font-weight="800">多维标准剖析导出生态（simcore-trace + simcore-frontier）</text>
+                <text x="410" y="346" text-anchor="middle" fill="var(--text-primary)" font-size="12.5">影子调用栈交互式 SVG 火焰图 ｜ Chrome / Perfetto 时序 JSON ｜ Konata (Kanata v0004) 乱序流水线图 ｜ 确定性硬件故障注入</text>
+              </svg>
+            </div>
+
+            <!-- Right: Compression KPI Bars -->
+            <div class="col-stack">
+              <div class="card">
+                <div class="card-title">
+                  <span>4KiB 稀疏脏页快照压缩实测（<code class="mono">Lab 4</code> 58 检查点）</span>
+                  <span class="badge badge-emerald">节省 99.87% 内存</span>
+                </div>
+                <div class="kpi-bars" style="margin-top:6px;">
+                  <div class="kpi-row">
+                    <div class="kpi-meta">
+                      <span class="kpi-name">传统全量 16 MiB DRAM 拷贝（949,248 KiB）</span>
+                      <span class="kpi-val mono">928.00 MiB (1.0x)</span>
+                    </div>
+                    <div class="kpi-track"><div class="kpi-fill fill-rose" style="--bar-w: 100%;"></div></div>
+                  </div>
+                  <div class="kpi-row">
+                    <div class="kpi-meta">
+                      <span class="kpi-name strong">★ SimCore 4KiB 稀疏脏页差分（均 22.04 KiB/点）</span>
+                      <span class="kpi-val mono" style="color:var(--accent-emerald);">仅 1.25 MiB (743.2x)</span>
+                    </div>
+                    <div class="kpi-track"><div class="kpi-fill fill-emerald" style="--bar-w: 2.2%; min-width: 18px;"></div></div>
+                  </div>
+                </div>
+              </div>
+
+              <div class="card">
+                <div class="card-title">
+                  <span>三端统一逆向调试体验</span>
+                  <span class="badge badge-cyan">Web · TUI · GDB</span>
+                </div>
+                <ul class="bullet-list">
+                  <li><strong>SimCore Studio：</strong>顶栏提供 <code>倒退1步</code>、<code>倒退10步</code>、<code>回退至上次Trap</code> 控制按钮；</li>
+                  <li><strong>openEuler <code class="mono">simcore tui</code>：</strong>纯 SSH 终端内直接键入 <code>b [N]</code> 或 <code>trap</code> 逆向回退；</li>
+                  <li><strong>标准 GDB RSP (<code class="mono">:1234</code>)：</strong>原生支持 GDB <code>reverse-stepi ($bs)</code> 与 <code>reverse-continue ($bc)</code>。</li>
+                </ul>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <footer class="slide-footer">
+          <div class="footer-brand"><span class="footer-dot"></span><span>复旦大学 · SimCore 团队（T2026102469913154）｜ 743.2x 时间旅行逆向调试与标准轨迹生态</span></div>
+          <div class="footer-page mono">11 / 18</div>
+        </footer>
+      </section>
+
+      <!-- ====================================================================
+           SLIDE 12: LIVE DEMO NAVIGATION & TRI-MODAL WORKBENCH
+           ==================================================================== -->
+      <section class="slide" data-title="全栈实机联演导航：5 分钟断网闭环五幕演示路线图" data-section="Slide 12 · 5 分钟实机联演导航">
+        <header class="slide-header">
+          <div>
+            <div class="section-tag">04 · 5 分钟全离线实机联演导航（08:30 – 13:30）</div>
+            <h2 class="slide-title">五幕实机联演：左屏终端 / SSH <code class="mono">TUI</code> + 右屏离线 <code class="mono">SimCore Studio</code></h2>
+            <p class="slide-subtitle">全程物理断网闭环运行（零外部 CDN 请求） · 五幕高密度实机联演即刻验证全部核心指标</p>
+          </div>
+          <div class="header-kpi-pill">
+            <span class="val mono">100% 离线闭环</span>
+            <span class="lbl">五幕实机联演启动</span>
+          </div>
+        </header>
+
+        <div class="slide-body" style="justify-content:space-between;">
+          <div class="col-stack" style="gap:10px;">
+            <div class="card highlight" style="flex-direction:row; align-items:center; justify-content:space-between; padding:12px 18px;">
+              <div style="max-width:57%;">
+                <div class="card-title" style="font-size:15.5px;"><span style="color:var(--accent-cyan);">实机幕 1（08:30–09:30）十阶实验 DiffTest 锁步全绿与 368.58 MIPS 基准</span></div>
+                <p style="font-size:13px; color:var(--text-secondary); margin-top:3px;">一键秒跑全部 10 个实验签发 <code>87,939</code> 次提交 <code>0</code> 偏差证书，实测打印 <code>324.86 / 368.58 MIPS</code> 与 <code>2.729 IPC</code>。</p>
+              </div>
+              <div class="code-box mono" style="width:41%; padding:7px 11px;">
+                <span class="kw">$</span> ./target/release/simcore lab --verify-all --difftest<br/>
+                <span class="kw">$</span> ./target/release/simcore bench
+              </div>
+            </div>
+
+            <div class="card highlight" style="flex-direction:row; align-items:center; justify-content:space-between; padding:12px 18px;">
+              <div style="max-width:57%;">
+                <div class="card-title" style="font-size:15.5px;"><span style="color:var(--accent-violet);">实机幕 2（09:30–10:40）SimCore Studio 在线 SysC -O0 vs -O3 (RVA23) 透视</span></div>
+                <p style="font-size:13px; color:var(--text-secondary); margin-top:3px;">并排观察局部 CSE 将 TAC IR 从 <code>444</code> 压至 <code>372 (-16.2%)</code>，生成 <code>sh2add/sh3add</code> 与 <code>czero.eqz/nez</code>（体积 <code>-26.9%</code>）。</p>
+              </div>
+              <div class="code-box mono" style="width:41%; padding:7px 11px;">
+                <span class="kw">127.0.0.1:8080</span> -&gt; <span class="hl">#tabSysC</span> 面板<br/>
+                <span class="cm"># 切换 -O0 与 -O3 点击「⚙ 编译 SysC 并加载」</span>
+              </div>
+            </div>
+
+            <div class="card highlight" style="flex-direction:row; align-items:center; justify-content:space-between; padding:12px 18px;">
+              <div style="max-width:57%;">
+                <div class="card-title" style="font-size:15.5px;"><span style="color:var(--accent-emerald);">实机幕 3（10:40–11:50）Lab 10 Sv39 CoW 缺页分裂 + ⏪ 时光倒流排障</span></div>
+                <p style="font-size:13px; color:var(--text-secondary); margin-top:3px;">观测 <code>LoadPF(13)</code> 与 <code>StorePF(15)</code>，点击 <code>⏪ 回退至上次Trap</code> 在 0.1ms 内回退至 <code>sd</code> 指令对比页表权限升级。</p>
+              </div>
+              <div class="code-box mono" style="width:41%; padding:7px 11px;">
+                <span class="hl">Lab 10 (Sv39 CoW)</span> -&gt; <span class="am">⏪ 回退至上次Trap</span><br/>
+                <span class="cm"># 同屏核验分裂前 W=0 父页与分裂后 W=1 私有帧</span>
+              </div>
+            </div>
+
+            <div class="card highlight" style="flex-direction:row; align-items:center; justify-content:space-between; padding:12px 18px;">
+              <div style="max-width:57%;">
+                <div class="card-title" style="font-size:15.5px;"><span style="color:var(--accent-amber);">实机幕 4（11:50–12:40）4-Wide OoO 对决与双图同屏 FlameGraph &amp; Roofline SVG</span></div>
+                <p style="font-size:13px; color:var(--text-secondary); margin-top:3px;">查看 <code>RAT/LSQ STLF</code> 与 <code>TAGE/RPT</code> 面板，悬停交互内联 <code>SVG 火焰图</code> 与双对数三级带宽屋顶 <code>Roofline</code> 图谱。</p>
+              </div>
+              <div class="code-box mono" style="width:41%; padding:7px 11px;">
+                <span class="kw">#tabMicroarch</span> &amp; <span class="hl">#tabFlamegraph (双图同屏)</span><br/>
+                <span class="am">一键导出 SVG / Perfetto JSON / Kanata v0004</span>
+              </div>
+            </div>
+
+            <div class="card highlight" style="flex-direction:row; align-items:center; justify-content:space-between; padding:12px 18px;">
+              <div style="max-width:57%;">
+                <div class="card-title" style="font-size:15.5px;"><span style="color:var(--accent-blue);">实机幕 5（12:40–13:30）openEuler 无头 SSH 多窗格终端座舱 simcore tui</span></div>
+                <p style="font-size:13px; color:var(--text-secondary); margin-top:3px;">在纯终端五窗格 ANSI 界面交互执行 <code>r → trap → pt → ooo → q</code>，演示无浏览器 SSH 时间旅行与 ASCII 乱序时间轴。</p>
+              </div>
+              <div class="code-box mono" style="width:41%; padding:7px 11px;">
+                <span class="kw">$</span> ./target/release/simcore tui lab10_cow_demand_paging<br/>
+                <span class="cm"># 交互命令: r -&gt; trap -&gt; pt -&gt; ooo -&gt; q</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <footer class="slide-footer">
+          <div class="footer-brand"><span class="footer-dot"></span><span>复旦大学 · SimCore 团队（T2026102469913154）｜ 全栈实机联演五幕导航</span></div>
+          <div class="footer-page mono">12 / 18</div>
+        </footer>
+      </section>
+
+      <!-- ====================================================================
+           SLIDE 13: SIX-SUBSYSTEM BENCHMARK PANORAMA SUMMARY
+           ==================================================================== -->
+      <section class="slide" data-title="六大核心子系统实测性能基准全景汇总" data-section="Slide 13 · 实测基准全景复盘">
+        <header class="slide-header">
+          <div>
+            <div class="section-tag">05 · 六大核心子系统实测基准全景复盘</div>
+            <h2 class="slide-title">实机可复现量化指标墙：速度、IPC、编译、预测、预取与压缩全面突破</h2>
+            <p class="slide-subtitle">全部数据由 <code class="mono">simcore bench</code> 与 <code class="mono">simcore lab --verify-all --difftest</code> 实机 Release 构建一键生成</p>
+          </div>
+          <div class="header-kpi-pill">
+            <span class="val mono">6 大基准全优</span>
+            <span class="lbl">DiffTest 0 偏差背书</span>
+          </div>
+        </header>
+
+        <div class="slide-body" style="justify-content:space-between;">
+          <div class="grid-3" style="flex:1;">
+            <div class="card highlight" style="justify-content:space-between;">
+              <div>
+                <div class="card-title"><span>1. SoftTLB + 宏融合超循环</span><span class="badge badge-cyan">17.30x 加速</span></div>
+                <div class="stat-num mono" style="font-size:32px; color:var(--accent-cyan); margin:6px 0;">368.58 MIPS</div>
+              </div>
+              <ul class="bullet-list" style="font-size:13px;">
+                <li><strong>Sv39 三级分页：</strong><code>18.78 → 324.86 MIPS</code>（<code>17.30x</code>，<code>99.98%</code> 命中，执行 <code>480,108</code> 对融合宏指令）</li>
+                <li><strong>Bare 裸机模式：</strong><code>22.46 → 368.58 MIPS</code>（<code>16.41x</code>，<code>100.00%</code> 命中）</li>
+              </ul>
+            </div>
+
+            <div class="card highlight" style="justify-content:space-between;">
+              <div>
+                <div class="card-title"><span>2. 4-Wide OoO 乱序超标量</span><span class="badge badge-emerald">3.27x 加速</span></div>
+                <div class="stat-num mono" style="font-size:32px; color:var(--accent-emerald); margin:6px 0;">2.729 IPC</div>
+              </div>
+              <ul class="bullet-list" style="font-size:13px;">
+                <li>同负载对比：5级顺序 <code>0.835 IPC</code> → 双发射 <code>1.057 IPC</code> → <strong>4-Wide OoO <code>2.729 IPC</code></strong>（<code>6,688</code> 周期）</li>
+                <li>PRF 消除 <code>7,791</code> 次假相关，LSQ STLF 命中 <code>2,380</code> 次</li>
+              </ul>
+            </div>
+
+            <div class="card highlight" style="justify-content:space-between;">
+              <div>
+                <div class="card-title"><span>3. SysC -O3 (RVA23) 编译器</span><span class="badge badge-violet">-26.9% 体积</span></div>
+                <div class="stat-num mono" style="font-size:32px; color:var(--accent-violet); margin:6px 0;">-26.5% 周期</div>
+              </div>
+              <ul class="bullet-list" style="font-size:13px;">
+                <li>局部 CSE 精简 TAC IR <code>444 → 372 (-16.2%)</code></li>
+                <li><code>Zba sh1/2/3add</code> + <code>Zicond czero.*</code> 无分支生成，代码段 <code>5,372 B → 3,928 B (-26.9%)</code></li>
+              </ul>
+            </div>
+
+            <div class="card highlight" style="justify-content:space-between;">
+              <div>
+                <div class="card-title"><span>4. Seznec TAGE 分支预测</span><span class="badge badge-amber">4.60 MPKI</span></div>
+                <div class="stat-num mono" style="font-size:32px; color:var(--accent-amber); margin:6px 0;">97.78% 准确</div>
+              </div>
+              <ul class="bullet-list" style="font-size:13px;">
+                <li>几何历史表 <code>L=[4, 12, 32, 96]</code>，3,511 分支仅 <code>78</code> 次误预测（优于 Bimodal <code>4.89 MPKI</code>）</li>
+                <li>相对静态基线削减 <strong><code>97.3%</code></strong> MPKI</li>
+              </ul>
+            </div>
+
+            <div class="card highlight" style="justify-content:space-between;">
+              <div>
+                <div class="card-title"><span>5. RPT 步长预取 &amp; MESI</span><span class="badge badge-blue">0.38% 污染率</span></div>
+                <div class="stat-num mono" style="font-size:32px; color:var(--accent-blue); margin:6px 0;">98.86% 准确</div>
+              </div>
+              <ul class="bullet-list" style="font-size:13px;">
+                <li>Chen &amp; Baer RPT 达 <code>97.75%</code> 缺失覆盖率，影子缓存核验污染率仅 <code>0.38%</code></li>
+                <li>SMP MESI 精确捕获 <code>1,123</code> 次 64B 自旋锁缓存行乒乓</li>
+              </ul>
+            </div>
+
+            <div class="card highlight" style="justify-content:space-between;">
+              <div>
+                <div class="card-title"><span>6. 4KB 稀疏脏页时间旅行</span><span class="badge badge-rose">节省 99.87%</span></div>
+                <div class="stat-num mono" style="font-size:32px; color:var(--accent-rose); margin:6px 0;">743.2x 压缩</div>
+              </div>
+              <ul class="bullet-list" style="font-size:13px;">
+                <li>58 个检查点全量需 <code>928.00 MiB</code>，稀疏脏页仅占 <strong><code>1.25 MiB</code></strong>（均 <code>22.04 KiB</code>/点）</li>
+                <li>配合十阶实验 <strong><code>87,939</code> 次 DiffTest 提交 <code>0</code> 偏差</strong></li>
+              </ul>
+            </div>
+          </div>
+        </div>
+
+        <footer class="slide-footer">
+          <div class="footer-brand"><span class="footer-dot"></span><span>复旦大学 · SimCore 团队（T2026102469913154）｜ 六大核心子系统实测性能基准全景汇总</span></div>
+          <div class="footer-page mono">13 / 18</div>
+        </footer>
+      </section>
+
+      <!-- ====================================================================
+           SLIDE 14: 10-LAB PROGRESSIVE CURRICULUM & SIMOS V1.0 ECOSYSTEM
+           ==================================================================== -->
+      <section class="slide" data-title="十阶递进式实验课程体系与 SimOS v1.0 微内核生态" data-section="Slide 14 · 十阶实验与 SimOS v1.0">
+        <header class="slide-header">
+          <div>
+            <div class="section-tag">06 · 操作系统与全栈课程教学落地</div>
+            <h2 class="slide-title">十阶递进式贯通实验（<code class="mono">10/10</code> 锁步通过）与 <code class="mono">SimOS v1.0</code> 微内核</h2>
+            <p class="slide-subtitle">配套完整实验指导书 <code class="mono">docs/teaching-guide.md</code>、一键自动判分与独立多子系统微内核 <code class="mono">SimOS v1.0</code></p>
+          </div>
+          <div class="header-kpi-pill">
+            <span class="val mono">10 Labs + SimOS</span>
+            <span class="lbl">87,939 次锁步 0 偏差</span>
+          </div>
+        </header>
+
+        <div class="slide-body" style="justify-content:space-between;">
+          <svg viewBox="0 0 1480 78" width="100%" height="72">
+            <rect x="4" y="6" width="350" height="66" rx="10" fill="var(--accent-cyan-soft)" stroke="var(--accent-cyan)" stroke-width="1.8" />
+            <text x="179" y="32" text-anchor="middle" fill="var(--accent-cyan)" font-size="13.5" font-weight="800">基础特权篇 (Labs 1–3)</text>
+            <text x="179" y="54" text-anchor="middle" fill="var(--text-secondary)" font-size="12">UART 轮询 → M/S 中断委托 → Sv39 高半核映射</text>
+
+            <path d="M358 39h24" stroke="var(--accent-cyan)" stroke-width="2.5" />
+            <rect x="386" y="6" width="365" height="66" rx="10" fill="var(--accent-blue-soft)" stroke="var(--accent-blue)" stroke-width="1.8" />
+            <text x="568" y="32" text-anchor="middle" fill="var(--accent-blue)" font-size="13.5" font-weight="800">多核内核篇 (Labs 4–6)</text>
+            <text x="568" y="54" text-anchor="middle" fill="var(--text-secondary)" font-size="12">PCB 抢占轮转 → VirtIO-Blk DMA → 双核原子自旋锁</text>
+
+            <path d="M755 39h24" stroke="var(--accent-violet)" stroke-width="2.5" />
+            <rect x="783" y="6" width="375" height="66" rx="10" fill="var(--accent-violet-soft)" stroke="var(--accent-violet)" stroke-width="1.8" />
+            <text x="970" y="32" text-anchor="middle" fill="var(--accent-violet)" font-size="13.5" font-weight="800">编译、RVA23 与高阶虚存篇 (Labs 7–10)</text>
+            <text x="970" y="54" text-anchor="middle" fill="var(--text-secondary)" font-size="12">TAGE/RPT 局部性 → SysC -O3 → Sstc → Sv39 CoW</text>
+
+            <path d="M1162 39h24" stroke="var(--accent-emerald)" stroke-width="2.5" />
+            <rect x="1190" y="6" width="286" height="66" rx="10" fill="var(--accent-emerald-soft)" stroke="var(--accent-emerald)" stroke-width="2" />
+            <text x="1333" y="32" text-anchor="middle" fill="var(--accent-emerald)" font-size="13.5" font-weight="800">综合微内核：SimOS v1.0</text>
+            <text x="1333" y="54" text-anchor="middle" fill="var(--text-primary)" font-size="12">Sv39+Sstc+RTC+SimFS+SysC 应用集</text>
+          </svg>
+
+          <table class="data-table" style="font-size:12.3px;">
+            <thead>
+              <tr>
+                <th style="width:9%">实验阶次</th>
+                <th style="width:20%">实验标识 (<code class="mono">labs/*</code>)</th>
+                <th style="width:24%">实验名称</th>
+                <th style="width:29%">核心机制与自动化通关判定点</th>
+                <th style="width:9%">实测周期</th>
+                <th class="simcore-col" style="width:9%">DiffTest 锁步</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>Lab 1</strong></td><td class="mono">lab1_hello_uart</td><td>裸机启动与 NS16550A 串口驱动</td><td>轮询 LSR/THR 输出通关横幅并经 SimSBI SRST 关机</td><td class="mono">2,265</td><td class="simcore-col mono">2,265 (0 差)</td>
+              </tr>
+              <tr>
+                <td><strong>Lab 2</strong></td><td class="mono">lab2_trap_timer</td><td>M/S 异常委托与 CLINT 时钟中断</td><td>配置 medeleg/mideleg，响应 3 次时钟中断与跨级 ecall</td><td class="mono">5,211</td><td class="simcore-col mono">5,211 (0 差)</td>
+              </tr>
+              <tr>
+                <td><strong>Lab 3</strong></td><td class="mono">lab3_sv39_paging</td><td>Sv39 三级页表与高半核虚存激活</td><td>构建恒等映射与 0xFFFF_FFC0_8000_0000 高半核别名跳转</td><td class="mono">3,235</td><td class="simcore-col mono">3,235 (0 差)</td>
+              </tr>
+              <tr>
+                <td><strong>Lab 4</strong></td><td class="mono">lab4_preempt_sched</td><td>多任务抢占调度器与系统调用</td><td>3 个并发 U 态任务 PCB 上下文切换与时间片轮转</td><td class="mono">7,343</td><td class="simcore-col mono">7,343 (0 差)</td>
+              </tr>
+              <tr>
+                <td><strong>Lab 5</strong></td><td class="mono">lab5_virtio_blk</td><td>VirtIO-MMIO v2 块设备 DMA 驱动</td><td>Split Virtqueue 三段式描述符链扇区读写与逐字节校验</td><td class="mono">12,358</td><td class="simcore-col mono">12,358 (0 差)</td>
+              </tr>
+              <tr>
+                <td><strong>Lab 6</strong></td><td class="mono">lab6_smp_spinlock</td><td>双核 SMP 协同唤醒与原子自旋锁</td><td>SimSBI HSM 唤醒从核，双核 amoswap.aq/rl 累加精确至 200</td><td class="mono">2,946 (2核)</td><td class="simcore-col mono">4,170 (0 差)</td>
+              </tr>
+              <tr>
+                <td><strong>Lab 7</strong></td><td class="mono">lab7_branch_locality</td><td>分支可预测性与缓存步长局部性</td><td>对比 LFSR 分支与 Stride-64B 下的 TAGE MPKI、RPT 与 Roofline</td><td class="mono">16,967</td><td class="simcore-col mono">16,967 (0 差)</td>
+              </tr>
+              <tr>
+                <td><strong>Lab 8</strong></td><td class="mono">lab8_sysc_shell</td><td>SysC 编译内核诊断 Shell 剖析</td><td>结构体/指针/CSR 编写诊断终端，对比 -O0..-O3 编译收益</td><td class="mono">18,411</td><td class="simcore-col mono">18,411 (0 差)</td>
+              </tr>
+              <tr>
+                <td><strong>Lab 9</strong></td><td class="mono">lab9_rva23_sstc</td><td>RVA23 位操作/Zicond 与 Sstc 时钟</td><td>配置 PMP 与 stimecmp 完成 3 次 S 态中断且 M 陷入次数 = 0</td><td class="mono">7,400</td><td class="simcore-col mono">7,400 (0 差)</td>
+              </tr>
+              <tr>
+                <td><strong>Lab 10</strong></td><td class="mono">lab10_cow_demand_paging</td><td>Sv39 按需调页与写时复制 (CoW)</td><td>LoadPF(13) 分配零页 + StorePF(15) 写时分裂私有页恢复</td><td class="mono">10,579</td><td class="simcore-col mono">10,579 (0 差)</td>
+              </tr>
+              <tr class="total-row">
+                <td colspan="4"><strong>总计：十阶实验全自动锁步验证 + 独立微内核 <code>SimOS v1.0</code>（含 <code>mkfs_simfs.py</code> 磁盘镜像、GEMM Roofline、SipHash RVA23 与伙伴分配器）</strong></td>
+                <td class="mono">86,715 cyc</td>
+                <td class="simcore-col mono">87,939 / 0 偏差</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <footer class="slide-footer">
+          <div class="footer-brand"><span class="footer-dot"></span><span>复旦大学 · SimCore 团队（T2026102469913154）｜ 十阶递进式实验课程与 SimOS v1.0 生态</span></div>
+          <div class="footer-page mono">14 / 18</div>
+        </footer>
+      </section>
+
+      <!-- ====================================================================
+           SLIDE 15: OPENEULER 24.03 LTS DEEP INTEGRATION & CO-PROFILING
+           ==================================================================== -->
+      <section class="slide" data-title="openEuler 24.03 LTS 原生深度适配与双层协同剖析" data-section="Slide 15 · openEuler 24.03 适配">
+        <header class="slide-header">
+          <div>
+            <div class="section-tag">07 · openEuler 开源操作系统生态深度适配</div>
+            <h2 class="slide-title">面向 <code class="mono">openEuler 24.03 LTS</code> 的离线交付、双层 <code class="mono">perf</code> 剖析与云实验室</h2>
+            <p class="slide-subtitle">原生兼容 <code class="mono">x86_64</code>、鲲鹏 <code class="mono">aarch64</code> 与 <code class="mono">riscv64</code> 三架构，打通宿主机硬件 PMU 与客户机白盒双层视图</p>
+          </div>
+          <div class="header-kpi-pill">
+            <span class="val mono">openEuler 24.03</span>
+            <span class="lbl">RPM · 容器 · perf · TUI</span>
+          </div>
+        </header>
+
+        <div class="slide-body">
+          <div class="grid-2-wide-right">
+            <div class="col-stack">
+              <div class="card">
+                <div class="card-title">
+                  <span>1. EulerMaker / OBS 禁网沙箱原生构建</span>
+                  <span class="badge badge-cyan">--offline 秒级编译</span>
+                </div>
+                <ul class="bullet-list">
+                  <li>仅依赖 openEuler 官方源原生 <code>dnf install rust cargo gcc</code>，无需外网即可完成 9-Crate Release 构建与测试。</li>
+                  <li>显式大小端字节序列化（<code>from_le_bytes</code> / <code>to_be_bytes</code>），确保鲲鹏 <code>aarch64</code> 与 <code>x86_64</code> 模拟结果比特级一致。</li>
+                </ul>
+              </div>
+
+              <div class="card">
+                <div class="card-title">
+                  <span>2. 标准 RPM Spec 与多阶段安全容器</span>
+                  <span class="badge badge-emerald">生产级打包规范</span>
+                </div>
+                <ul class="bullet-list">
+                  <li><code>packaging/openeuler/simcore.spec</code>：遵循 <code>MulanPSL-2.0 AND CC-BY-SA-4.0</code>，安装至 <code>/usr/bin/simcore</code>。</li>
+                  <li><code>Dockerfile.openeuler</code>：基于 <code>openeuler:24.03-lts</code> 双阶段最小化构建，非特权运行并配置 15s 健康探针。</li>
+                </ul>
+              </div>
+
+              <div class="card">
+                <div class="card-title">
+                  <span>3. 高校百人高并发云实验室落地</span>
+                  <span class="badge badge-violet">&lt; 15 MiB 常驻内存</span>
+                </div>
+                <ul class="bullet-list">
+                  <li>32C/64G 单台鲲鹏/x86 服务器即可支撑百名学生校园网 SSH 直连 <code>simcore tui</code> 或按学号拉起隔离 Studio 容器。</li>
+                </ul>
+              </div>
+            </div>
+
+            <div class="card highlight" style="justify-content:space-between;">
+              <div class="card-title">
+                <span>宿主机 Linux <code class="mono">perf</code> × 客户机白盒双层协同剖析架构</span>
+                <span class="badge badge-amber">全栈垂直贯通</span>
+              </div>
+              <svg viewBox="0 0 760 350" width="100%" height="320">
+                <rect x="20" y="14" width="720" height="98" rx="11" fill="var(--accent-cyan-soft)" stroke="var(--accent-cyan)" stroke-width="2" />
+                <text x="380" y="40" text-anchor="middle" fill="var(--accent-cyan)" font-size="14.5" font-weight="800">上层：RISC-V 客户机内核与微架构白盒视图（SimCore 内置剖析器）</text>
+                <text x="380" y="64" text-anchor="middle" fill="var(--text-primary)" font-size="12.5">交互式 SVG 热点火焰图 + Berkeley L1/L2/DRAM Roofline 屋顶图 + Kanata v0004 流水线图</text>
+                <text x="380" y="88" text-anchor="middle" fill="var(--text-secondary)" font-size="12">4-Wide OoO (2.729 IPC) · Seznec TAGE MPKI · RPT 污染率 · SimProbe 零开销延迟直方图</text>
+
+                <path d="M380 114v24" stroke="var(--accent-emerald)" stroke-width="3" />
+                <rect x="65" y="140" width="630" height="72" rx="10" fill="var(--bg-card-strong)" stroke="var(--accent-emerald)" stroke-width="2" />
+                <text x="380" y="168" text-anchor="middle" fill="var(--accent-emerald)" font-size="14" font-weight="800">中间层：SimCore 执行引擎（运行于 openEuler 24.03 LTS 用户态）</text>
+                <text x="380" y="192" text-anchor="middle" fill="var(--text-secondary)" font-size="12.5">耦合式 SoftTLB (uITLB/uDTLB) + 宏操作融合超循环（324.86–368.58 MIPS，17.30x 加速）</text>
+
+                <path d="M380 214v24" stroke="var(--accent-amber)" stroke-width="3" />
+                <rect x="20" y="240" width="720" height="96" rx="11" fill="var(--accent-amber-soft)" stroke="var(--accent-amber)" stroke-width="2" />
+                <text x="380" y="266" text-anchor="middle" fill="var(--accent-amber)" font-size="14.5" font-weight="800">下层：openEuler 宿主机内核与硬件 PMU 视图（Linux perf 子系统）</text>
+                <text x="380" y="290" text-anchor="middle" fill="var(--text-primary)" font-size="12.5">perf stat 硬件计数器：实测验证宏操作超循环对宿主机 x86_64 / 鲲鹏分支命中率与 IPC 的提升</text>
+                <text x="380" y="314" text-anchor="middle" fill="var(--text-secondary)" font-size="12">perf record -g 调用栈采样：热点精准收敛于 try_exec_cached_block 超循环内核</text>
+              </svg>
+              <div class="code-box mono" style="padding:8px 12px; font-size:12px;">
+                <span class="kw">$</span> ./packaging/openeuler/install_openeuler.sh perf-bench <span class="cm"># 一键输出宿主+客户机双层报告</span>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <footer class="slide-footer">
+          <div class="footer-brand"><span class="footer-dot"></span><span>复旦大学 · SimCore 团队（T2026102469913154）｜ openEuler 24.03 LTS 原生深度适配</span></div>
+          <div class="footer-page mono">15 / 18</div>
+        </footer>
+      </section>
+
+      <!-- ====================================================================
+           SLIDE 16: SOFTWARE ENGINEERING EXCELLENCE & OPEN-SOURCE COMPLIANCE
+           ==================================================================== -->
+      <section class="slide" data-title="工业级软件工程规范、静态验证与开源合规" data-section="Slide 16 · 软件工程与安全合规">
+        <header class="slide-header">
+          <div>
+            <div class="section-tag">08 · 工业级软件工程规范与开源合规</div>
+            <h2 class="slide-title">零 <code class="mono">unsafe</code>、零外部依赖、零静态警告与全生命周期过程可追溯</h2>
+            <p class="slide-subtitle">严格遵循现代高可靠系统软件研发标准，沉淀完整设计文档矩阵、边界缺陷排查纪实与自动化 CI 门禁</p>
+          </div>
+          <div class="header-kpi-pill">
+            <span class="val mono">0 Unsafe · 0 Warn</span>
+            <span class="lbl">294+ 自动化测试全绿</span>
+          </div>
+        </header>
+
+        <div class="slide-body">
+          <div class="grid-4">
+            <div class="stat-card">
+              <div class="stat-num mono">0</div>
+              <div class="stat-lbl">unsafe 代码块</div>
+              <div class="stat-sub">9 个 Crate 顶层强制声明 #![forbid(unsafe_code)]</div>
+            </div>
+            <div class="stat-card emerald">
+              <div class="stat-num mono">0</div>
+              <div class="stat-lbl">外部第三方 Crate</div>
+              <div class="stat-sub">HTTP / ELF64 / FDT / SVG / TUI 100% 自主实现</div>
+            </div>
+            <div class="stat-card violet">
+              <div class="stat-num mono">0</div>
+              <div class="stat-lbl">编译与文档警告</div>
+              <div class="stat-sub">通过 cargo check / test / doc -D warnings 门禁</div>
+            </div>
+            <div class="stat-card amber">
+              <div class="stat-num mono">294+</div>
+              <div class="stat-lbl">单元/文档/锁步测试</div>
+              <div class="stat-sub">含十阶实验 87,939 次 DiffTest 锁步验证</div>
+            </div>
+          </div>
+
+          <div class="grid-2" style="flex:1;">
+            <div class="card highlight">
+              <div class="card-title">
+                <span>全套设计文档与真实缺陷拦截日志（<code class="mono">docs/*</code>）</span>
+                <span class="badge badge-cyan">可复现 · 可审计</span>
+              </div>
+              <ul class="bullet-list">
+                <li><strong>六部核心技术文档：</strong>总体大纲 <code>OUTLINE.md</code>、详细设计书 <code>design.md</code>、前沿微架构研究报告 <code>frontier-research.md</code>、十阶实验指导书 <code>teaching-guide.md</code>、同类对比基准报告 <code>comparison-and-benchmarks.md</code>、openEuler 适配与答辩指南。</li>
+                <li><strong>多阶段过程与边界缺陷排查记录（<code class="mono">docs/process/01..06</code>）：</strong>忠实记录由 DiffTest 与单元测试拦截修复的真实硬件边界问题（如锁定 PMP 稀疏快照恢复顺序、跨 4KiB 页边界 RVC 取指拼接、SysC <code>t6</code> 窥孔前向活性扫描等）。</li>
+              </ul>
+            </div>
+
+            <div class="card highlight">
+              <div class="card-title">
+                <span>四阶段 CI 流水线与双开源许可证合规</span>
+                <span class="badge badge-emerald">MulanPSL-2.0 + CC-BY-SA 4.0</span>
+              </div>
+              <ul class="bullet-list">
+                <li><strong>自动化质量门禁：</strong>提供 <code>Makefile</code>、四阶段 <code>.gitlab-ci.yml</code> 与一键合规审计脚本 <code>scripts/verify_contest_ready.py</code>。</li>
+                <li><strong>双协议开源合规：</strong>源代码采用木兰宽松许可证 <code>MulanPSL-2.0 / Apache-2.0</code>（<code>LICENSE</code>），全部文档与教学实验指导书采用 <code>CC-BY-SA 4.0</code>（<code>LICENSE-DOCS</code>）。</li>
+                <li><strong>洁净提交历史：</strong>20+ 语义化演进提交，零编译产物污染、零个人敏感隐私信息、零失效链接。</li>
+              </ul>
+            </div>
+          </div>
+        </div>
+
+        <footer class="slide-footer">
+          <div class="footer-brand"><span class="footer-dot"></span><span>复旦大学 · SimCore 团队（T2026102469913154）｜ 工业级软件工程规范与开源合规</span></div>
+          <div class="footer-page mono">16 / 18</div>
+        </footer>
+      </section>
+
+      <!-- ====================================================================
+           SLIDE 17: 100-POINT CONTEST SCORING RUBRIC ALIGNMENT
+           ==================================================================== -->
+      <section class="slide" data-title="赛事评分标准 100 分逐项对标矩阵" data-section="Slide 17 · 100分评分标准对标">
+        <header class="slide-header">
+          <div>
+            <div class="section-tag">09 · 华东区域赛技术方案逐项对标</div>
+            <h2 class="slide-title">区域赛 100 分制五大评审维度闭环交付矩阵</h2>
+            <p class="slide-subtitle">严格对齐《2026 全国大学生计算机系统能力大赛操作系统设计赛华东区域赛技术方案》全部评审要求</p>
+          </div>
+          <div class="header-kpi-pill">
+            <span class="val mono">100 分闭环</span>
+            <span class="lbl">五大维度全面深耕</span>
+          </div>
+        </header>
+
+        <div class="slide-body" style="justify-content:space-between;">
+          <div style="display:flex; width:100%; height:36px; border-radius:9px; overflow:hidden; font-size:13px; font-weight:800; color:#fff;">
+            <div style="width:30%; background:#0284c7; display:flex; align-items:center; justify-content:center;">1. 代码实现 (30%)</div>
+            <div style="width:30%; background:#059669; display:flex; align-items:center; justify-content:center;">2. 设计文档 (30%)</div>
+            <div style="width:10%; background:#7c3aed; display:flex; align-items:center; justify-content:center;">3. 教学 (10%)</div>
+            <div style="width:10%; background:#d97706; display:flex; align-items:center; justify-content:center;">4. 规范 (10%)</div>
+            <div style="width:20%; background:#e11d48; display:flex; align-items:center; justify-content:center;">5. 现场演示+答辩 (20%)</div>
+          </div>
+
+          <table class="data-table">
+            <thead>
+              <tr>
+                <th style="width:16%">官方评分维度</th>
+                <th style="width:8%">权重</th>
+                <th style="width:52%">SimCore 核心工程实现与交付要点</th>
+                <th class="simcore-col" style="width:24%">对应核心交付物路径</th>
+              </tr>
+            </thead>
+            <tbody>
+              <tr>
+                <td><strong>1. 代码实现</strong><br/>（工具与实验设计）</td>
+                <td class="mono"><strong>30%</strong></td>
+                <td>9 大零依赖纯 Safe Rust Crate：涵盖 RVA23 (<code>Zba/Zbb/Zicond/Sstc</code>) + 16-PMP 引擎（<code>324.86–368.58 MIPS</code> 宏融合超循环）、<code>SysC -O3</code> 编译器、<code>4-Wide OoO</code> (<code>2.729 IPC</code>)、TAGE/RPT/MESI/Roofline、DiffTest、SimProbe、743.2x 时间旅行及 Web/TUI/GDB，294+ 测试全绿。</td>
+                <td class="simcore-col mono">crates/simcore-*/<br/>web/* · simos/*<br/>labs/lab1..lab10/</td>
+              </tr>
+              <tr>
+                <td><strong>2. 设计文档</strong><br/>（方案与实验指导）</td>
+                <td class="mono"><strong>30%</strong></td>
+                <td>提供架构总体大纲、系统详细设计书、前沿微架构数学与状态机推导报告、同类系统深度横向对比与六大实测基准报告、openEuler 24.03 适配指南及十阶完整教学指导手册。</td>
+                <td class="simcore-col mono">OUTLINE.md · README.md<br/>docs/{design,frontier-research,<br/>teaching-guide,comparison*}.md</td>
+              </tr>
+              <tr>
+                <td><strong>3. 有助于 OS 教学</strong></td>
+                <td class="mono"><strong>10%</strong></td>
+                <td>化解传统黑盒痛点：白盒直观透视 <strong>Sv39 按需调页与 CoW 写时复制分裂</strong>、<strong>Sstc 零陷入时钟</strong>、双核自旋锁 MESI 乒乓、<code>-O0..-O3</code> 编译 IR 演进与乱序 IPC 提升，支持一键自动评分。</td>
+                <td class="simcore-col mono">labs/lab1..lab10/<br/>simos/ · web/<br/>docs/teaching-guide.md</td>
+              </tr>
+              <tr>
+                <td><strong>4. 软件工程规范</strong><br/>（注释与过程资料）</td>
+                <td class="mono"><strong>10%</strong></td>
+                <td>严格 9-Crate 无环解耦；全仓强制 <code>#![forbid(unsafe_code)]</code> 与 <code>cargo doc -D warnings</code> 零警告；多阶段开发与缺陷拦截日志完备；源码 <code>MulanPSL-2.0</code> + 文档 <code>CC-BY-SA 4.0</code> 双协议合规。</td>
+                <td class="simcore-col mono">LICENSE · LICENSE-DOCS<br/>docs/process/01..06*<br/>.gitlab-ci.yml · Makefile</td>
+              </tr>
+              <tr>
+                <td><strong>5. 现场演示 + 答辩</strong></td>
+                <td class="mono"><strong>20%</strong></td>
+                <td>100% 离线自包含展示：同台演示离线 Web Studio（<code>SysC -O3</code>、<code>CoW</code> 缺页追踪、时间旅行倒退、火焰图 + Roofline 双 SVG）、openEuler SSH <code>simcore tui</code> 及十阶实验秒级锁步通关。</td>
+                <td class="simcore-col mono">presentation/*<br/>docs/demo-guide.md<br/>simcore serve / tui / bench</td>
+              </tr>
+            </tbody>
+          </table>
+        </div>
+
+        <footer class="slide-footer">
+          <div class="footer-brand"><span class="footer-dot"></span><span>复旦大学 · SimCore 团队（T2026102469913154）｜ 赛事评分标准 100 分逐项对标矩阵</span></div>
+          <div class="footer-page mono">17 / 18</div>
+        </footer>
+      </section>
+
+      <!-- ====================================================================
+           SLIDE 18: CONCLUSION, FUTURE LINUX/OPENEULER ROADMAP & Q&A
+           ==================================================================== -->
+      <section class="slide" data-title="总结展望与致谢问答 (Q&A)" data-section="Slide 18 · 总结展望与致谢">
+        <header class="slide-header">
+          <div>
+            <div class="section-tag">10 · 总结、演进路线与专家质询</div>
+            <h2 class="slide-title">让每一行编译优化、每一个乱序周期、每一次虚存缺页皆可透视、可回溯、可证明</h2>
+            <p class="slide-subtitle">2026 全国大学生计算机系统能力大赛 · 操作系统设计赛华东区域赛答辩汇报 — 复旦大学 SimCore 团队</p>
+          </div>
+          <div class="header-kpi-pill">
+            <span class="val">恳请批评指正</span>
+            <span class="lbl">专家质询 Q &amp; A</span>
+          </div>
+        </header>
+
+        <div class="slide-body" style="justify-content:space-between;">
+          <div class="grid-2">
+            <div class="card highlight" style="justify-content:space-between;">
+              <div class="card-title">
+                <span>SimCore 三大标志性贡献凝练</span>
+                <span class="badge badge-cyan">全栈自主可控</span>
+              </div>
+              <ul class="bullet-list" style="gap:12px; font-size:14.5px;">
+                <li>
+                  <strong>1. 跨学科三维白盒贯通：</strong><br/>
+                  首次在同一零依赖平台内打通 <code>SysC -O3 (RVA23)</code> 编译优化（<code>-26.9%</code> 体积）、<code>324.86–368.58 MIPS</code> 宏融合超循环、<code>4-Wide OoO</code> 乱序微架构（<code>2.729 IPC</code>）、TAGE/RPT/MESI/Roofline 与多核 <code>Sv39 CoW</code> 操作系统教学闭环。
+                </li>
+                <li>
+                  <strong>2. 纯 Safe Rust 与形式化锁步等价认证：</strong><br/>
+                  全仓 9 大 Crate <code>0</code> 第三方依赖、<code>100% #![forbid(unsafe_code)]</code>；通过香山风格逐提交 <code>DiffTest</code> 完成十阶实验 <strong><code>87,939</code> 次锁步比对 <code>0</code> 偏差认证</strong>，配合 <code>743.2x</code> 压缩时间旅行实现 0.1ms 级逆向排障。
+                </li>
+                <li>
+                  <strong>3. 原生融入 openEuler 开源与云原生课堂：</strong><br/>
+                  支持 <code>openEuler 24.03 LTS</code> 全架构离线编译、RPM/容器交付、宿主机 Linux <code>perf</code> 双层剖析及无头 SSH <code>simcore tui</code> 多窗格座舱。
+                </li>
+              </ul>
+            </div>
+
+            <div class="card highlight" style="justify-content:space-between;">
+              <div class="card-title">
+                <span>持续演进路线图：迈向引导完整 Linux / openEuler RISC-V 内核</span>
+                <span class="badge badge-emerald">硬件底座完备就绪</span>
+              </div>
+              <div class="col-stack" style="gap:10px;">
+                <div class="stat-card emerald">
+                  <div class="stat-lbl">✓ 当前已就绪全系统硬件底座</div>
+                  <div class="stat-sub" style="font-size:13px; color:var(--text-secondary); margin-top:3px;">
+                    RV64IMAC + RVA23 (<code>Zba/Zbb/Zicond/Sstc</code>) · M/S/U 特权级 · 16-Entry PMP · Sv39 分页与原子 A/D · SimSBI v1.0 · CLINT / PLIC / UART / VirtIO-Blk / Goldfish RTC · 动态 FDT v17 (<code>.dtb</code>) · <strong><code>324.86 MIPS</code></strong> 分页仿真吞吐率。
+                  </div>
+                </div>
+                <div class="stat-card blue">
+                  <div class="stat-lbl">➔ 全国总决赛及开源社区演进计划</div>
+                  <div class="stat-sub" style="font-size:13px; color:var(--text-secondary); margin-top:3px;">
+                    1) 扩展 <code>RV64FD</code> 单双精度浮点单元与 <code>VirtIO-Net</code> 设备，平滑引导主线 Linux 6.x 与 <strong>openEuler RISC-V 最小根文件系统</strong>；<br/>
+                    2) 引入宿主机多线程并行 SMP 调度与 RVV 向量扩展可视化教学模块；<br/>
+                    3) 面向高校系统能力贯通课程开放 openEuler 云实验镜像与自动评测题库。
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div class="callout" style="padding:18px 26px; background:var(--bg-card-strong); border-width:2px;">
+            <div>
+              <div style="font-size:24px; font-weight:900; color:var(--accent-cyan);">感谢各位评委专家审阅与指导，恳请批评指正</div>
+              <div style="font-size:13.5px; color:var(--text-secondary); margin-top:4px;">
+                参赛高校：复旦大学 ｜ 赛队名称：<span class="mono">SimCore</span> ｜ 队伍编号：<span class="mono">T2026102469913154</span> ｜ 官方赛事仓库：<span class="mono">gitlab.eduxiji.net/T2026102469913154/project3331747-425893</span>
+              </div>
+            </div>
+            <div style="display:flex; gap:8px;">
+              <span class="badge badge-cyan">按 G 秒开 18 页质询跳转面板</span>
+              <span class="badge badge-emerald">按 T 切换深色/学术蓝高对比主题</span>
+            </div>
+          </div>
+        </div>
+
+        <footer class="slide-footer">
+          <div class="footer-brand"><span class="footer-dot"></span><span>复旦大学 · SimCore 团队（T2026102469913154）｜ 2026 全国大学生计算机系统能力大赛 · 操作系统设计赛华东区域赛</span></div>
+          <div class="footer-page mono">18 / 18</div>
+        </footer>
+      </section>
+    </div>
+  </main>
+
+  <!-- Subtle Floating Presentation Control Dock -->
+  <nav class="hud-dock" aria-label="幻灯片播放控制栏">
+    <button class="hud-btn" id="btnPrev" title="上一页 (← / PageUp)">◀</button>
+    <span class="hud-counter mono" id="hudCounter">01 / 18</span>
+    <button class="hud-btn" id="btnNext" title="下一页 (→ / Space / PageDown)">▶</button>
+    <button class="hud-btn" id="btnGrid" title="18页全览网格跳转 (快捷键: G)">⊞ 概览</button>
+    <button class="hud-btn" id="btnTheme" title="切换暗色工程风 / 浅色学术蓝高对比主题 (快捷键: T)">◐ 主题</button>
+    <button class="hud-btn" id="btnFullscreen" title="切换全屏演示 (快捷键: F)">⛶ 全屏</button>
+    <button class="hud-btn" id="btnPrint" title="导出 18 页高清宽屏 PDF (Ctrl+P)">导出 PDF</button>
+  </nav>
+
+  <!-- 18-Slide Overview Jump Modal (Key: G) -->
+  <aside class="overview-modal" id="overviewModal" role="dialog" aria-modal="true" aria-label="幻灯片全览导航">
+    <div class="overview-top">
+      <div>
+        <h3 style="font-size:22px; font-weight:800;">SimCore 答辩汇报 · 18 页幻灯片快速跳转全览</h3>
+        <p style="font-size:13px; color:var(--text-muted); margin-top:3px;">点击任意卡片直达对应技术页（与逐字演讲稿 Slides 01–18 一一对应） · 按 Esc 或 G 关闭</p>
+      </div>
+      <button class="hud-btn" id="btnCloseGrid" style="border-color:var(--border-strong); padding:7px 16px;">✕ 关闭概览 [Esc]</button>
+    </div>
+    <div class="overview-grid" id="overviewGrid"></div>
+  </aside>
+
+  <script>
+    (function () {
+      "use strict";
+
+      var htmlRoot = document.documentElement;
+      var stage = document.getElementById("deckStage");
+      var slides = Array.prototype.slice.call(document.querySelectorAll(".slide"));
+      var totalSlides = slides.length;
+      var progressFill = document.getElementById("progressFill");
+      var hudCounter = document.getElementById("hudCounter");
+      var overviewModal = document.getElementById("overviewModal");
+      var overviewGrid = document.getElementById("overviewGrid");
+
+      var currentIndex = 0;
+
+      function pad2(n) {
+        return n < 10 ? "0" + n : String(n);
+      }
+
+      /* Responsive 16:9 Viewport Scaling (1600x900 Base Canvas) */
+      function updateStageScale() {
+        var vw = window.innerWidth || 1600;
+        var vh = window.innerHeight || 900;
+        var scaleX = vw / 1600;
+        var scaleY = vh / 900;
+        var scale = Math.min(scaleX, scaleY);
+        stage.style.setProperty("--deck-scale", scale.toFixed(5));
+      }
+
+      /* Navigate to Slide [0 .. totalSlides-1] */
+      function goToSlide(index) {
+        if (index < 0) {
+          index = 0;
+        } else if (index >= totalSlides) {
+          index = totalSlides - 1;
+        }
+        currentIndex = index;
+
+        for (var i = 0; i < totalSlides; i++) {
+          if (i === currentIndex) {
+            slides[i].classList.add("active");
+          } else {
+            slides[i].classList.remove("active");
+          }
+        }
+
+        var pct = ((currentIndex + 1) / totalSlides) * 100;
+        progressFill.style.width = pct.toFixed(2) + "%";
+        hudCounter.textContent = pad2(currentIndex + 1) + " / " + pad2(totalSlides);
+
+        try {
+          window.history.replaceState(null, "", "#slide-" + (currentIndex + 1));
+        } catch (err) {}
+
+        syncOverviewHighlight();
+      }
+
+      function nextSlide() {
+        goToSlide(currentIndex + 1);
+      }
+
+      function prevSlide() {
+        goToSlide(currentIndex - 1);
+      }
+
+      /* Theme Toggle: Dark Engineering <-> Academic Blue */
+      function toggleTheme() {
+        var cur = htmlRoot.getAttribute("data-theme") || "dark";
+        var next = cur === "dark" ? "academic" : "dark";
+        htmlRoot.setAttribute("data-theme", next);
+        try {
+          window.localStorage.setItem("simcore_defense_theme", next);
+        } catch (err) {}
+      }
+
+      /* Fullscreen Toggle */
+      function toggleFullscreen() {
+        if (!document.fullscreenElement) {
+          if (htmlRoot.requestFullscreen) {
+            htmlRoot.requestFullscreen().catch(function () {});
+          }
+        } else if (document.exitFullscreen) {
+          document.exitFullscreen().catch(function () {});
+        }
+      }
+
+      /* 18-Slide Overview Modal */
+      function buildOverviewCards() {
+        overviewGrid.innerHTML = "";
+        for (var i = 0; i < totalSlides; i++) {
+          (function (idx) {
+            var sl = slides[idx];
+            var card = document.createElement("button");
+            card.type = "button";
+            card.className = "overview-card" + (idx === currentIndex ? " current" : "");
+            card.setAttribute("data-idx", String(idx));
+
+            var numEl = document.createElement("div");
+            numEl.className = "ov-num mono";
+            numEl.textContent = "SLIDE " + pad2(idx + 1) + " / " + pad2(totalSlides);
+
+            var titleEl = document.createElement("div");
+            titleEl.className = "ov-title";
+            titleEl.textContent = sl.getAttribute("data-title") || ("Slide " + (idx + 1));
+
+            var tagEl = document.createElement("div");
+            tagEl.className = "ov-tag";
+            tagEl.textContent = sl.getAttribute("data-section") || "";
+
+            card.appendChild(numEl);
+            card.appendChild(titleEl);
+            card.appendChild(tagEl);
+
+            card.addEventListener("click", function () {
+              goToSlide(idx);
+              closeOverview();
+            });
+
+            overviewGrid.appendChild(card);
+          })(i);
+        }
+      }
+
+      function syncOverviewHighlight() {
+        var cards = overviewGrid.querySelectorAll(".overview-card");
+        for (var i = 0; i < cards.length; i++) {
+          if (i === currentIndex) {
+            cards[i].classList.add("current");
+          } else {
+            cards[i].classList.remove("current");
+          }
+        }
+      }
+
+      function toggleOverview() {
+        if (overviewModal.classList.contains("open")) {
+          closeOverview();
+        } else {
+          syncOverviewHighlight();
+          overviewModal.classList.add("open");
+        }
+      }
+
+      function closeOverview() {
+        overviewModal.classList.remove("open");
+      }
+
+      function parseHashSlide() {
+        var hash = window.location.hash || "";
+        var m = hash.match(/^#slide-(\d+)$/);
+        if (m) {
+          var n = parseInt(m[1], 10);
+          if (!isNaN(n) && n >= 1 && n <= totalSlides) {
+            return n - 1;
+          }
+        }
+        return null;
+      }
+
+      /* Restore saved theme & URL hash */
+      function initFromEnvironment() {
+        try {
+          var saved = window.localStorage.getItem("simcore_defense_theme");
+          if (saved === "dark" || saved === "academic") {
+            htmlRoot.setAttribute("data-theme", saved);
+          }
+        } catch (err) {}
+
+        var hashIdx = parseHashSlide();
+        if (hashIdx !== null) {
+          currentIndex = hashIdx;
+        }
+      }
+
+      /* Bind Buttons & Keyboard Shortcuts */
+      document.getElementById("btnPrev").addEventListener("click", prevSlide);
+      document.getElementById("btnNext").addEventListener("click", nextSlide);
+      document.getElementById("btnGrid").addEventListener("click", toggleOverview);
+      document.getElementById("btnCloseGrid").addEventListener("click", closeOverview);
+      document.getElementById("btnTheme").addEventListener("click", toggleTheme);
+      document.getElementById("btnFullscreen").addEventListener("click", toggleFullscreen);
+      document.getElementById("btnPrint").addEventListener("click", function () {
+        window.print();
+      });
+
+      window.addEventListener("hashchange", function () {
+        var hashIdx = parseHashSlide();
+        if (hashIdx !== null && hashIdx !== currentIndex) {
+          goToSlide(hashIdx);
+        }
+      });
+
+      window.addEventListener("keydown", function (ev) {
+        if (ev.ctrlKey || ev.metaKey || ev.altKey) {
+          return;
+        }
+        var key = ev.key;
+        if (overviewModal.classList.contains("open")) {
+          if (key === "Escape" || key === "g" || key === "G") {
+            ev.preventDefault();
+            closeOverview();
+          }
+          return;
+        }
+
+        if (key === "ArrowRight" || key === "ArrowDown" || key === "PageDown" || key === " ") {
+          ev.preventDefault();
+          nextSlide();
+        } else if (key === "ArrowLeft" || key === "ArrowUp" || key === "PageUp" || key === "Backspace") {
+          ev.preventDefault();
+          prevSlide();
+        } else if (key === "Home") {
+          ev.preventDefault();
+          goToSlide(0);
+        } else if (key === "End") {
+          ev.preventDefault();
+          goToSlide(totalSlides - 1);
+        } else if (key === "f" || key === "F") {
+          ev.preventDefault();
+          toggleFullscreen();
+        } else if (key === "g" || key === "G") {
+          ev.preventDefault();
+          toggleOverview();
+        } else if (key === "t" || key === "T") {
+          ev.preventDefault();
+          toggleTheme();
+        }
+      });
+
+      /* Touch Swipe Support */
+      var touchStartX = null;
+      window.addEventListener("touchstart", function (ev) {
+        if (ev.touches && ev.touches.length === 1) {
+          touchStartX = ev.touches[0].clientX;
+        }
+      }, { passive: true });
+
+      window.addEventListener("touchend", function (ev) {
+        if (touchStartX === null || !ev.changedTouches || ev.changedTouches.length === 0) {
+          return;
+        }
+        var dx = ev.changedTouches[0].clientX - touchStartX;
+        touchStartX = null;
+        if (Math.abs(dx) > 50 && !overviewModal.classList.contains("open")) {
+          if (dx < 0) {
+            nextSlide();
+          } else {
+            prevSlide();
+          }
+        }
+      }, { passive: true });
+
+      window.addEventListener("resize", updateStageScale);
+
+      initFromEnvironment();
+      buildOverviewCards();
+      updateStageScale();
+      goToSlide(currentIndex);
+    })();
+  </script>
+</body>
+</html>

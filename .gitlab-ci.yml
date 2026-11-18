@@ -1,0 +1,113 @@
+# ==============================================================================
+# SimCore — GitLab CI/CD Pipeline for gitlab.eduxiji.net
+# 2026 National College Computer System Capability Challenge (OS Design Track)
+# Team: Fudan University SimCore (T2026102469913154)
+# Native Target OS: openEuler 24.03 LTS (Zero External Rust Crate Dependencies)
+# ==============================================================================
+
+stages:
+  - audit
+  - test
+  - verify-labs
+  - benchmark
+
+workflow:
+  rules:
+    - if: $CI_PIPELINE_SOURCE == "merge_request_event"
+    - if: $CI_COMMIT_BRANCH && $CI_OPEN_MERGE_REQUESTS
+      when: never
+    - if: $CI_COMMIT_BRANCH || $CI_COMMIT_TAG
+
+default:
+  image: openeuler/openeuler:24.03-lts
+  interruptible: true
+
+variables:
+  CARGO_TERM_COLOR: "always"
+  RUST_BACKTRACE: "1"
+  GIT_DEPTH: "0"
+
+.ensure_rust_toolchain: &ensure_rust_toolchain
+  - |
+    if ! command -v cargo >/dev/null 2>&1 || ! command -v rustc >/dev/null 2>&1; then
+      if command -v dnf >/dev/null 2>&1; then
+        dnf -y install rust cargo gcc make binutils
+      elif command -v apt-get >/dev/null 2>&1; then
+        apt-get update && apt-get install -y --no-install-recommends rustc cargo gcc libc6-dev make
+      fi
+    fi
+  - rustc --version
+  - cargo --version
+
+.cargo_target_cache: &cargo_target_cache
+  key: "simcore-cargo-${CI_COMMIT_REF_SLUG}"
+  paths:
+    - target/
+
+# ------------------------------------------------------------------------------
+# Stage 1: Zero-Dependency, Safety, License, Privacy & Documentation Audit
+# ------------------------------------------------------------------------------
+hygiene-and-license-audit:
+  stage: audit
+  before_script:
+    - |
+      if ! command -v python3 >/dev/null 2>&1 || ! command -v git >/dev/null 2>&1; then
+        if command -v dnf >/dev/null 2>&1; then
+          dnf -y install python3 git
+        elif command -v apt-get >/dev/null 2>&1; then
+          apt-get update && apt-get install -y --no-install-recommends python3 git
+        fi
+      fi
+    - python3 --version
+  script:
+    - python3 scripts/verify_contest_ready.py --fast
+
+# ------------------------------------------------------------------------------
+# Stage 2: Workspace Unit, Integration & Rustdoc Zero-Warning Gate
+# ------------------------------------------------------------------------------
+workspace-unit-and-doc-tests:
+  stage: test
+  needs:
+    - hygiene-and-license-audit
+  cache:
+    <<: *cargo_target_cache
+  before_script:
+    *ensure_rust_toolchain
+  script:
+    - RUSTFLAGS="-D warnings" cargo test --workspace
+    - RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
+
+# ------------------------------------------------------------------------------
+# Stage 3: Full-System Built-in Labs Verification + Lockstep DiffTest Gate
+# ------------------------------------------------------------------------------
+difftest-labs-cosim:
+  stage: verify-labs
+  needs:
+    - workspace-unit-and-doc-tests
+  cache:
+    <<: *cargo_target_cache
+  before_script:
+    *ensure_rust_toolchain
+  script:
+    - cargo run --release -p simcore-cli -- lab --verify-all --difftest
+
+# ------------------------------------------------------------------------------
+# Stage 4: Quantitative Throughput & Microarchitectural Release Benchmarks
+# ------------------------------------------------------------------------------
+release-benchmarks:
+  stage: benchmark
+  needs:
+    - difftest-labs-cosim
+  cache:
+    <<: *cargo_target_cache
+  before_script:
+    *ensure_rust_toolchain
+  script:
+    - cargo run --release -p simcore-cli -- bench --json bench-report.json --markdown bench-report.md
+  artifacts:
+    name: "simcore-bench-report-${CI_COMMIT_SHORT_SHA}"
+    when: always
+    expire_in: 30 days
+    paths:
+      - bench-report.json
+      - bench-report.md

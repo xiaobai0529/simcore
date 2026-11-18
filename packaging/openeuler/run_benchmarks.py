@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-SimCore — Cross-Platform Automated 10-Lab Verification & Quantitative Benchmark Runner
+SimCore — Cross-Platform Automated 11-Lab Verification & Quantitative Benchmark Runner
 Designed for openEuler 22.03/24.03 LTS (x86_64 / Kunpeng aarch64 / riscv64), Linux, and Windows.
 
 Usage:
@@ -60,7 +60,7 @@ def print_json_highlights(json_path: Path) -> None:
     sysc = data.get("sysc_compiler", [])
 
     print("\n================================================================================")
-    print("  SimCore Wave 4 Key Quantitative Highlights (Parsed from JSON Artifact)")
+    print("  SimCore Key Quantitative Highlights (Parsed from JSON Artifact)")
     print("================================================================================")
     print(
         f"  1. SoftTLB + Macro-Op Loop : Sv39 {dc.get('mips_on', 0):.2f} vs {dc.get('mips_off', 0):.2f} MIPS "
@@ -96,7 +96,7 @@ def print_json_highlights(json_path: Path) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Build SimCore release binary, verify all 10 OS/SMP/RVA23/Compiler labs in DiffTest lockstep, and run quantitative benchmarks."
+        description="Build SimCore release binary, verify all 11 OS/SMP/RVA23/Compiler labs in DiffTest lockstep, and run quantitative benchmarks."
     )
     parser.add_argument(
         "--skip-build",
@@ -119,7 +119,7 @@ def main() -> int:
     env = build_clean_env()
 
     print("================================================================================")
-    print("  SimCore Reproducible 10-Lab Verification & Benchmark Suite")
+    print("  SimCore Reproducible 11-Lab Verification & Benchmark Suite")
     print(f"  Host Platform : {platform.platform()} ({platform.machine()})")
     print(f"  Workspace     : {root}")
     print("================================================================================")
@@ -136,7 +136,7 @@ def main() -> int:
         print(f"[SimCore][ERROR] Binary not found at {binary}", file=sys.stderr)
         return 1
 
-    # Step 1: Verify all 10 progressive OS, SMP, RVA23, CoW Paging & SysC labs with 100% DiffTest lockstep
+    # Step 1: Verify all 11 progressive OS, SMP, RVA23, Sv39/Sv48 & SysC labs with DiffTest lockstep
     run_checked(
         [str(binary), "lab", "--verify-all", "--difftest"],
         cwd=root,

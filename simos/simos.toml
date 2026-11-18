@@ -1,0 +1,82 @@
+# ==============================================================================
+# SimOS v1.0 — Teaching Mini-OS & Systems Application Suite Manifest
+# 复旦大学 SimCore 综合微内核与系统应用套件配置清单
+# ==============================================================================
+
+id = "simos_v1"
+version = "1.0.0"
+title = "SimOS v1.0: 集成 Sv39 虚存、Sstc 定时器、Goldfish RTC 与 U 态系统调用微内核"
+category = "操作系统微内核 / 多子系统协同验证"
+kernel = "simos/kernel/simos_v1.S"
+entry = "0x80000000"
+required_harts = 1
+max_cycles = 200000
+expected_boot = "[SimOS v1.0] Booting on SimCore RV64..."
+expected_uart = "[PASS] SimOS v1.0: Integrated Sv39 + Sstc + RTC + U-Mode Syscall Kernel Verified!"
+pass_condition = "M 态完成全空间 NAPOT PMP、menvcfg.STCE 与异常/中断委托配置并降权至 S 态；读取 Goldfish RTC (0x0010_1000) 输出启动横幅；构建并激活 Sv39 三级页表（映射内核恒等/高半核别名、UART0、Goldfish RTC 与 U 态任务隔离段）；编程 Sstc stimecmp 硬件直通时钟抢占并调度 U 态诊断进程完成 SYS_WRITE(64)、SYS_GETPID(172)、SYS_GETTIME(169)、SYS_EXIT(93) 全流程校验，全程 M 态陷入次数为 0 并经由 SimSBI SRST 干净关机（exit_code = 0）。"
+
+learning_goals = [
+    "掌握 RISC-V M -> S -> U 三级特权级跃迁、全空间 NAPOT PMP 物理内存保护与 medeleg/mideleg 精确委托机制",
+    "掌握 Sv39 三级 4 KiB 页表构建（内核恒等/高半核双映射、NS16550A/Goldfish RTC MMIO 映射与 U=1 用户态地址空间隔离）及 sstatus.SUM 跨态拷贝防护",
+    "掌握 Sstc (menvcfg.STCE + stimecmp CSR 0x14D) 零 M 态陷入硬件时钟抢占与 272 字节 TrapFrame 完整上下文保护",
+    "贯通 U 态 POSIX 风格系统调用分发（SYS_WRITE=64, SYS_GETTIME=169, SYS_GETPID=172, SYS_EXIT=93）与 SimSBI SRST 系统复位闭环",
+]
+
+[architecture]
+isa = "RV64IMACSU_Zicsr_Zifencei_Zba_Zbb_Zicond_Sstc"
+mmu = "Sv39"
+asid = 1
+timer = "Sstc (CSR_STIMECMP = 0x14d, CSR_MENVCFG = 0x30a)"
+pmp = "16-entry Hardware PMP (Entry 0 = Full-Space 64-bit NAPOT R/W/X)"
+firmware = "SimSBI v1.0 (SRST EID = 0x53525354)"
+
+[memory_map]
+rtc_base = "0x00101000"
+clint_base = "0x02000000"
+plic_base = "0x0C000000"
+uart0_base = "0x10000000"
+virtio0_base = "0x10001000"
+virtio1_base = "0x10002000"
+user_code_va = "0x40000000"
+user_data_va = "0x40001000"
+user_stack_va = "0x40002000"
+dram_base = "0x80000000"
+kernel_high_va = "0xFFFFFFC080000000"
+
+[syscalls]
+SYS_WRITE = 64
+SYS_EXIT = 93
+SYS_GETTIME = 169
+SYS_GETPID = 172
+
+[filesystem]
+name = "SimFS"
+sector_bytes = 512
+superblock_magic = "0x53494D46"
+mkfs_tool = "simos/tools/mkfs_simfs.py"
+
+[[apps]]
+id = "matrix_roofline"
+source = "simos/apps/matrix_roofline.sc"
+opt_level = 3
+expected_uart = "[PASS] SimOS App matrix_roofline: Verified!"
+description = "朴素与分块 8x8 整数矩阵乘法局部性对比（用于 Berkeley Roofline 与 L1/L2 Cache 剖析）"
+
+[[apps]]
+id = "rva23_crypto_hash"
+source = "simos/apps/rva23_crypto_hash.sc"
+opt_level = 3
+expected_uart = "[PASS] SimOS App rva23_crypto_hash: Verified!"
+description = "基于 SysC -O3 RVA23 (Zba sh3add / Zbb rev8,cpop,clz / Zicond) 的 64 位消息认证哈希自检"
+
+[[apps]]
+id = "buddy_alloc_sim"
+source = "simos/apps/buddy_alloc_sim.sc"
+opt_level = 3
+expected_uart = "[PASS] SimOS App buddy_alloc_sim: Verified!"
+description = "64 页帧内存位图/伙伴物理页分配器分配、合并与元数据审计"
+
+[commands]
+run_kernel = "simcore run simos/kernel/simos_v1.S --difftest --pipeline ooo"
+tui_debug = "simcore tui simos/kernel/simos_v1.S"
+mkfs_selftest = "python3 simos/tools/mkfs_simfs.py --selftest"

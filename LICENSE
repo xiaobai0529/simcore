@@ -8,13 +8,14 @@ SPDX-License-Identifier: MulanPSL-2.0 OR Apache-2.0
 第一条第 4 款规定：
 1. 本项目（SimCore）全部原创源代码遵循【木兰宽松许可证，第2版 (MulanPSL-2.0)】
    或【Apache License, Version 2.0】（双许可兼容开源，适配 openEuler 开源社区生态规范）。
-2. 本项目全部设计文档、实验指导书及过程性文档（含 `OUTLINE.md`、`README.md`、`docs/**`）
-   遵循【知识共享 署名-相同方式共享 4.0 国际许可协议 (CC-BY-SA 4.0)】，详见 `LICENSE-DOCS`。
+2. 本项目全部设计文档、实验指导书、过程性工程日志及答辩材料（含 `OUTLINE.md`、`README.md`、
+   `docs/**`、`labs/**/README.md`、`simos/README.md`、`presentation/**`）遵循
+   【知识共享 署名-相同方式共享 4.0 国际许可协议 (CC-BY-SA 4.0)】，详见 `LICENSE-DOCS`。
 3. 本项目所有核心模块（`simcore-isa`、`simcore-hw`、`simcore-pipeline`、`simcore-compiler`、
-   `simcore-asm`、`simcore-trace`、`simcore-core`、`simcore-cli`、`web/`、`labs/`）
-   均为本团队（复旦大学 SimCore，T2026102469913154）基于 RISC-V 非特权级/特权级公开架构规范
-   （RISC-V ISA Manual）与 VirtIO 1.1 公开标准从零独立设计与实现，零第三方外部 Rust crate
-   运行时依赖，未复制任何往届参赛作品代码。
+   `simcore-asm`、`simcore-trace`、`simcore-frontier`、`simcore-fuzz`、`simcore-core`、
+   `simcore-cli`、`web/`、`labs/`、`simos/`、`scripts/`）均为本团队（复旦大学 SimCore，
+   T2026102469913154）基于 RISC-V 非特权级/特权级公开架构规范（RISC-V ISA Manual / RVA23）与
+   VirtIO 1.1 公开标准从零独立设计与实现，零第三方外部 Rust crate 运行时依赖，未复制任何往届参赛作品代码。
 
 ------------------------------------------------------------------------
 木兰宽松许可证， 第2版

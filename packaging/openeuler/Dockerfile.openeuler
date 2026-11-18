@@ -5,10 +5,12 @@
 #
 # 构建命令（在项目根目录执行）：
 #   docker build -f packaging/openeuler/Dockerfile.openeuler -t simcore:openeuler-24.03 .
-# 运行 Web 可视化教学工作台与 GDB 调试桩：
-#   docker run --rm -p 8080:8080 -p 1234:1234 simcore:openeuler-24.03
-# 运行五阶 OS 实验自动化回归评测：
-#   docker run --rm simcore:openeuler-24.03 grade --all
+# 运行 Web 可视化教学工作台：
+#   docker run --rm -p 8080:8080 simcore:openeuler-24.03
+# 运行十一阶实验端到端自动化回归与 DiffTest 黄金锁步验证：
+#   docker run --rm simcore:openeuler-24.03 lab --verify-all --difftest
+# 运行无头 SSH ANSI 多窗格终端调试器：
+#   docker run --rm -it simcore:openeuler-24.03 tui lab10_cow_demand_paging
 # =============================================================================
 
 # -----------------------------------------------------------------------------
@@ -17,9 +19,9 @@
 FROM openeuler/openeuler:24.03-lts AS builder
 
 LABEL maintainer="Fudan University SimCore Team <t2026102469913154@eduxiji.net>"
-LABEL org.opencontainers.image.title="SimCore RISC-V Full-System Simulator"
-LABEL org.opencontainers.image.description="RV64IMAC+Sv39 Teaching & System Profiling Simulator built natively on openEuler 24.03 LTS"
-LABEL org.opencontainers.image.licenses="MulanPSL-2.0"
+LABEL org.opencontainers.image.title="SimCore RVA23 Multi-Core Full-System Simulator"
+LABEL org.opencontainers.image.description="RV64IMAC+B+Zicond+Sstc+Sv39/Sv48 SMP Simulator, SysC Compiler, 4-Wide OoO Profiler & TUI on openEuler 24.03 LTS"
+LABEL org.opencontainers.image.licenses="MulanPSL-2.0 OR Apache-2.0"
 
 # 安装 openEuler 官方源提供的原生 Rust 编译器、Cargo 及基础构建工具
 # 得益于 SimCore 全栈零第三方 crate 依赖设计，无需访问 crates.io 即可在隔离环境中原生编译
@@ -29,18 +31,21 @@ RUN dnf -y update && \
 
 WORKDIR /workspace/simcore
 
-# 复制 Cargo 工作空间清单、核心 crates、前端资源与五阶教学实验源码
-COPY Cargo.toml ./
+# 复制 Cargo 工作空间清单、核心 crates、前端资源、十一阶实验、SimOS 与技术文档
+COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
 COPY web ./web
 COPY labs ./labs
-COPY LICENSE LICENSE-DOCS OUTLINE.md ./
+COPY simos ./simos
+COPY docs ./docs
+COPY LICENSE LICENSE-DOCS OUTLINE.md README.md ./
 
-# 设置编译优化参数（开启 LTO 提升 Basic-Block 解释与译码缓存吞吐率）并执行完整测试套件
+# 执行全工作空间单元/集成测试与十一阶实验 DiffTest 锁步自检，构建裁剪后的 Release 二进制
 ENV CARGO_TERM_COLOR=always
 RUN rustc --version && cargo --version && \
-    cargo test --workspace --release && \
-    cargo build --workspace --release --bin simcore && \
+    cargo test --workspace --release --offline && \
+    cargo build --workspace --release --offline --bin simcore && \
+    ./target/release/simcore lab --verify-all --difftest && \
     strip target/release/simcore
 
 # -----------------------------------------------------------------------------
@@ -54,23 +59,25 @@ RUN dnf -y update && \
     groupadd -r simcore && \
     useradd -r -g simcore -d /usr/share/simcore -s /sbin/nologin simcore
 
-# 部署二进制可执行文件、静态可视化工作台、五阶教学微内核实验与许可证文档
+# 部署二进制可执行文件、静态可视化工作台、十一阶教学实验、SimOS 与完整文档集
 COPY --from=builder /workspace/simcore/target/release/simcore /usr/bin/simcore
 COPY --from=builder /workspace/simcore/web /usr/share/simcore/web
 COPY --from=builder /workspace/simcore/labs /usr/share/simcore/labs
+COPY --from=builder /workspace/simcore/simos /usr/share/simcore/simos
 COPY --from=builder /workspace/simcore/LICENSE /usr/share/licenses/simcore/LICENSE
 COPY --from=builder /workspace/simcore/LICENSE-DOCS /usr/share/licenses/simcore/LICENSE-DOCS
 COPY --from=builder /workspace/simcore/OUTLINE.md /usr/share/doc/simcore/OUTLINE.md
+COPY --from=builder /workspace/simcore/README.md /usr/share/doc/simcore/README.md
+COPY --from=builder /workspace/simcore/docs /usr/share/doc/simcore/docs
 
-ENV SIMCORE_SHARE_DIR=/usr/share/simcore
+# SIMCORE_WEB_ROOT 被 simcore-cli HTTP 服务器原生读取，用于定位 /usr/share/simcore/web
 ENV SIMCORE_WEB_ROOT=/usr/share/simcore/web
-ENV SIMCORE_LABS_DIR=/usr/share/simcore/labs
 
 WORKDIR /usr/share/simcore
 USER simcore
 
-# 8080: SimCore Web 可视化调试与剖析工作台 HTTP JSON 服务
-# 1234: GDB Remote Serial Protocol (RSP) 远程硬件级调试端口
+# 8080: SimCore Studio 可视化调试与微架构剖析工作台 HTTP 服务
+# 1234: GDB Remote Serial Protocol (RSP) 远程硬件级与逆向调试端口
 EXPOSE 8080 1234
 
 HEALTHCHECK --interval=15s --timeout=3s --start-period=5s --retries=3 \

@@ -15,8 +15,9 @@ BSD 协议\木兰协议等，参赛作品的文档遵循开源协议 CC-BY-SA 4.
 包括但不限于：
   - `OUTLINE.md`（总体设计大纲）
   - `README.md`（项目总览与使用手册）
-  - `docs/**`（全部架构文档、实验指导手册与阶段性开发过程文档）
-  - `labs/**/README.md`（五阶操作系统教学实验讲义说明）
+  - `docs/**`（全部架构设计文档、实验指导手册、基准测试报告与工程过程日志）
+  - `labs/**/README.md`（十一阶操作系统、编译与体系结构教学实验讲义说明）
+  - `simos/README.md` 与 `presentation/**`（SimOS 内核文档与答辩演示讲稿）
 
 均采用 **Creative Commons Attribution-ShareAlike 4.0 International (CC-BY-SA 4.0)**
 （知识共享 署名-相同方式共享 4.0 国际公共许可协议）进行开源发布。
