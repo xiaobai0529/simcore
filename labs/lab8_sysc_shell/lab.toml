@@ -1,0 +1,14 @@
+id = "lab8_sysc_shell"
+number = 8
+title = "Lab 8: SysC 优化编译器内核诊断终端与交叉编译剖析"
+category = "编译技术 / 内核诊断"
+entry = "0x80000000"
+required_harts = 1
+max_cycles = 120000
+expected_uart = "[PASS] Lab8: SysC Optimizing Compiler Kernel Shell & Diagnostics Verified!"
+pass_condition = "使用内置 SysC 优化编译器将高级系统源码 kernel.sc 编译为 RV64IMAC 汇编与机器码，从 0x80000000 裸机启动，完成硬件 CSR 探针、结构体日志表、指针缩放内存自检与校验和计算，通过 NS16550A 串口完整输出通关横幅并正常停机（exit_code = 0）。"
+learning_goals = [
+    "掌握 SysC 高级语言到 RV64IMAC 汇编的四阶段编译原理（词法分析、语法与类型检查、三地址码 TAC、目标代码生成）",
+    "对比 -O0 与 -O2 优化等级下常量折叠、乘除移位强度削减、死代码消除及 RV64 窥孔优化的量化精简效果",
+    "综合运用结构体、强类型指针算术、csr_read 与 mmio_read8/mmio_write8 编写裸机内核诊断与校验和 Shell",
+]
