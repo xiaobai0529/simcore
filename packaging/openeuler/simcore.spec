@@ -23,18 +23,21 @@ Recommends:     perf
 Recommends:     gdb
 
 %description
-SimCore is a zero-dependency, pure-Rust RISC-V (RV64IMAC + Zicsr + Zifencei +
-Privileged M/S/U + Sv39 MMU) full-system simulator, two-pass assembler, ELF64
-loader, GDB RSP stub, hardware cache/TLB profiler, and browser-based visual
-teaching workbench designed on and for openEuler.
+SimCore is a zero-dependency, pure-Rust multi-hart SMP RISC-V (RV64IMAC + Zicsr
++ Zifencei + Privileged M/S/U + SimSBI + Sv39 MMU) full-system simulator,
+SysC optimizing C-subset cross-compiler, two-pass assembler, ELF64 loader,
+5-stage/dual-issue cycle-accurate pipeline & MESI cache coherency analyzer,
+time-travel reverse debugger, SVG FlameGraph/Perfetto profiler, GDB RSP stub,
+and browser-based visual workbench designed on and for openEuler.
 
 %description -l zh_CN
 SimCore 是由复旦大学 SimCore 团队（T2026102469913154）面向 openEuler 开源生态
-自主研发的零外部依赖 RISC-V（RV64IMAC + M/S/U 特权级 + Sv39 虚拟内存）全系统
-模拟器与系统剖析工具。内置双遍汇编器、ELF64 加载器、QEMU-virt 兼容外设总线
-（CLINT、PLIC、16550A UART、VirtIO-MMIO 块设备、FDT 设备树生成器）、基本块
-译码缓存（Basic-Block Decode Cache）、多级 Cache/TLB 性能剖析器、GDB RSP
-远程调试桩、Web 可视化教学工作台以及五阶递进式操作系统微内核实验套件。
+自主研发的零外部依赖多核 RISC-V（RV64IMAC + M/S/U 特权级 + SimSBI + Sv39 虚拟内存）
+全系统模拟器与全栈系统剖析平台。内置 SysC 系统级优化交叉编译器、双遍汇编器、
+ELF64 加载器、QEMU-virt 兼容外设总线（CLINT、PLIC、16550A UART、VirtIO-MMIO 块设备、
+FDT 设备树生成器）、五级/双发射超标量流水线与多核 MESI 缓存一致性仿真器、
+4KB 脏页增量时间旅行逆向调试器、原生 SVG 火焰图与 Perfetto 时序导出器、硬件故障
+注入引擎、GDB RSP 远程调试桩、Web 可视化驾驶舱及八阶贯通式教学实验套件。
 
 %prep
 %autosetup -n %{name}-%{version}

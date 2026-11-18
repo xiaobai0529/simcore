@@ -34,11 +34,11 @@
 
 - **背景与备选方案**：
   - *方案 A*：引入 `tokio`/`axum`/`serde`/`goblin`/`clap` 等数十个外部第三方库；
-  - *方案 B*：全工作空间五个 Crate 的 `[dependencies]` 均保持为空，基于 Rust `std` 标准库自主实现全部协议与解析器。
+  - *方案 B*：全工作空间八个核心 Crate 的 `[dependencies]` 均保持为空，基于 Rust `std` 标准库自主实现全部编译器、微架构仿真、剖析器与协议栈。
 - **决策结果**：选择 **方案 B（纯标准库零外部依赖）**。
 - **权衡依据**：
   1. **openEuler RPM 离线沙箱原生兼容**：标准 openEuler `rpmbuild` 与 EulerMaker 构建环境默认禁止编译期联网下载外部依赖。零外部依赖使得 `cargo build --release --offline` 开箱即用，无需附带数十 MB 的第三方 `vendor.tar.gz`，大幅提升代码审查透明度；
-  2. **教学可读性与原创纯粹性**：手写 `ELF64` 解析器、大端序 `FDT (.dtb)` 生成器、`HTTP/1.1 + JSON` 序列化层与 `GDB RSP` 协议状态机均控制在数百行高内聚 Rust 代码内，无宏展开黑魔法，极易阅读与验证；
+  2. **教学可读性与原创纯粹性**：手写 `SysC` 优化编译器、`ELF64` 解析器、大端序 `FDT (.dtb)` 生成器、SVG 火焰图渲染器、`HTTP/1.1 + JSON` 序列化层与 `GDB RSP` 协议状态机均保持高内聚纯 Rust 实现，无宏展开黑魔法，极易阅读与验证；
   3. **编译速度与确定性**：全量冷编译与百余项单元/集成测试可在数秒内完成。
 
 ### ADR-03：执行引擎权衡 —— 精确解释器 + 基本块译码缓存（Basic-Block Decode Cache）
@@ -62,15 +62,18 @@
 
 ## 3. 核心模块划分与接口契约冻结
 
-为支持后续阶段各子模块的并行开发与独立单元测试，本阶段冻结了五大 Rust Crate 与前端 REST API 的核心契约：
+为支持后续阶段各子模块的并行开发与独立单元测试，本阶段冻结了八大 Rust Crate 与前端 REST API 的核心契约：
 
 ```mermaid
 flowchart LR
     ISA["simcore-isa\nPrivMode | Trap | Instr\ndecode | encode_u32 | disassemble"] --> HW["simcore-hw\nSystemBus | Dram | Uart16550\nClint | Plic | VirtioBlk\nCacheProfiler | build_virt_dtb"]
     ISA --> ASM["simcore-asm\nassemble_source | load_elf64"]
-    ISA --> CORE["simcore-core\nMachine | Sv39 Mmu\nDecodeCache | PageTableWalk"]
+    ISA --> CORE["simcore-core\nMulti-Hart SMP | SimSBI\nSv39 Mmu | DecodeCache"]
+    COMP["simcore-compiler\nSysC Lexer/Parser/TAC IR\nO0/O1/O2 Optimizer | Codegen"] --> CLI["simcore-cli\nCLI | HTTP /api/* | GDB RSP | Grader"]
+    PIPE["simcore-pipeline\n5-Stage/Dual-Issue Timing\nBranchPredictor | SMP MESI"] --> CORE
+    TRACE["simcore-trace\n4KB Time-Travel Rewind\nSVG FlameGraph | FaultInjector"] --> CORE
     HW --> CORE
-    ASM --> CLI["simcore-cli\nCLI | HTTP /api/* | GDB RSP | Grader"]
+    ASM --> CLI
     CORE --> CLI
 ```
 
