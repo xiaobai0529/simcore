@@ -10,7 +10,7 @@
 
 1. [演示前环境就绪核查清单（Pre-Flight Checklist）](#1-演示前环境就绪核查清单pre-flight-checklist)
 2. [12 分钟高燃全流程实机演示与视频录制脚本](#2-12-分钟高燃全流程实机演示与视频录制脚本)
-3. [六大标志性高光时刻分步指令速查卡](#3-六大标志性高光时刻分步指令速查卡)
+3. [七大标志性高光时刻分步指令速查卡](#3-七大标志性高光时刻分步指令速查卡)
 4. [十道评委高频深度技术质询与标准应答指南（Judge Q&A）](#4-十道评委高频深度技术质询与标准应答指南judge-qa)
 
 ---
@@ -19,32 +19,29 @@
 
 在开始录制参赛演示视频或进入区域赛现场答辩席前，建议用 60 秒完成以下四项准备，确保全程零卡顿、高对比度呈现：
 
-1. **二进制预热与端口检查**：
+1. **二进制预热与十阶锁步验证检查**：
    ```bash
    cargo build --workspace --release
    ./target/release/simcore lab --verify-all --difftest
    ```
-   确认 `127.0.0.1:8080`（Web 工作台）与 `127.0.0.1:1234`（GDB RSP 调试端口）未被其他进程占用。
+   确认 `127.0.0.1:8080`（Web 工作台）与 `127.0.0.1:1234`（GDB RSP 调试端口）未被占用。
 2. **双窗口分屏布局建议**：
-   - **左半屏（或投屏桌面 1）**：终端窗口（字号调至 `16pt–18pt`，准备运行 `simcore lab`、`simcore cc`、`simcore bench` 与 `gdb-multiarch`）；
-   - **右半屏（或投屏桌面 2）**：浏览器打开 `http://127.0.0.1:8080`（`SimCore Studio` 暗色工程主题，缩放比例 `100%` 或 `110%`）。
-3. **断网自证亮点（可选加分动作）**：现场可直接关闭 Wi-Fi 或开启浏览器 DevTools `Network -> Offline`，证明 `SimCore Studio` 零外部 CDN 依赖、100% 本地闭环响应。
-4. **外部可视化查看器预备（可选）**：浏览器新建标签页备好本地导出的 `lab4_flame.svg`，或打开 Konata 查看器准备拖入实时导出的 `lab7_pipe.kanata` 文件。
+   - **左半屏**：终端窗口（字号 `16pt–18pt`，演示 `simcore lab`、`simcore bench`、`simcore tui` 与 `gdb-multiarch`）；
+   - **右半屏**：浏览器打开 `http://127.0.0.1:8080`（`SimCore Studio` 暗色工程主题）。
+3. **断网自证亮点**：现场可直接关闭 Wi-Fi 或开启浏览器 DevTools `Network -> Offline`，证明 `SimCore Studio` 零外部 CDN 依赖、100% 本地闭环响应。
 
 ---
 
 ## 2. 12 分钟高燃全流程实机演示与视频录制脚本
 
-### 演示节奏总览流程图
-
 ```mermaid
 flowchart LR
-    M1["00:00-01:30\n痛点破题与零依赖自证"] --> M2["01:30-03:30\n八阶实验 DiffTest 全绿\n与量化基准评测"]
-    M2 --> M3["03:30-05:30\nSysC -O0 vs -O2\n在线编译与 TAC IR 透视"]
-    M3 --> M4["05:30-07:15\nSv39 三级页表重构\n与高半核虚址跳转"]
-    M4 --> M5["07:15-09:00\n4KB 脏页 Time-Travel\n一键回溯异常与 GDB 逆向"]
-    M5 --> M6["09:00-10:45\n双发射瀑布图 + TAGE/RPT\n+ 双核 SMP MESI 乒乓"]
-    M6 --> M7["10:45-12:00\n原生 SVG 火焰图 / Konata\n与 openEuler perf 协同"]
+    M1["00:00-01:30\n痛点破题与零依赖自证"] --> M2["01:30-03:30\n十阶实验 DiffTest 全绿\n与 368 MIPS / OoO 基准"]
+    M2 --> M3["03:30-05:30\nSysC -O0 vs -O3 (RVA23)\nCSE 与无分支代码透视"]
+    M3 --> M4["05:30-07:15\nSv39 高半核 + Sstc\n+ Lab 10 CoW 缺页恢复"]
+    M4 --> M5["07:15-09:00\n743x 压缩 Time-Travel\n+ SSH TUI 与 GDB 逆向"]
+    M5 --> M6["09:00-10:45\n4-Wide OoO + TAGE/RPT\n+ 双核 SMP MESI 乒乓"]
+    M6 --> M7["10:45-12:00\n双图同屏 火焰图+Roofline\n与 Konata / perf 协同"]
 ```
 
 ---
@@ -52,143 +49,124 @@ flowchart LR
 ### 第 1 幕（`00:00 – 01:30`）：痛点破题与“零依赖 + 纯 Safe Rust”硬核自证
 
 - **讲解要点**：
-  > “各位评委老师好！我们是复旦大学 SimCore 团队。针对操作系统与体系结构教学中‘QEMU 全系统黑盒不可见、Ripes 仅有单核用户态无 MMU/中断、交叉编译环境配置繁重’三大痛点，我们在 openEuler 之上自主研发了 **SimCore**——贯通编译技术、计算机体系结构与多核操作系统的全栈白盒模拟剖析平台。全仓包含 **9 大核心 Rust Crate**，**第三方外部依赖数为 0**，且 100% 强制启用 `#![forbid(unsafe_code)]`。”
+  > “各位评委老师好！我们是复旦大学 SimCore 团队。针对系统教学中‘QEMU 全系统微架构黑盒、Ripes 单核用户态无 MMU/中断、交叉编译环境配置繁重’三大痛点，我们基于 openEuler 自主研发了 **SimCore**——贯通编译技术、乱序超标量体系结构与多核操作系统的全栈白盒平台。全仓 **9 大核心 Crate 零第三方外部依赖**，且 100% 强制启用 `#![forbid(unsafe_code)]`。”
 - **实机终端演示命令**：
   ```bash
-  # 现场一行命令核验全仓 Cargo.toml 零外部依赖与 forbid(unsafe_code) 覆盖
   grep -rn "forbid(unsafe_code)" crates/*/src/lib.rs crates/*/src/main.rs
   ```
-- **评委视觉焦点**：终端清晰打印全部 9 个 Crate 的 `#![forbid(unsafe_code)]` 声明，奠定扎实自主研发的第一印象。
 
 ---
 
-### 第 2 幕（`01:30 – 03:30`）：八阶实验一键 `DiffTest` 黄金锁步验证与基准评测
+### 第 2 幕（`01:30 – 03:30`）：十阶实验 `87,939` 次 `DiffTest` 锁步验证与 `368 MIPS` 基准
 
 - **讲解要点**：
-  > “为了同时兼顾仿真速度与指令级绝对正确性，SimCore 实现了双纪元基本块译码缓存 `DecodeCache`，并借鉴香山处理器与南大 NEMU 构建了逐退休指令 `DiffTest` 锁步引擎。下面我们现场一键运行从裸机串口、Sv39 分页、抢占式微内核、VirtIO 块驱动、双核原子锁到 SysC 编译内核的全部 **8 个教学实验**，并在每条指令退休边界比对快慢路径的 32 个 GPR 与核心特权 CSR！”
+  > “SimCore 独创耦合式 `SoftTLB (uITLB/uDTLB)` 与 **宏操作融合超循环**，并内置香山/NEMU 风格逐退休指令 `DiffTest` 黄金锁步引擎。下面我们一键运行从裸机串口、Sv39 分页、抢占微内核、VirtIO 块驱动、双核原子锁、SysC 诊断内核，直到 **Lab 9 RVA23/`Sstc` 零陷入定时器与 Lab 10 `Sv39` 按需调页/写时复制（CoW）** 的全部 **10 个实验**！”
 - **实机终端演示命令**：
   ```bash
-  # 1. 一键跑通全部 8 阶实验并签发 100% DiffTest 锁步等价证书
+  # 1. 一键跑通 10/10 实验并签发 87,939 次提交 0 偏差的 DiffTest 锁步等价证书
   ./target/release/simcore lab --verify-all --difftest
 
-  # 2. 运行全套可复现微架构与系统性能基准评测
+  # 2. 运行六大子系统微架构与吞吐率量化基准评测
   ./target/release/simcore bench
   ```
 - **评委视觉焦点**：
-  1. `Lab 1` 至 `Lab 8` 依次高速通过，全部显示 `[PASS]` 与 `DiffTest: 100% Lockstep Equivalence`；
-  2. `simcore bench` 即时输出五大定量表格：`DecodeCache` 吞吐加速比与高命中率、`TAGE` 相比传统预测器显著降低的 MPKI、`SysC -O2` 指令消减率、`RPT` 预取覆盖率以及 `4KB` 脏页快照数十倍的内存压缩比。
+  1. `10/10 Labs PASSED`（`86,715` 周期、`87,939` 次锁步验证 `0` 偏差）；
+  2. `simcore bench` 实测展示：Sv39 分页吞吐率高达 **`324.86 MIPS`（`17.30x` 加速）**、裸机高达 **`368.58 MIPS`（`16.41x` 加速）**，`4-Wide OoO` 达到 **`2.729` IPC（`3.27x` 加速）**，4KB 脏页时间旅行压缩比达 **`743.2x`**！
 
 ---
 
-### 第 3 幕（`03:30 – 05:30`）：高光一 —— `SysC` 编译器 `-O0` vs `-O2` 实时对比
+### 第 3 幕（`03:30 – 05:30`）：高光一 —— `SysC` 编译器 `-O0` vs `-O3 (RVA23)` 实时对比
 
 - **讲解要点**：
-  > “初学者无需安装任何外部交叉 GCC。我们在后台启动 `simcore serve` 打开零外部 CDN 的 **SimCore Studio**，切入 **SysC 高级语言编译器面板**。这里支持指针自动步长缩放、自然对齐结构体以及 `csr_read`、`mmio_write8` 等内核原语。我们现场分别用 `-O0` 和 `-O2` 编译运行代码！”
+  > “启动 `simcore serve` 打开零外部 CDN 的 **SimCore Studio**，切入 **SysC 编译器面板**。我们现场对比 `-O0` 与 **`-O3 (RVA23)`** 编译 `Lab 8` 诊断内核！”
 - **实机交互动作**：
   1. 终端后台启动服务：`./target/release/simcore serve --addr 127.0.0.1:8080 &`
-  2. 在浏览器左侧点击 **`SysC 编译器`** 标签页，先选择 **`-O0 (无优化)`** 点击 **`⚙ 编译 SysC 并加载`**，记录原始 `TAC IR` 条数与生成的 RV64 汇编行数；
-  3. 切换下拉框至 **`-O2 (多遍不动点优化 + 窥孔)`** 再次点击编译：并排对比面板高亮显示常量传播、2 的幂乘除移位强度削减与死代码消除带来的大幅 IR 精简！点击 **`▶ 运行`**，右侧 `UART0` 终端立即打印诊断校验通过结果。
+  2. 在浏览器 `#tabSysC` 先选 **`-O0`** 编译（`444` 条 TAC IR，`5,372 B`），再切至 **`-O3 (RVA23)`** 点击 **`⚙ 编译 SysC 并加载`**：并排展示局部 `CSE` 将 TAC IR 压降至 **`372` 条（`-16.2%`）**，后端自动生成 **`Zba` (`sh2add/sh3add`)** 变址寻址与 **`Zicond` (`czero.eqz/nez`)** 无分支选择序列，代码段缩减 **`26.9%`**、运行周期缩短 **`26.5%`**！
 
 ---
 
-### 第 4 幕（`05:30 – 07:15`）：高光二 —— `Sv39` 三级页表透视与高半核虚址跳转
+### 第 4 幕（`05:30 – 07:15`）：高光二 —— `Sv39` 高半核、`Sstc` 零陷入与 `Lab 10 CoW` 缺页分裂
 
 - **讲解要点**：
-  > “在操作系统实验中最难调试的就是开启虚拟内存瞬间。我们加载 **Lab 3（Sv39 三级页表）**，观察内核如何从物理直通 `Bare` 模式跃入 `0xFFFF_FFC0_8000_0000` 高半核虚拟空间。”
+  > “在操作系统虚存与特权演进教学上，我们演示 **Lab 3 高半核跳转**、**Lab 9 `Sstc` 零 M 态陷入时钟** 与压轴 **Lab 10 按需调页 + 写时复制（CoW）**。”
 - **实机交互动作**：
-  1. 顶部实验选择器切换至 **`Lab 3: Sv39 三级页表构建与高半核虚拟内存激活`**；
-  2. 点击 **`▶ 运行`**（或在 `csrw satp` 前后单步对比），指向右侧 **Sv39 页表内省面板**：
-     - 展示 `satp` 已切换为 `Mode = Sv39`；
-     - 展示无副作用重构器自动合并出的三段清晰映射：`0x1000_0000`（UART0 4KiB）、`0x8000_0000`（过渡期低地址恒等映射 256KiB）与 `0xFFFF_FFC0_8000_0000`（高半核别名 256KiB）；
-  3. 在 **Sv39 虚拟地址位域拆解器** 输入 `0xFFFFFFC080000100`，实时演示高 25 位符号扩展合法性检查与 `VPN[2]=258 / VPN[1]=0 / VPN[0]=0 / Offset=0x100` 的硬件级可视化拆解。
+  1. 加载 **`Lab 3`** 运行：右侧 **Sv39 页表内省面板** 无副作用合并展示 `0x8000_0000` 恒等映射与 `0xFFFF_FFC0_8000_0000` 高半核别名，位域拆解器实时解析 `VPN[2]=258`；
+  2. 加载 **`Lab 10 (Sv39 CoW)`** 运行：展示 U 态先触发 `LoadPageFault (13)` 动态分配零页，随后写共享只读页触发 `StorePageFault (15)` 拷贝私有 4KiB 物理页并升级 `PTE_W`，原父物理页完好无损！
 
 ---
 
-### 第 5 幕（`07:15 – 09:00`）：高光三 —— `Time-Travel` (`⏪`) 逆向排障与 GDB 逆向单步
+### 第 5 幕（`07:15 – 09:00`）：高光三 —— `Time-Travel` (`⏪`)、openEuler `simcore tui` 与 GDB 逆向
 
 - **讲解要点**：
-  > “传统模拟器一旦发生 Page Fault 或多任务抢占崩溃，现场瞬间被破坏。SimCore 基于 **4KB 稀疏脏页写时差分快照** 实现了毫秒级时间旅行调试！”
+  > “依托 **743.2 倍压缩比** 的 4KB 稀疏脏页快照，SimCore 支持浏览器、纯 SSH 终端 `TUI` 与 `GDB` 三端时间旅行逆向排障！”
 - **实机交互动作**：
-  1. 切换加载 **`Lab 4: SimOS 多任务进程调度器与系统调用`**，点击 **`▶ 运行`** 让 3 个 U 态任务经历多次时钟抢占与系统调用；
-  2. 点击顶部醒目的 **`⏪ 回退至上次Trap`** 按钮！
-     - 向评委展示全局指令计数器 `instret`、`PC`、通用寄存器堆与 `DRAM` 瞬间精确回退到最近一次陷阱陷入前的那一拍；
-     - 再点击 **`⏪ 倒退1步`** 与 **`▶ 单步`** 来回穿梭，重现 `csrrw sp, sscratch, sp` 双栈切换全过程！
-  3. （可选 30 秒命令行加分）展示 `simcore gdb` 支持标准 GDB 的 `reverse-stepi` (`$bs`) 逆向单步协议。
+  1. 在浏览器 `Lab 10` 中点击 **`⏪ 回退至上次Trap`**，瞬间精准回到 `StorePageFault` 触发前一条 `sd` 指令，对比页表分裂前后的物理帧号；
+  2. 切回左半屏终端，现场运行无头 SSH 多窗格终端座舱：
+     ```bash
+     ./target/release/simcore tui lab9_rva23_sstc --cmds "s 5; b 2; ooo; pt; q"
+     ```
+     展示无需浏览器的五窗格 ANSI 界面、逆向倒退 `b 2` 与乱序执行时间轴！
 
 ---
 
-### 第 6 幕（`09:00 – 10:45`）：高光四 —— 双核 `SMP MESI` 自旋锁与 `TAGE`/`RPT` 前沿剖析
+### 第 6 幕（`09:00 – 10:45`）：高光四 —— `4-Wide OoO`、`TAGE`/`RPT` 与双核 `SMP MESI` 剖析
 
-- **讲解要点**：
-  > “在体系结构与多核 OS 交叉领域，我们加载 **Lab 6（双核 SMP 原子自旋锁）** 与 **Lab 7（分支与缓存局部性负载）**，打开中央 **微架构流水线 & 前沿剖析面板**。”
 - **实机交互动作**：
-  1. 加载 **`Lab 6`** 并运行：在顶部切换 **`Hart 0`** 与 **`Hart 1`** 查看双核寄存器状态，指向下方 **SMP MESI 缓存一致性矩阵**，展示双核争用 `amoswap.w.aq/rl` 自旋锁时触发的 `BusRdX` 独占事务、`M <-> I` 状态翻转与 `ping_pong_events` 乒乓统计，同时验证共享计数器严格等于 `200`；
-  2. 切换加载 **`Lab 7`** 并运行：
-     - 展示上方绿色的 **香山风格 `DiffTest` 100% 锁步等价徽标**；
-     - 展示 **双发射超标量流水线 `IF/ID/EX/MEM/WB` 周期瀑布图**（含 `*` Load-Use 气泡标注）；
-     - 展示 **Seznec TAGE `L=[4,12,32,96]`** 五段式 Provider 命中条与 MPKI 优势，以及 **Chen & Baer 四状态 RPT 步长预取器** 的准确率、覆盖率与影子缓存污染率指标。
+  1. 加载 **`Lab 6`（双核 SMP 原子自旋锁）** 运行：切换顶部 `Hart 0 / Hart 1`，在 **`#tabMicroarch`** 展示双核争用 `amoswap.w.aq/rl` 锁引发的 `934` 次 `BusRdX` 与 `1,123` 次 `MESI` 64B 乒乓事件；
+  2. 查看 **3-Way 微架构对决卡片**：对比 5 级顺序（`0.835` IPC）、双发射（`1.057` IPC）与 **`4-Wide OoO`（`2.729` IPC，`3.27x` 加速，消除 `7,791` 次 `WAR/WAW` 假相关、命中 `2,380` 次 `LSQ STLF` 转发）**，以及 Seznec `TAGE` `4.60` MPKI 与 Chen & Baer `RPT` `0.38%` 极低缓存污染率。
 
 ---
 
-### 第 7 幕（`10:45 – 12:00`）：高光五 —— 原生 `SVG 火焰图`、`Perfetto`、`Konata` 导出与总结
+### 第 7 幕（`10:45 – 12:00`）：高光五 —— 双图同屏 `SVG 火焰图 + Berkeley Roofline` 与总结
 
-- **讲解要点**：
-  > “最后，SimCore 提供零外部脚本依赖的全栈工业级轨迹导出能力，并原生深度适配 openEuler 24.03 LTS。”
 - **实机交互动作**：
-  1. 在浏览器切换至 **`火焰图与轨迹导出`** 标签页：鼠标悬停浏览纯 Rust 实时生成的暖色调交互式 **`<svg>` 火焰图**，定位内核热点函数占比；
-  2. 一键点击下载 **`FlameGraph (.svg)`**、**`Perfetto Trace (.json)`** 与 **`Konata Pipeline (.kanata)`**，展示生成的标准 `Kanata\t0004` 文件头与单调周期事件流；
-  3. 回到终端展示 `packaging/openeuler/{simcore.spec, Dockerfile.openeuler, install_openeuler.sh}`，总结团队在 **代码实现（30%）、设计文档（30%）、OS 教学（10%）、软件工程规范（10%）** 四大维度的完整闭环，致谢并进入答辩环节！
+  1. 切换至 **`火焰图与轨迹导出 (#tabFlamegraph)`** 选择 **`双图同屏`**：左侧悬停查看内核符号 **SVG 火焰图**，右侧同步呈现 **Berkeley 双对数 L1/L2/DRAM 三级带宽屋顶 `Roofline` `<svg>` 图谱** 与自动瓶颈归因；
+  2. 一键下载 `.svg`、Perfetto `.json` 与 Konata `Kanata\t0004` 轨迹，结合 openEuler RPM/容器与 `perf stat` 双层剖析总结收尾！
 
 ---
 
-## 3. 六大标志性高光时刻分步指令速查卡
-
-答辩现场若评委点名要求单独重现任意一项核心特性，可直接复制执行对应单行命令：
+## 3. 七大标志性高光时刻分步指令速查卡
 
 | 演示看点 | 现场一键复现命令 |
 | :--- | :--- |
-| **1. 八阶实验 + DiffTest 锁步全绿** | `./target/release/simcore lab --verify-all --difftest` |
-| **2. SysC `-O0` vs `-O2` 编译 IR 对比** | `./target/release/simcore cc labs/lab8_sysc_shell/kernel.sc -O2 -o lab8.elf --emit-ir --emit-asm` |
-| **3. 启动全栈可视化工作台 (`Lab 3`)** | `./target/release/simcore serve --addr 127.0.0.1:8080 --lab lab3_sv39_paging` |
-| **4. 双核 SMP 运行并直出三类标准轨迹** | `./target/release/simcore run labs/lab6_smp_spinlock/kernel.S --harts 2 --difftest --flamegraph lab6.svg --perfetto lab6.json --kanata lab6.kanata` |
-| **5. GDB RSP 正向与时间旅行逆向调试** | `./target/release/simcore gdb lab4_preempt_sched --port 1234` |
-| **6. 微架构与系统吞吐量化基准评测** | `./target/release/simcore bench --markdown bench_live.md` |
+| **1. 十阶实验 + DiffTest 锁步全绿** | `./target/release/simcore lab --verify-all --difftest` |
+| **2. 六大微架构与 368 MIPS 基准评测** | `./target/release/simcore bench --markdown bench_live.md` |
+| **3. SysC `-O3 (RVA23)` 编译 IR 对比** | `./target/release/simcore cc labs/lab8_sysc_shell/kernel.sc -O3 -o lab8.elf --emit-ir --emit-asm` |
+| **4. 启动全栈可视化工作台 (`Lab 10 CoW`)** | `./target/release/simcore serve --addr 127.0.0.1:8080 --lab lab10_cow_demand_paging` |
+| **5. openEuler 纯 SSH 多窗格终端座舱** | `./target/release/simcore tui lab9_rva23_sstc --cmds "s 5; b 2; ooo; pt; q"` |
+| **6. 4-Wide OoO 运行并导出四类轨迹** | `./target/release/simcore run labs/lab7_branch_locality/kernel.S --pipeline ooo --flamegraph f.svg --roofline r.svg --perfetto p.json --kanata k.kanata` |
+| **7. GDB RSP 正向与时间旅行逆向调试** | `./target/release/simcore gdb lab4_preempt_sched --port 1234` |
 
 ---
 
 ## 4. 十道评委高频深度技术质询与标准应答指南（Judge Q&A）
 
 ### Q1：相比已经非常成熟的 QEMU 和教学界常用的 Ripes，SimCore 的核心差异化价值是什么？
-**答**：QEMU 与 Ripes 分别处于“全系统黑盒高速虚拟化”与“单核用户态图形步进”两个极端：QEMU 没有周期级流水线、没有 TAGE/RPT/MESI 微架构状态，且页表转换对学生不可见；Ripes 则没有 M/S/U 特权级、没有 Sv39 硬件 MMU、没有 CLINT/PLIC/VirtIO 外设中断，也无法运行多核 SMP 内核。**SimCore 填补了两者之间的空白**——既能运行真正的多核抢占式微内核、Sv39 分页与块驱动，又在内部白盒暴露了编译 IR、页表映射合并、超标量流水线、多核 MESI 伪共享与 4KB 脏页时间旅行逆向调试，真正把“编译 + 体系结构 + OS”三门课贯通在同一实验底座上。
+**答**：QEMU 与 Ripes 分别处于“全系统黑盒虚拟化”与“单核用户态图形步进”两个极端：QEMU 没有乱序 ROB/LSQ、没有 TAGE/RPT/MESI/Roofline 微架构状态，且页表分裂过程对学生不可见；Ripes 则没有 M/S/U 特权级、没有 Sv39 MMU 与 CoW 缺页异常、也不支持多核 SMP。**SimCore 贯通了完整象限**——既以 **`324.86–368.58 MIPS`** 高速运行十阶多核/CoW/RVA23 内核实验，又白盒暴露了 `SysC -O3` 编译 IR、4 发射乱序流水线、多核 MESI 伪共享与 4KB 脏页时间旅行逆向调试。
 
-### Q2：全仓 9 个 Crate 强制声明 `#![forbid(unsafe_code)]` 且零第三方依赖，不用 `unsafe` 如何高效模拟物理内存、DMA 和自修改代码？
-**答**：在传统 C/C++ 模拟器中常通过裸指针强转访问客户机物理内存，极易因越界 DMA 或非对齐访存引发宿主段错误。SimCore 将客户机 DRAM 建模为受控连续字节切片 `Vec<u8>`，利用 Rust 标准库内联优化的定长字节数组转换 `u16/u32/u64::from_le_bytes`（在 `rustc -O` 下直接编译为单条宿主 `mov` 机器指令，零边界冗余开销）完成小端序访存；VirtIO DMA 通过借用拆分直接向 `&mut Dram` 传递受边界校验保护的扇区切片，在保持高吞吐的同时实现 100% 宿主内存安全。
+### Q2：在 100% 纯 Safe Rust（`#![forbid(unsafe_code)]`）且无 JIT 的前提下，你们是如何把 Sv39 全系统吞吐率做到 `324.86 MIPS`（`17.30x` 加速）的？
+**答**：传统解释器慢在两点：一是每条取指/访存都要在物理 DRAM 中走三层 Sv39 页表遍历，二是逐条分发循环分支开销大。我们在 `simcore-core` 中实现了 **耦合式每核 `SoftTLB (uITLB/uDTLB)` + 宏操作融合超循环（Macro-Op Fused Superloop）**：仅当硬件 PTW 完成权限、PMP 与原子 `A/D` 位更新后才填入快表；基本块构建阶段将相邻惯用指令对（如 `lui+addi`、`auipc+addi`、`slli+add`、`addi+bnez`）静态融合为 `FusedOp`，超循环在单次迭代内无分支执行完整基本块，并同步精确批处理时钟与缓存计数，实现了 `17.30x` 实测加速。
 
-### Q3：引入基本块译码缓存（`DecodeCache`）后，在多核并发、页表切换和自修改代码场景下如何保证绝对零语义偏差？
-**答**：我们设计了三层硬保障并曾在内部验证中真实拦截过并发缺陷：
-1. **双纪元 $O(1)$ 失效**：`fence.i` / `sfence.vma` 递增全局 `fetch_epoch`；普通栈/堆写入不冲刷缓存，仅当 Store/AMO 命中标记了 `page_has_code[bucket] == true` 的 4KiB 物理代码页桶时才递增对应 `page_epochs[bucket]`；
-2. **SMP 槽位别名校验**：每个核的块内游标 `BlockCursor` 显式携带 `block_start_paddr`，防止双核不同物理页（如 `0x8000_0000` 与 `0x8000_1000`）映射到同一直接映射槽位时发生跨核指令串扰；
-3. **`DiffTest` 逐指令黄金证明**：`--difftest` 模式同步运行关闭 `DecodeCache` 的黄金参考机，在每条退休指令边界比对全量 GPR 与特权 CSR，八阶实验全部通过 100% 锁步等价认证。
+### Q3：引入如此激进的 `SoftTLB`、宏操作融合与 `DecodeCache` 后，如何证明没有破坏任何特权级、PMP 或 CoW 缺页语义？
+**答**：通过硬件级精确失效不变量与 **`DiffTest` 形式化锁步验证**双重保障：任何 `sfence.vma`、`fence.i`、`satp/mstatus/sstatus/pmp*` 写入、特权级跳变以及命中代码页桶的物理写均会立即触发对应快表与纪元失效；更重要的是，`--difftest` 模式将快路径机器与完全禁用缓存的黄金三级 PTW 解释器置于逐提交锁步比对之下，十阶实验（含动态改写叶 PTE 的 `Lab 10 CoW`）共 **`87,939` 次状态帧比对实现 `0` 比特偏差**！
 
-### Q4：时间旅行逆向调试（Time-Travel Debugging）是如何控制内存开销的？倒退一步需要多长时间？
-**答**：我们没有采用全量内存拷贝，而是实现了 **4KiB 稀疏脏页写时差分检查点 + 精确步数前向重放**。每隔固定指令窗口拍摄快照时，仅保存相对初始基线被写脏的 4KiB 物理页帧；在内核实验负载下通常仅有栈页、页表页与少量全局数据页被修改，空间压缩比高达数十至数百倍。当用户点击 `⏪ 倒退1步` 或 `⏪ 回退至上次Trap` 时，`plan_rewind` 立即恢复距离目标最近的检查点并确定性重放最多几百条指令，宿主机响应延迟在 **1 毫秒以内**，体感完全瞬时。
+### Q4：4 发射乱序超标量引擎（`OooCoreSim`）建模了哪些关键硬件机制？为什么在 `Lab 8` 上能取得 `3.27x` 于五级流水线的加速？
+**答**：顺序流水线受困于队头阻塞与寄存器名假相关。`OooCoreSim` 完整建模了 **96 项物理寄存器重命名（PRF + RAT）**、**64 项顺序提交 ROB**、**32 项动态唤醒发射队列（IQ）** 与 **16 项加载存储队列（LSQ）**。在 `Lab 8` 上，寄存器重命名直接消除了 **`7,791` 次 `WAR/WAW` 假相关**，而 LSQ 动态地址消歧实现了 **`2,380` 次存储到加载 1 周期旁路转发（STLF Hits）**，将有效 IPC 从 `0.835` 大幅推升至 **`2.729`（`3.27x`）**。
 
-### Q5：自研 `SysC` 编译器在开启 `-O2` 多遍优化时，如何避免把串口状态轮询死循环误删，或在大栈帧下破坏寄存器？
-**答**：从两个层面严格保证：
-1. **硬件副作用屏障**：`mmio_read*`、`mmio_write*`、`csr_*`、`ecall` 与 `asm` 在三地址码 `TAC IR` 中均被标记为具有可观测硬件副作用（Volatile Side-Effect），死代码消除（DCE）与公共变换绝不跨屏障消除或合并轮询读取；
-2. **暂存器前向活性分析**：当函数栈帧达到或超过 `2048` 字节（超出 RV64 12 位立即数寻址范围）时，后端使用 `t6` 计算大偏移栈槽地址；我们的 RV64 窥孔优化器内置基本块前向活性扫描，只有证明 `t6` 在下次被覆写前绝不被读取时才折叠前置 `li t6` 指令，并通过全优化等级锁步回归测试保证 `-O0 == -O1 == -O2`。
+### Q5：自研 `SysC` 编译器的 `-O3 (RVA23)` 相比 `-O2` 做了哪些关键改进？如何保证无分支转换与窥孔优化的绝对安全性？
+**答**：`-O3` 新增了基本块局部公共子表达式消除（`pass_local_cse`）与面向 RVA23 的指令选择：将指针缩放 `base + (idx << 1/2/3)` 直接合成单条 `Zba` `sh1add/sh2add/sh3add` 指令；对无内存解引用与除零风险的纯值三元选择执行安全 `If-Conversion`，生成无分支 `Zicond`（`czero.eqz + czero.nez + or`）序列消除误预测惩罚；同时窥孔优化器内置 `t6` 暂存器前向活性扫描，且对 `mmio_*`/`csr_*` 施加硬件副作用屏障，确保 `-O0 == -O1 == -O2 == -O3` 锁步运行结果完全一致。
 
-### Q6：为什么要把 Seznec TAGE 预测器和 Chen & Baer RPT 预取器引入教学模拟器？缓存污染率是怎么算出来的？
-**答**：现代处理器早已不再使用课本上的简单 2-bit 饱和计数器。引入 TAGE（几何历史长度 `[4,12,32,96]` + 循环移位折叠哈希）能让学生直观看到长全局历史如何攻克嵌套循环与跨函数相关分支；而在硬件预取中，“盲目增大预取度反而降低性能”是体系结构经典现象——我们的 `RptPrefetcher` 内部并行维护了一个**纯按需影子基线缓存（Shadow Demand-Only Cache）**与**被预取驱逐受害者集合**，当且仅当某行被投机预取挤出缓存、后续按需访问缺失且影子缓存在同一时刻原本命中时，才精确计为一次 **Cache Pollution**。
+### Q6：时间旅行逆向调试是如何做到 `743.2x` 内存压缩比的？倒退一步需要多长时间？
+**答**：我们采用 **4KiB 稀疏脏页写时差分检查点 + 精确步数前向确定性重放**。在 `16 MiB` DRAM 的 `Lab 4` 多任务内核中采集 58 个检查点，全量拷贝需 `928 MiB`，而稀疏脏页仅记录被修改的栈页与内核数据页，总计仅占 **`1.25 MiB`（`743.2x` 压缩，节省 `99.87%` 内存）**。回退时恢复最近检查点并重放百余条指令，结合超循环引擎耗时低于 **0.1 毫秒**。
 
-### Q7：`SimProbe` 动态探针与在客户机内核里写 `printk` 有何本质区别？如何保证外部探针脚本绝对安全？
-**答**：在内核中断或自旋锁路径里加 `printk` 会消耗成百上千条客户机指令、污染 I-Cache/D-Cache 并改变时钟中断到达相位（Heisenbug）。`SimProbe` 运行于模拟器宿主侧，挂载在 `OnPc`、`OnSymbol`、`OnTrap`、`OnSyscall`、`OnTlbMiss` 事件上，**消耗 0 个客户机周期、0 字节客户机内存**。同时，加载期 `verify_bytecode` 执行类 eBPF 静态抽象解释：验证无后向跳转（DAG 控制流保证最多 $|P|$ 步必定停机）并推导每条指令的操作数栈深度上下界，从根源杜绝探针死循环或栈溢出。
+### Q7：Berkeley `Roofline` 模型与 Seznec `TAGE`、Chen & Baer `RPT` 在教学中如何形成联动闭环？
+**答**：`Roofline` 双对数图谱给出宏观瓶颈定性（例如将 `Lab 7` 定位为 `ControlStallBound` 或 `MemoryBoundDRAM`），学生随即启用 `TAGE`（压降 MPKI 至 `4.60`）或开启 `RPT` 步长预取（达到 `97.75%` 覆盖率且影子缓存核验污染率仅 `0.38%`），再次观察负载点在 `Roofline` 图上垂直向上逼近算力屋顶，形成“发现瓶颈 -> 施加微架构/编译优化 -> 定量验证收益”的科研级闭环。
 
-### Q8：Web 界面实时刷新 Sv39 页表和物理内存视图时，会不会意外置位硬件 PTE 的 `A/D` 位或消费掉 UART 接收缓冲区字符？
-**答**：绝对不会。我们在架构设计上严格分离了 **架构执行路径（Architectural Path）** 与 **无副作用内省路径（Side-Effect-Free Introspection Path）**：`SystemBus::peek_bytes` 对串口和中断控制器走专用只读快照寄存器而不触发 FIFO 弹出或 `PLIC Claim`；`inspect_sv39_page_table` 直接只读遍历物理页帧并归并连续映射区间，既不回写 `PTE.A / PTE.D` 位，也不调用 `TlbProfiler::record_tlb_lookup`，确保观测行为对模拟状态 100% 透明。
+### Q8：`SimProbe` 动态探针如何实现客户机“零扰动”并防止外部恶意字节码死循环？
+**答**：`SimProbeVm` 完全运行在宿主侧，通过 `OnPc`、`OnSymbol`、`OnTrap`、`OnSyscall`、`OnTlbMiss` 旁路采集上下文，消耗 **0 个客户机周期与 0 字节客户机内存**。加载期静态校验器 `verify_bytecode` 强制无后向跳转（DAG 控制流数学保证最多 $|P|$ 步停机）并静态推导每条指令的操作数栈深度上下界，彻底杜绝栈溢出与死循环。
 
-### Q9：项目对 openEuler 24.03 LTS 的适配有哪些实质性工程落地？能否支撑高校大规模并发实验？
-**答**：我们完成了四层深度适配：（1）依托零外部 crate 特性，在禁网沙箱中仅凭 openEuler 官方源 `dnf install rust cargo` 即可通过 `--offline` 秒级原生编译，兼容 `x86_64`、鲲鹏 `aarch64` 与 `riscv64`；（2）编写标准 `simcore.spec` 支持构建符合木兰协议规范的原生 RPM 包；（3）提供基于 `openeuler:24.03-lts` 的非特权最小化容器镜像；（4）实现宿主机 Linux `perf stat` PMU 与客户机火焰图的双层协同剖析。单个容器实例常驻内存不足 25 MiB，单台 32 核 openEuler 服务器即可轻松承载超百名学生零安装浏览器在线实验。
+### Q9：针对没有图形界面的 openEuler 远程服务器，`simcore tui` 和整个适配工程提供了怎样的体验？
+**答**：我们不仅提供离线 `--offline` 编译、标准 `simcore.spec` RPM 包、`openeuler:24.03-lts` 安全容器与宿主机 Linux `perf` 双层剖析，还专门打造了零 `ncurses` 依赖的 **`simcore tui` ANSI 多窗格终端座舱**。学生仅凭校园网纯 SSH 登录即可在一个终端窗口内同时查看寄存器、反汇编、Sv39 页表、UART 输出与 4-Wide OoO 时间轴，并直接敲击 `b` 或 `trap` 进行时间旅行逆向调试。
 
-### Q10：目前 SimCore 已经跑通八阶微内核与多核 SMP 实验，距离直接引导完整 Linux 或 openEuler RISC-V 内核还需要哪些扩展？
-**答**：当前 SimCore 已经具备引导现代 S 态内核的绝大部分核心硬件基座：包括 `RV64IMAC` 全指令集（含 16 位 RVC 与全部 22 条原子指令）、`M/S/U` 特权级与 `Sstc`、完整 `Sv39`（含 `1GiB/2MiB/4KiB` 页、`SUM`/`MXR`/`MPRV`）、`SimSBI v1.0`（`Base/TIME/IPI/RFENCE/HSM/SRST/DBCN`）、`CLINT`、`PLIC`、`16550A UART`、`VirtIO-Blk v2` 以及动态大端序 `FDT v17 (.dtb)` 生成器。下一步仅需选配扩展 `RV64FD` 双精度浮点寄存器上下文与更大物理内存映射参数，即可平滑演进至引导标准 Linux `nommu/mmu` 最小根文件系统镜像。
+### Q10：后续若向引导完整 Linux / openEuler RISC-V 内核演进，当前架构已具备哪些基础？
+**答**：当前硬件底座已高度齐备：包含 `RV64IMAC` + RVA23 `Zba/Zbb/Zicond`、`M/S/U` 特权级与 `Sstc` 直通定时器、16 项硬件 `PMP`、`Sv39`（1GiB/2MiB/4KiB 页与原子 A/D）、`SimSBI v1.0` 全扩展、`CLINT`、`PLIC`、`16550A UART`、`VirtIO-Blk v2`、**`Goldfish RTC` 实时钟** 与动态大端序 `FDT v17 (.dtb)`，加之 **`324.86 MIPS`** 的分页仿真速度，后续仅需补充 `RV64FD` 浮点扩展即可平滑引导标准 Linux 镜像。
