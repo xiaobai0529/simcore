@@ -1477,6 +1477,50 @@ impl TypeChecker {
                     ))
                 }
             }
+            IntrinsicKind::Clz
+            | IntrinsicKind::Ctz
+            | IntrinsicKind::Cpop
+            | IntrinsicKind::Rev8
+            | IntrinsicKind::OrcB => {
+                if args.len() != 1 {
+                    return Err(self.err(
+                        sp,
+                        format!("`{}` expects 1 integer argument, got {}", kind.name(), args.len()),
+                    ));
+                }
+                let t = self.check_expr(&mut args[0])?.decay();
+                if !t.is_integer() {
+                    return Err(self.err(
+                        args[0].span,
+                        format!("`{}` requires an integer operand, found `{t}`", kind.name()),
+                    ));
+                }
+                Ok(SysType::U64)
+            }
+            IntrinsicKind::Min | IntrinsicKind::Max => {
+                if args.len() != 2 {
+                    return Err(self.err(
+                        sp,
+                        format!(
+                            "`{}` expects 2 integer arguments `(a, b)`, got {}",
+                            kind.name(),
+                            args.len()
+                        ),
+                    ));
+                }
+                let a_ty = self.check_expr(&mut args[0])?.decay();
+                let b_ty = self.check_expr(&mut args[1])?.decay();
+                if !a_ty.is_integer() || !b_ty.is_integer() {
+                    return Err(self.err(
+                        sp,
+                        format!(
+                            "`{}` requires integer operands, found `{a_ty}` and `{b_ty}`",
+                            kind.name()
+                        ),
+                    ));
+                }
+                Ok(Self::common_int_type(&a_ty, &b_ty))
+            }
         }
     }
 }

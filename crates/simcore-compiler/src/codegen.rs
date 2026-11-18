@@ -127,6 +127,20 @@ fn collect_operand_vregs(ins: &TacInstr, set: &mut BTreeSet<VReg>) {
             add(lhs);
             add(rhs);
         }
+        TacInstr::ShNAdd { index, base, .. } => {
+            add(index);
+            add(base);
+        }
+        TacInstr::Select {
+            cond,
+            then_val,
+            else_val,
+            ..
+        } => {
+            add(cond);
+            add(then_val);
+            add(else_val);
+        }
         TacInstr::Load { addr, .. } | TacInstr::VolatileLoad { addr, .. } => add(addr),
         TacInstr::Store { addr, src, .. } | TacInstr::VolatileStore { addr, src, .. } => {
             add(addr);
@@ -316,7 +330,37 @@ impl<'a> FuncEmitter<'a> {
                     TacUnaryOp::Neg => self.emit_line("sub t0, zero, t0"),
                     TacUnaryOp::BitNot => self.emit_line("xori t0, t0, -1"),
                     TacUnaryOp::LogNot => self.emit_line("sltiu t0, t0, 1"),
+                    TacUnaryOp::Clz => self.emit_line("clz t0, t0"),
+                    TacUnaryOp::Ctz => self.emit_line("ctz t0, t0"),
+                    TacUnaryOp::Cpop => self.emit_line("cpop t0, t0"),
+                    TacUnaryOp::Rev8 => self.emit_line("rev8 t0, t0"),
+                    TacUnaryOp::OrcB => self.emit_line("orc.b t0, t0"),
                 }
+                self.store_vreg("t0", *dst);
+            }
+            TacInstr::ShNAdd {
+                dst,
+                shift,
+                index,
+                base,
+            } => {
+                self.load_operand(*index, "t0");
+                self.load_operand(*base, "t1");
+                self.emit_line(format!("sh{shift}add t0, t0, t1"));
+                self.store_vreg("t0", *dst);
+            }
+            TacInstr::Select {
+                dst,
+                cond,
+                then_val,
+                else_val,
+            } => {
+                self.load_operand(*then_val, "t0");
+                self.load_operand(*else_val, "t1");
+                self.load_operand(*cond, "t2");
+                self.emit_line("czero.eqz t0, t0, t2");
+                self.emit_line("czero.nez t1, t1, t2");
+                self.emit_line("or t0, t0, t1");
                 self.store_vreg("t0", *dst);
             }
             TacInstr::Cast { dst, kind, src } => {
@@ -391,6 +435,10 @@ impl<'a> FuncEmitter<'a> {
                         self.emit_line("sltu t0, t0, t1");
                         self.emit_line("xori t0, t0, 1");
                     }
+                    TacBinOp::SMin => self.emit_line("min t0, t0, t1"),
+                    TacBinOp::UMin => self.emit_line("minu t0, t0, t1"),
+                    TacBinOp::SMax => self.emit_line("max t0, t0, t1"),
+                    TacBinOp::UMax => self.emit_line("maxu t0, t0, t1"),
                 }
                 self.store_vreg("t0", *dst);
             }

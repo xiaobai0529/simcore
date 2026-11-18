@@ -21,9 +21,10 @@
 | **核心定位** | 动态二进制翻译全系统虚拟化 | RISC-V 官方黄金参考功能级 ISS | 事件驱动科研级全系统微架构模拟 | 经典五级流水线图形化汇编教学 | 高性能乱序核 RTL 与黄金模型锁步验证 | **编译 × 体系结构 × OS 全栈教学与系统剖析** |
 | **执行引擎形态** | TCG JIT 动态翻译 | C++ 解释执行 + 轻量译码缓存 | 离散事件驱动（Atomic / Minor / O3） | 单核图形步进（无特权级 MMU/OS） | Verilator RTL 仿真 + NEMU 快速参考模型 | **RV64IMAC 全系统 + Decode Cache 快路径** |
 | **锁步差分验证 (`DiffTest`)** | 需外部插件桥接，非内置锁步 | 常作为被动黄金参考端（REF） | 配置繁重，较少用于轻量自检 | 不支持 | **原生核心机制（逐退休指令比对 GPR/CSR）** | **内置 `DiffTestEngine`，首指令偏差精确定位** |
-| **RVA23 现代架构演进契合度** | 支持 RVA23 / `Sstc` / `Zicond` | 官方最快跟进标准扩展 | 逐步跟进 RVA23 Profile | 仅支持基础 RV32/64IM | 昆明湖架构全面面向 RVA23（含 `Sstc`、`Zicond`） | **状态帧与探针解耦设计，平滑兼容 `Sstc`/`Zicond` 验证** |
+| **RVA23 现代架构演进契合度** | 支持 RVA23 / `Sstc` / `Zicond` | 官方最快跟进标准扩展 | 逐步跟进 RVA23 Profile | 仅支持基础 RV32/64IM | 昆明湖架构全面面向 RVA23（含 `Sstc`、`Zicond`） | **原生支持 `Zba`/`Zbb`/`Zicond`/`Sstc` 与 `-O3` 编译生成** |
 | **分支预测建模深度** | 无（仅宿主 CPU 硬件预测） | 无微架构预测器 | 支持 Tournament / LTAGE / TAGE-SC-L | 仅静态预测或简单 2-bit 表 | RTL 级高精度多级 BPU（FTB + TAGE-SC） | **内置 Seznec TAGE（基础表 + 4 几何历史折叠哈希表）** |
 | **硬件数据预取与污染量化** | 无硬件预取模拟 | 仅基础缓存命中计数 | 支持 Stride / Tagged / AMPM（配置重） | 基础 Cache 视图，无预取状态机 | RTL 级 SMS / Stride / Stream 预取器 | **内置 Chen & Baer 四状态 RPT + 覆盖率/污染率模型** |
+| **Roofline 算力与带宽瓶颈建模** | 无（需外部 `perf`/Advisor 采样） | 不支持周期与带宽建模 | 需离线脚本后处理统计文件 | 不支持 | 需结合性能计数器手工拟合 | **内置多级 Berkeley Roofline 分析器与双对数 `<svg>` 绘图** |
 | **非侵入式动态内核探针** | C 语言 TCG Plugin（需编译 `.so`） | 仅文本指令日志导出 | Python ProbePoint（宿主耦合深） | 不支持 OS 内核语义追踪 | Chisel DB / 波形导出（GB 级开销） | **内置类 eBPF 安全字节码探针虚拟机 `SimProbe`** |
 | **流水线标准追踪与可视化** | 需手写插件转换伪流水线时序 | 不支持周期级流水线阶段 | 支持 `O3PipeView`（需脚本转换） | 内置画布，但不支持大轨迹离线分析 | 支持导出波形与流水线提交日志 | **原生导出 `Kanata\t0004` 标准轨迹，直连 Konata** |
 | **内存安全与部署复杂度** | C 代码库庞大，插件含裸指针 | C++ 编译依赖工具链 | C++/Python 混合构建耗时长 | Qt/Wasm 桌面应用 | 依赖 Verilator/VCS 与跨语言动态库 | **纯 Safe Rust 零外部依赖，单二进制开箱即用** |
@@ -37,7 +38,7 @@
 
 ---
 
-## 三、四大前沿子系统算法原理与微架构设计
+## 三、五大前沿子系统算法原理与微架构设计
 
 ```mermaid
 flowchart TB
@@ -45,12 +46,13 @@ flowchart TB
         EXEC["指令退休与访存事件流<br/>(PC / GPR / CSR / Effective Addr / Pipeline Lifecycle)"]
     end
 
-    subgraph Frontier["crates/simcore-frontier 四大前沿引擎"]
+    subgraph Frontier["crates/simcore-frontier 五大前沿引擎"]
         TAGE["1. Seznec TAGE 分支预测器<br/>Bimodal T0 + 4 几何历史表 L=[4,12,32,96]<br/>循环移位折叠哈希 + 3b ctr + 2b u 老化"]
         RPT["2. Chen & Baer RPT 硬件预取器<br/>PC 索引四状态机 (Init/Transient/Steady/NoPred)<br/>多预取度 Stride + 准确率/覆盖率/缓存污染量化"]
         DIFF["3. XiangShan/NEMU 风格 DiffTest<br/>逐退休指令锁步比对 ArchStateFrame<br/>指令环形缓冲回溯 + 单比特偏差诊断报告"]
         PROBE["4a. SimProbe 安全探针虚拟机<br/>静态栈深度与有界步数验证<br/>CounterMap + 64 桶 Log2 延迟直方图"]
         KANATA["4b. Kanata v0004 流水线追踪器<br/>IF/ID/EX/MEM/WB 阶段与 Stall/Flush 标注<br/>兼容开源 Konata 超标量可视化器"]
+        ROOF["5. Berkeley Roofline 瓶颈剖析器<br/>L1/L2/DRAM 带宽屋顶与脊点计算<br/>五维瓶颈分类 + 独立双对数 SVG 绘图"]
     end
 
     EXEC --> TAGE
@@ -58,6 +60,7 @@ flowchart TB
     EXEC --> DIFF
     EXEC --> PROBE
     EXEC --> KANATA
+    EXEC --> ROOF
 ```
 
 ### 3.1 Seznec TAGE（TAgged GEometric History Length）分支预测器
@@ -151,14 +154,107 @@ stateDiagram-v2
 
 ---
 
-## 四、参考文献与代表性开源系统
+### 3.5 Berkeley Roofline 多级存储与算力界限剖析器（`roofline.rs`）
+
+为了将微架构周期统计（IPC、缓存缺失、分支停顿）映射为直观的软硬件协同优化指南，`simcore-frontier::roofline` 实现了加州大学伯克利分校 Samuel Williams、Andrew Waterman 与 David Patterson（*Communications of the ACM*, 2009）提出的 **Roofline 性能界限模型**，并扩展为覆盖 **L1 / L2 / DRAM 三级带宽斜屋顶（Hierarchical Bandwidth Ceilings）** 的周期精确形式。
+
+#### （1）操作强度、脊点（Ridge Point）与多级性能上界方程
+
+对于退休操作总数为 $N_{\text{ops}}$、访存字节流量为 $N_{\text{bytes}}$、总耗时周期数为 $C$ 的内核或基准测试负载，定义其**操作强度（Operational Intensity）** $I$ 与**实测吞吐率（Attained Performance）** $P$ 为：
+
+$$I = \frac{N_{\text{ops}}}{N_{\text{bytes}}} \quad (\text{Ops/Byte}), \qquad P = \frac{N_{\text{ops}}}{C} \quad (\text{Ops/Cycle})$$
+
+设处理器理论峰值发射/运算吞吐率为 $\pi_{\text{peak}}$（如单发射五级流水线为 $1.0\ \text{ops/cycle}$，4 发射乱序超标量核为 $4.0\ \text{ops/cycle}$），各级存储层次的峰值带宽分别为 $B_{\text{L1}} \ge B_{\text{L2}} \ge B_{\text{DRAM}}$（单位 $\text{Bytes/Cycle}$）。在双对数坐标系 $(\log_2 I, \log_2 P)$ 下，斜率为 1 的存储带宽屋顶与水平算力屋顶交汇于各存储层级的**脊点（Ridge Point）**：
+
+$$P_{\text{bound}}^{(m)}(I) = \min\!\big(\pi_{\text{peak}},\ B_{m} \cdot I\big), \qquad I_{\text{ridge}}^{(m)} = \frac{\pi_{\text{peak}}}{B_{m}}, \quad m \in \{\text{L1}, \text{L2}, \text{DRAM}\}$$
+
+脊点 $I_{\text{ridge}}^{(\text{DRAM})}$ 刻画了工作集驻留主存时跑满处理器算力所需的最低操作强度：当 $I_{\text{ridge}}$ 较大时，硬件属于“算力充裕但带宽饥渴”形态，亟需硬件步长预取（RPT）与缓存分块优化；当 $I_{\text{ridge}}$ 较小时，中等强度的内核即可触及发射宽度上限。
+
+#### （2）五维瓶颈自动归因与双对数 `<svg>` 可视化引擎
+
+`RooflineModel` 根据负载坐标 $(I, P)$ 与各级屋顶的相对几何位置，自动完成精细化瓶颈分类并给出编译器/微架构优化建议：
+
+- **`MemoryBoundDRAM`**：位于主存脊点左侧（$I < I_{\text{ridge}}^{(\text{DRAM})}$）且吞吐率受限于 $B_{\text{DRAM}} \cdot I$ 斜线，表明工作集穿透缓存直击 DRAM，建议开启 **RPT 多度硬件步长预取**或执行循环分块（Loop Tiling）。
+- **`MemoryBoundL2` / `MemoryBoundL1`**：虽处于低操作强度区间，但因缓存命中使实测吞吐率显著超越 DRAM 屋顶（$\text{pct\_of\_dram\_roofline} > 100\%$），最终受限于 L2 带宽或 L1 读写端口吞吐，建议采用 **RVA23 `Zba` 变址寻址指令**减少地址计算开销或合并窄位宽访存。
+- **`ComputeBound`**：位于主存脊点右侧（$I \ge I_{\text{ridge}}^{(\text{DRAM})}$）且接近水平算力屋顶 $\pi_{\text{peak}}$，受限于发射宽度或功能部件数量，适合启用 **4 发射乱序执行（OoO）** 与 **`Zbb` 位操作指令**压降动态指令数。
+- **`ControlStallBound`**：操作强度充足（$I \ge I_{\text{ridge}}^{(\text{DRAM})}$，非访存带宽受限），但实测 IPC 远低于峰值算力屋顶（$< 45\%\ \pi_{\text{peak}}$），揭示流水线正遭受严重的分支误预测冲刷或串行数据相关停顿，应联合启用 **Seznec TAGE 分支预测器**与编译器 **`Zicond` 无分支条件选择代码生成**。
+
+模块内置零外部依赖的纯 Rust 矢量绘图函数 `render_roofline_svg`，直接生成深色暖调科研座舱风格（Dark/Warm Cockpit）的独立 `<svg>` 双对数图谱，包含 $2^k$ 网格刻度、三级带宽斜屋顶、脊点虚线锚点、负载到屋顶的余量垂线（Headroom Drop-Line）以及精确悬浮提示框（`<title>` Tooltip）。
+
+---
+
+## 四、现代 RISC-V RVA23 架构扩展与乱序超标量协同机理
+
+为了打通从编译器后端优化（`SysC -O3`）、指令集编码（`simcore-isa`）到乱序微架构时序（`simcore-pipeline`）与瓶颈分析（`simcore-frontier`）的完整链条，本节系统梳理现代高性能 RISC-V 处理器的四项核心演进技术。
+
+```mermaid
+flowchart LR
+    subgraph ISA_Compiler["RVA23 编译与指令集层"]
+        ZBA["Zba 地址生成扩展<br/>(sh1add / sh2add / sh3add)"]
+        ZBB["Zbb 基础位操作扩展<br/>(clz / ctz / cpop / rev8 / min / max)"]
+        ZICOND["Zicond 无分支条件操作<br/>(czero.eqz / czero.nez)"]
+        SSTC["Sstc 监管态定时器比较<br/>(stimecmp 直通触发 STIP)"]
+    end
+
+    subgraph Frontend["超标量前端与融合译码"]
+        FUSION["宏操作融合 Macro-Op Fusion<br/>(lui+addi / auipc+jalr / slli+add)"]
+        TAGE2["Seznec TAGE 几何历史预测<br/>消除长相关控制流冲刷"]
+    end
+
+    subgraph Backend_OoO["4-Wide 乱序超标量后端 (OoO)"]
+        RENAME["RAT + PRF 物理寄存器重命名<br/>消除 WAR / WAW 假相关"]
+        ROB_IQ["动态发射队列 IQ + 顺序提交 ROB<br/>精确异常与高指令级并行度"]
+        LSQ_STLF["LSQ 存储到加载转发 (STLF)<br/>1 周期旁路命中在途 Store 数据"]
+    end
+
+    ZBA --> FUSION
+    ZBB --> RENAME
+    ZICOND --> TAGE2
+    FUSION --> RENAME
+    TAGE2 --> ROB_IQ
+    RENAME --> ROB_IQ
+    ROB_IQ --> LSQ_STLF
+```
+
+### 4.1 RVA23 核心扩展深度解析：`Zba`、`Zbb`、`Zicond` 与 `Sstc`
+
+RISC-V **RVA22 / RVA23 Application Profile** 将原本分散的标量位操作、条件执行与特权中断扩展纳入应用级处理器必选基线，显著缩小了精简指令集与复杂指令集在动态指令数（Dynamic Instruction Count）上的差距：
+
+| 标准扩展 | 代表性指令集 | 微架构与操作系统协同收益 |
+| :--- | :--- | :--- |
+| **`Zba`（地址生成）** | `sh1add`, `sh2add`, `sh3add`, `add.uw`, `slli.uw` | 将数组/页表项索引中的 `slli rd, idx, 2/3` + `add rd, base, rd` 两步数据相关链折叠为**单条单周期变址加法指令**，降低寄存器压力与发射槽占用。 |
+| **`Zbb`（基础位操作）** | `clz`, `ctz`, `cpop`, `min[u]`, `max[u]`, `rev8`, `orc.b`, `andn`, `orn`, `xnor`, `rol/ror` | 内核伙伴系统（Buddy Allocator）空闲阶搜索依赖 `clz/ctz`，网络字节序转换依赖 `rev8`，字符串零字节扫描依赖 `orc.b`，单指令替代十余条移位循环。 |
+| **`Zicond`（整数条件清零）** | `czero.eqz rd, rs1, rs2`<br/>`czero.nez rd, rs1, rs2` | 采用纯三操作数整数编码（不污染条件码标志寄存器），编译器可将三元表达式 `cond ? a : b` 编译为无分支的 `czero.eqz` + `czero.nez` + `or` 序列，**彻底根除不可预测数据相关分支引发的流水线误预测冲刷惩罚**。 |
+| **`Sstc`（监管态时钟中断）** | `stimecmp` CSR（`0x14D`） | 允许 S-Mode 操作系统内核直接写 `stimecmp` 设定下一次时钟中断阈值，硬件在 `time >= stimecmp` 时直接置位 `mip.STIP`，**省去每次滴答陷入 M-Mode SBI 固件转发的两轮特权级上下文切换开销**。 |
+
+### 4.2 乱序超标量微架构：PRF 重命名、ROB 顺序提交与 LSQ 存储到加载转发（STLF）
+
+顺序流水线（In-Order Pipeline）一旦遭遇长延迟缓存缺失或多周期乘除法，后续算术无关指令也会在译码/发射级被连带阻塞（Head-of-Line Blocking）。以开源 **UC Berkeley BOOM** 与 **香山（昆明湖）** 为代表的现代超标量乱序（Out-of-Order, OoO）核通过三大核心硬件结构突破顺序瓶颈：
+
+1. **寄存器别名表（RAT）与物理寄存器堆（PRF）重命名**：将 32 个架构整数寄存器动态映射至更大规模（如 96～192 项）的物理寄存器堆，每次指令写目标寄存器均分配全新空闲物理寄存器，从根源上**完全消除写后读之外的假数据相关（WAR 反相关与 WAW 输出相关）**，释放循环展开后的跨迭代指令级并行度（ILP）。
+2. **动态发射队列（Issue Queue, IQ）与重排序缓冲区（Reorder Buffer, ROB）**：指令按程序序进入 ROB 占位并投入 IQ；一旦源物理寄存器就绪即通过唤醒与选择逻辑（Wakeup & Select）乱序派发至多组 ALU / MDU / LSU 功能部件并发执行，最终由 ROB 头部按严格程序序退休（In-Order Commit），兼顾高吞吐率与 RISC-V 精确异常/中断语义（可在任意异常点精准回滚投机状态并与 `DiffTest` 对齐）。
+3. **加载存储队列（LSQ）与存储到加载转发（Store-to-Load Forwarding, STLF）**：在函数栈帧保存恢复、结构体字段传递及编译器寄存器溢出（Spill/Reload）热点中，年轻的 `Load` 指令极易读取尚驻留在 Store Buffer 中未写入 L1 数据缓存的年长 `Store` 地址。LSQ 通过动态地址消歧（Memory Disambiguation）匹配到相同地址的在途年长 `Store` 后，直接以 **1 周期低延迟旁路将数据转发给 `Load`（STLF Hit）**，规避等待 Store 退休写穿缓存的漫长停顿。
+
+### 4.3 RISC-V 宏操作融合（Macro-Op Fusion）设计哲学
+
+针对学术界关于“精简指令集固定 32 位定长编码是否导致动态指令数膨胀”的经典争论，Christopher Celio、Andrew Waterman、David Patterson 与 Krste Asanović（UC Berkeley, 2016）以 **BOOM 乱序处理器**为载体系统论证了 **宏操作融合（Macro-Op Fusion）** 的微架构路径：
+
+- **前端识别与单宏操作合并**：超标量取指/译码前端在不改变公开 ISA 规范与二进制兼容性的前提下，检测相邻的惯用指令对——如 32 位立即数加载 `lui rd, imm20` + `addi rd, rd, imm12`、PC 相对远跳转 `auipc ra, imm20` + `jalr ra, imm12(ra)`、变址访存 `add rd, base, offset` + `ld rd, 0(rd)` 以及清高位扩展 `slli rd, rs1, 32` + `srli rd, rd, 32`——并将其融合为**单条内部微架构宏指令（1 Macro-Op）**送入重命名、ROB 与 IQ。
+- **与 RVA23 扩展的正交演进**：对于静态可由编译器直接生成的常见模式（如 `Zba` 的 `sh2add`/`sh3add` 与 `slli.uw`），RVA23 将其固化为标准单指令以直接缩减静态代码体积与 I-Cache 占用；而对于跨 32 位立即数上限的大常数构造与位置无关寻址（PIC `auipc + ld/addi`），硬件宏操作融合则继续在微架构前端透明消除额外 ROB 槽位占用，实现了**简洁正交 ISA、优化编译器与超标量微架构的三方共赢**。
+
+---
+
+## 五、参考文献与代表性开源系统
 
 1. André Seznec and Pierre Michaud, *"A case for (partially) TAgged GEometric history length branch prediction,"* Journal of Instruction-Level Parallelism (JILP), Vol. 8, 2006.
 2. André Seznec, *"A new case for the TAGE branch predictor,"* in Proceedings of the 44th Annual IEEE/ACM International Symposium on Microarchitecture (MICRO-44), 2011.
 3. Tien-Fu Chen and Jean-Loup Baer, *"Effective hardware-based data prefetching for high-performance processors,"* IEEE Transactions on Computers, Vol. 44, No. 5, pp. 609–623, May 1995.
 4. Santhosh Srinath, Onur Mutlu, Hyesoon Kim, and Yale N. Patt, *"Feedback directed prefetching: Improving the performance and bandwidth-efficiency of hardware prefetchers,"* in IEEE 13th International Symposium on High Performance Computer Architecture (HPCA), 2007.
-5. Yinan Xu et al., *"Towards Developing High Performance RISC-V Processors Using Agile Methodology,"* in Proceedings of the 55th IEEE/ACM International Symposium on Microarchitecture (MICRO-55), 2022. (XiangShan & NEMU DiffTest Framework).
-6. RISC-V International, *"RISC-V RVA23 Profiles Specification (including Sstc and Zicond standard extensions),"* Ratified Specification, 2024.
-7. Brendan Gregg, *"BPF Performance Tools: Linux System and Application Observability,"* Addison-Wesley Professional, 2019. (`bpftrace` & `log2` Histograms).
-8. Ryota Shioya, *"Konata: Instruction Pipeline Visualizer and Kanata 0004 File Format Specification,"* Open-Source Processor Architecture Visualization Project (Onikiri2 / Konata).
-9. Morten Borup Petersen, *"Ripes: A Visual Computer Architecture Simulator,"* in ACM/IEEE Workshop on Computer Architecture Education (WCAE), 2021.
+5. Samuel Williams, Andrew Waterman, and David Patterson, *"Roofline: An insightful visual performance model for multicore architectures,"* Communications of the ACM, Vol. 52, No. 4, pp. 65–76, April 2009.
+6. Christopher Celio, Palmer Dabbelt, David A. Patterson, and Krste Asanović, *"The Renewed Case for the Reduced Instruction Set Computer: Avoiding ISA Bloat with Macro-Op Fusion for RISC-V,"* Technical Report UCB/EECS-2016-130, University of California, Berkeley, 2016.
+7. Christopher Celio, David A. Patterson, and Krste Asanović, *"The Berkeley Out-of-Order Machine (BOOM): An Industry-Competitive, Synthesizable, Parameterized RISC-V Processor,"* Technical Report UCB/EECS-2015-167, UC Berkeley, 2015.
+8. Yinan Xu et al., *"Towards Developing High Performance RISC-V Processors Using Agile Methodology,"* in Proceedings of the 55th IEEE/ACM International Symposium on Microarchitecture (MICRO-55), 2022. (XiangShan & NEMU DiffTest Framework).
+9. RISC-V International, *"RISC-V RVA23 Profiles Specification (incorporating Zba, Zbb, Zbs, Zicond, and Sstc standard extensions),"* Ratified Specification, 2024.
+10. Brendan Gregg, *"BPF Performance Tools: Linux System and Application Observability,"* Addison-Wesley Professional, 2019. (`bpftrace` & `log2` Histograms).
+11. Ryota Shioya, *"Konata: Instruction Pipeline Visualizer and Kanata 0004 File Format Specification,"* Open-Source Processor Architecture Visualization Project (Onikiri2 / Konata).
+12. Morten Borup Petersen, *"Ripes: A Visual Computer Architecture Simulator,"* in ACM/IEEE Workshop on Computer Architecture Education (WCAE), 2021.

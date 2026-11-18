@@ -492,13 +492,42 @@ impl Lab8Vm {
                 let csr = Self::parse_num(ops[1]).unwrap() as u16;
                 self.regs[rd] = self.read_csr(csr);
             }
+            "sh1add" | "sh2add" | "sh3add" => {
+                let (rd, r1, r2) = (
+                    Self::reg_idx(ops[0]),
+                    Self::reg_idx(ops[1]),
+                    Self::reg_idx(ops[2]),
+                );
+                let sh = match mnem {
+                    "sh1add" => 1,
+                    "sh2add" => 2,
+                    _ => 3,
+                };
+                self.regs[rd] = self.regs[r2].wrapping_add(self.regs[r1].wrapping_shl(sh));
+            }
+            "czero.eqz" => {
+                let (rd, r1, r2) = (
+                    Self::reg_idx(ops[0]),
+                    Self::reg_idx(ops[1]),
+                    Self::reg_idx(ops[2]),
+                );
+                self.regs[rd] = if self.regs[r2] == 0 { 0 } else { self.regs[r1] };
+            }
+            "czero.nez" => {
+                let (rd, r1, r2) = (
+                    Self::reg_idx(ops[0]),
+                    Self::reg_idx(ops[1]),
+                    Self::reg_idx(ops[2]),
+                );
+                self.regs[rd] = if self.regs[r2] != 0 { 0 } else { self.regs[r1] };
+            }
             other => panic!("unsupported instruction `{other}` in Lab8 VM"),
         }
     }
 }
 
 #[test]
-fn test_lab8_sysc_shell_compiles_and_runs_o0_o1_o2() {
+fn test_lab8_sysc_shell_compiles_and_runs_o0_o1_o2_o3() {
     let dir = lab8_dir();
     let kernel_path = dir.join("kernel.sc");
     let toml_path = dir.join("lab.toml");
@@ -515,22 +544,27 @@ fn test_lab8_sysc_shell_compiles_and_runs_o0_o1_o2() {
     let o0 = compile(&source, &CompileOptions::bare_metal(0)).expect("Lab8 -O0 compile");
     let o1 = compile(&source, &CompileOptions::bare_metal(1)).expect("Lab8 -O1 compile");
     let o2 = compile(&source, &CompileOptions::bare_metal(2)).expect("Lab8 -O2 compile");
+    let o3 = compile(&source, &CompileOptions::bare_metal(3)).expect("Lab8 -O3 compile");
 
-    // 验证多级优化流水线显著精简 TAC 指令数与生成的 RV64 汇编行数
+    // 验证多级优化流水线单调递减精简 TAC 指令数与生成的 RV64/RVA23 汇编行数
     assert!(
-        o2.stats.ir_instrs_after < o1.stats.ir_instrs_after
+        o3.stats.ir_instrs_after < o2.stats.ir_instrs_after
+            && o2.stats.ir_instrs_after < o1.stats.ir_instrs_after
             && o1.stats.ir_instrs_after < o0.stats.ir_instrs_after,
-        "expected strict IR reduction O2 ({}) < O1 ({}) < O0 ({})",
+        "expected strict IR reduction O3 ({}) < O2 ({}) < O1 ({}) < O0 ({})",
+        o3.stats.ir_instrs_after,
         o2.stats.ir_instrs_after,
         o1.stats.ir_instrs_after,
         o0.stats.ir_instrs_after
     );
-    assert!(o2.stats.asm_lines < o0.stats.asm_lines);
+    assert!(o3.stats.asm_lines < o2.stats.asm_lines && o2.stats.asm_lines < o0.stats.asm_lines);
+    assert!(o3.assembly.contains("sh2add ") && o3.assembly.contains("sh3add "));
+    assert!(o3.assembly.contains("czero.eqz ") && o3.assembly.contains("czero.nez "));
     assert!(o2.ast_summary.contains("struct DiagRecord (size=16B, align=8B)"));
     assert!(o2.ast_summary.contains("struct ShellContext (size=32B, align=8B)"));
 
-    // 端到端执行 -O0, -O1, -O2 机器指令流，验证全部以 exit_code = 0 停机并输出完全一致的通关横幅
-    for (level, out) in [(0, &o0), (1, &o1), (2, &o2)] {
+    // 端到端执行 -O0, -O1, -O2, -O3 机器指令流，验证全部以 exit_code = 0 停机并输出完全一致的通关横幅
+    for (level, out) in [(0, &o0), (1, &o1), (2, &o2), (3, &o3)] {
         assert!(out.assembly.contains("_start:"));
         let vm = Lab8Vm::execute(&out.assembly);
         assert!(vm.halted, "Lab8 -O{level} did not reach ebreak within budget");

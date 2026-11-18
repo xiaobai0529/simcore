@@ -20,6 +20,11 @@
 //!    Guaranteed-terminating static-verified kernel probe bytecode VM rendering `bpftrace`-style
 //!    64-bucket `log2` latency histograms, paired with a standard `Kanata\t0004` pipeline trace
 //!    exporter directly compatible with the **Konata** superscalar pipeline visualizer.
+//! 5. **[`roofline`] — Berkeley Roofline Performance & Bottleneck Analyzer + `<svg>` Plotter**:
+//!    Multi-ceiling (`L1` / `L2` / `DRAM` bandwidth + Peak Compute) log-log performance model
+//!    computing Operational Intensity (`ops/byte`), Ridge Points, and bottleneck classifications
+//!    (`MemoryBoundL1`, `MemoryBoundL2`, `MemoryBoundDRAM`, `ComputeBound`, `ControlStallBound`)
+//!    with standalone dark/warm `<svg>` visualization.
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
@@ -27,6 +32,7 @@
 pub mod difftest;
 pub mod kanata;
 pub mod prefetcher;
+pub mod roofline;
 pub mod simprobe;
 pub mod tage;
 
@@ -41,6 +47,10 @@ pub use kanata::{
 pub use prefetcher::{
     NextLinePolicy, PrefetchAccessOutcome, PrefetchConfig, PrefetchStats, RptEntry, RptPrefetcher,
     RptState,
+};
+pub use roofline::{
+    render_roofline_svg, BottleneckKind, RooflineCeilings, RooflineModel, WorkloadAnalysis,
+    WorkloadPoint,
 };
 pub use simprobe::{
     verify_bytecode, CounterMap, Log2LatencyHistogram, ProbeAttachPoint, ProbeContext, ProbeOp,
@@ -141,5 +151,18 @@ mod integration_tests {
 
         let parsed_kanata = parse_kanata_v0004(&kanata.export()).unwrap();
         assert_eq!(parsed_kanata.retired_count, 256);
+
+        // Feed the simulated uncached DRAM page-clear workload into the Berkeley Roofline Model!
+        let mut roofline = RooflineModel::new(RooflineCeilings::ooo_4wide());
+        let mem_analysis = roofline.add_workload(WorkloadPoint::new(
+            "clear_page_loop",
+            instret,
+            256 * 64,
+            cycle * 8, // Uncached DRAM write stream (`P = 0.125 ops/cyc == dram_ceil`)
+        ));
+        assert_eq!(mem_analysis.bottleneck, BottleneckKind::MemoryBoundDRAM);
+
+        let svg = render_roofline_svg(&roofline, "SimCore Wave-4 Frontier Roofline");
+        assert!(svg.contains("<svg") && svg.contains("clear_page_loop"));
     }
 }

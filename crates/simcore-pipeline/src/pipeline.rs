@@ -104,7 +104,7 @@ impl OpClass {
     }
 
     #[inline]
-    fn is_serializing(&self) -> bool {
+    pub(crate) fn is_serializing(&self) -> bool {
         matches!(self, OpClass::Csr | OpClass::FenceFlush)
     }
 
@@ -255,6 +255,15 @@ impl TraceInstr {
             class: OpClass::Div,
             extra_mem_stall: 0,
         }
+    }
+
+    /// Pairs this [`TraceInstr`] with an effective memory address (`Some(addr)`) for
+    /// [`crate::ooo::OooCoreSim::retire_trace_mem`] / [`crate::ooo::compare_microarchitectures_mem`],
+    /// preserving 100% struct-literal compatibility for `TraceInstr`.
+    ///
+    /// 为指令附加访存物理/虚拟地址元数据，用于四发射乱序核 LSQ Store-to-Load Forwarding 分析。
+    pub fn with_mem_addr(self, addr: u64) -> (Self, Option<u64>) {
+        (self, Some(addr))
     }
 }
 

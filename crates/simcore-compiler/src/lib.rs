@@ -103,7 +103,7 @@ impl std::error::Error for CompileError {}
 /// SysC 编译器配置选项 / SysC compilation options.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CompileOptions {
-    /// 优化等级：`0` (`-O0` 无优化)、`1` (`-O1` 基础局部优化)、`2` (`-O2` 多遍不动点全局优化 + 完整窥孔优化)
+    /// 优化等级：`0` (`-O0` 无优化)、`1` (`-O1` 基础局部优化)、`2` (`-O2` 多遍不动点 RV64IMAC 全局优化)、`3` (`-O3` RVA23 `Zba`+`Zbb`+`Zicond`+`CSE` 前沿优化后端)
     pub opt_level: u8,
     /// 是否在 `.text` 起始处生成裸机启动引导头 `_start:`（设置 `sp = stack_top`，调用 `main` 后执行 `ebreak`）
     pub emit_boot_header: bool,
@@ -897,8 +897,8 @@ mod tests {
             let mut data_cursor: usize = 0x0004_0000; // `.data` placed at 0x8004_0000
             let mut pending_relocs: Vec<(usize, String)> = Vec::new();
 
-            for raw in asm.lines() {
-                let line = raw.split('#').next().unwrap_or("").trim();
+        for raw in asm.lines() {
+            let line = Self::strip_comment_quote_aware(raw).trim();
                 if line.is_empty() {
                     continue;
                 }
@@ -1017,6 +1017,29 @@ mod tests {
                 "t6" | "x31" => 31,
                 other => panic!("unsupported register `{other}` in test VM"),
             }
+        }
+
+        fn strip_comment_quote_aware(s: &str) -> &str {
+            let mut in_quotes = false;
+            let mut escaped = false;
+            for (idx, ch) in s.char_indices() {
+                if escaped {
+                    escaped = false;
+                    continue;
+                }
+                if ch == '\\' && in_quotes {
+                    escaped = true;
+                    continue;
+                }
+                if ch == '"' {
+                    in_quotes = !in_quotes;
+                    continue;
+                }
+                if ch == '#' && !in_quotes {
+                    return &s[..idx];
+                }
+            }
+            s
         }
 
         fn parse_num(s: &str) -> Option<i64> {
@@ -1268,6 +1291,94 @@ mod tests {
                     self.regs[rd] = pc + 4;
                     *next_pc = *labels.get(ops[1]).expect("jal label");
                 }
+                "sh1add" | "sh2add" | "sh3add" => {
+                    let (rd, r1, r2) = (
+                        Self::reg_idx(ops[0]),
+                        Self::reg_idx(ops[1]),
+                        Self::reg_idx(ops[2]),
+                    );
+                    let sh = match mnem {
+                        "sh1add" => 1,
+                        "sh2add" => 2,
+                        _ => 3,
+                    };
+                    self.regs[rd] = self.regs[r2].wrapping_add(self.regs[r1].wrapping_shl(sh));
+                }
+                "czero.eqz" => {
+                    let (rd, r1, r2) = (
+                        Self::reg_idx(ops[0]),
+                        Self::reg_idx(ops[1]),
+                        Self::reg_idx(ops[2]),
+                    );
+                    self.regs[rd] = if self.regs[r2] == 0 { 0 } else { self.regs[r1] };
+                }
+                "czero.nez" => {
+                    let (rd, r1, r2) = (
+                        Self::reg_idx(ops[0]),
+                        Self::reg_idx(ops[1]),
+                        Self::reg_idx(ops[2]),
+                    );
+                    self.regs[rd] = if self.regs[r2] != 0 { 0 } else { self.regs[r1] };
+                }
+                "clz" => {
+                    let (rd, rs) = (Self::reg_idx(ops[0]), Self::reg_idx(ops[1]));
+                    self.regs[rd] = self.regs[rs].leading_zeros() as u64;
+                }
+                "ctz" => {
+                    let (rd, rs) = (Self::reg_idx(ops[0]), Self::reg_idx(ops[1]));
+                    self.regs[rd] = self.regs[rs].trailing_zeros() as u64;
+                }
+                "cpop" => {
+                    let (rd, rs) = (Self::reg_idx(ops[0]), Self::reg_idx(ops[1]));
+                    self.regs[rd] = self.regs[rs].count_ones() as u64;
+                }
+                "rev8" => {
+                    let (rd, rs) = (Self::reg_idx(ops[0]), Self::reg_idx(ops[1]));
+                    self.regs[rd] = self.regs[rs].swap_bytes();
+                }
+                "orc.b" => {
+                    let (rd, rs) = (Self::reg_idx(ops[0]), Self::reg_idx(ops[1]));
+                    let v = self.regs[rs];
+                    let mut acc = 0u64;
+                    for b in 0..8 {
+                        if ((v >> (b * 8)) & 0xFF) != 0 {
+                            acc |= 0xFFu64 << (b * 8);
+                        }
+                    }
+                    self.regs[rd] = acc;
+                }
+                "min" => {
+                    let (rd, r1, r2) = (
+                        Self::reg_idx(ops[0]),
+                        Self::reg_idx(ops[1]),
+                        Self::reg_idx(ops[2]),
+                    );
+                    self.regs[rd] = ((self.regs[r1] as i64).min(self.regs[r2] as i64)) as u64;
+                }
+                "minu" => {
+                    let (rd, r1, r2) = (
+                        Self::reg_idx(ops[0]),
+                        Self::reg_idx(ops[1]),
+                        Self::reg_idx(ops[2]),
+                    );
+                    self.regs[rd] = self.regs[r1].min(self.regs[r2]);
+                }
+                "max" => {
+                    let (rd, r1, r2) = (
+                        Self::reg_idx(ops[0]),
+                        Self::reg_idx(ops[1]),
+                        Self::reg_idx(ops[2]),
+                    );
+                    self.regs[rd] = ((self.regs[r1] as i64).max(self.regs[r2] as i64)) as u64;
+                }
+                "maxu" => {
+                    let (rd, r1, r2) = (
+                        Self::reg_idx(ops[0]),
+                        Self::reg_idx(ops[1]),
+                        Self::reg_idx(ops[2]),
+                    );
+                    self.regs[rd] = self.regs[r1].max(self.regs[r2]);
+                }
                 other => panic!("unsupported mnemonic `{other}` in test VM"),
             }
         }
@@ -1478,7 +1589,7 @@ mod tests {
             out_o2.assembly
         );
 
-        for opt in [0, 1, 2] {
+        for opt in [0, 1, 2, 3] {
             let out = compile(src, &CompileOptions::bare_metal(opt)).unwrap();
             let vm = MiniRv64Vm::run_asm(&out.assembly);
             // buf[0] = 15, buf[505] = 30 -> mix(15, 30) = 15 * 3 + 30 = 75
@@ -1486,6 +1597,266 @@ mod tests {
                 vm.regs[10], 75,
                 "2048-byte stack frame execution mismatch at -O{opt}"
             );
+        }
+    }
+
+    #[test]
+    fn test_38_o3_rva23_zba_scaled_indexing_sh1add_sh2add_sh3add() {
+        let src = r#"
+            u64 gather_scaled(u16* h, u32* w, u64* d, int idx) {
+                return (u64)h[idx] + (u64)w[idx] + d[idx];
+            }
+
+            int main() {
+                u16 halfs[4] = {10, 20, 30, 40};
+                u32 words[4] = {100, 200, 300, 400};
+                u64 dwords[4] = {1000, 2000, 3000, 4000};
+                return (int)gather_scaled(halfs, words, dwords, 2);
+            }
+        "#;
+
+        let o2 = compile(src, &CompileOptions::bare_metal(2)).unwrap();
+        let o3 = compile(src, &CompileOptions::bare_metal(3)).unwrap();
+
+        // -O2 严格保持纯 RV64IMAC 指令（slli + add），绝不产生 Zba 指令
+        assert!(!o2.assembly.contains("sh1add"));
+        assert!(!o2.assembly.contains("sh2add"));
+        assert!(!o2.assembly.contains("sh3add"));
+
+        // -O3 生成 RVA23 Zba `sh1add` / `sh2add` / `sh3add` 并精简指令数
+        assert!(o3.assembly.contains("sh1add "), "missing sh1add:\n{}", o3.assembly);
+        assert!(o3.assembly.contains("sh2add "), "missing sh2add:\n{}", o3.assembly);
+        assert!(o3.assembly.contains("sh3add "), "missing sh3add:\n{}", o3.assembly);
+        assert!(
+            o3.stats.ir_instrs_after < o2.stats.ir_instrs_after,
+            "expected O3 IR ({}) < O2 IR ({})",
+            o3.stats.ir_instrs_after,
+            o2.stats.ir_instrs_after
+        );
+        assert!(o3.stats.asm_lines < o2.stats.asm_lines);
+
+        for opt in [0, 1, 2, 3] {
+            let out = compile(src, &CompileOptions::bare_metal(opt)).unwrap();
+            let vm = MiniRv64Vm::run_asm(&out.assembly);
+            // 30 + 300 + 3000 = 3330
+            assert_eq!(vm.regs[10], 3330, "Zba gather_scaled mismatch at -O{opt}");
+        }
+    }
+
+    #[test]
+    fn test_39_o3_rva23_zicond_branchless_ternary_select() {
+        let src = r#"
+            int blend_select(int flag, int x, int y) {
+                int a = flag ? (x * 3 + 1) : (y * 3 - 1);
+                int b = (x > y) ? 100 : 200;
+                return a + b;
+            }
+
+            int main() {
+                return blend_select(5, 10, 4) + blend_select(0, 2, 8);
+            }
+        "#;
+
+        let o2 = compile(src, &CompileOptions::bare_metal(2)).unwrap();
+        let o3 = compile(src, &CompileOptions::bare_metal(3)).unwrap();
+
+        // -O2 采用标准分支菱形（beq + j），不发射 Zicond 指令
+        assert!(o2.assembly.contains("beq "));
+        assert!(!o2.assembly.contains("czero.eqz"));
+        assert!(!o2.assembly.contains("czero.nez"));
+
+        // -O3 将两个三元表达式完全无分支化为 `czero.eqz` + `czero.nez` + `or`，消除条件分支与基本块标号
+        assert!(o3.assembly.contains("czero.eqz "));
+        assert!(o3.assembly.contains("czero.nez "));
+        assert!(!o3.assembly.contains("beq "), "expected branchless O3:\n{}", o3.assembly);
+        assert!(o3.stats.ir_instrs_after < o2.stats.ir_instrs_after);
+
+        for opt in [0, 1, 2, 3] {
+            let out = compile(src, &CompileOptions::bare_metal(opt)).unwrap();
+            let vm = MiniRv64Vm::run_asm(&out.assembly);
+            // blend_select(5, 10, 4) = (31) + 100 = 131
+            // blend_select(0, 2, 8)  = (23) + 200 = 223
+            // total = 354
+            assert_eq!(vm.regs[10], 354, "Zicond ternary mismatch at -O{opt}");
+        }
+    }
+
+    #[test]
+    fn test_40_o3_local_cse_and_copy_propagation_ir_reduction() {
+        let src = r#"
+            int cse_kernel(int a, int b, int c) {
+                int p1 = (a * 7 + b) ^ c;
+                int p2 = (b + a * 7) ^ c;
+                int p3 = (a * 7 + b) + (c ^ (b + a * 7));
+                return p1 + p2 + p3;
+            }
+
+            int main() {
+                return cse_kernel(6, 5, 3);
+            }
+        "#;
+
+        let o2 = compile(src, &CompileOptions::bare_metal(2)).unwrap();
+        let o3 = compile(src, &CompileOptions::bare_metal(3)).unwrap();
+
+        assert!(
+            o3.stats.ir_instrs_after < o2.stats.ir_instrs_after,
+            "expected CSE to reduce IR from O2 ({}) to O3 ({})",
+            o2.stats.ir_instrs_after,
+            o3.stats.ir_instrs_after
+        );
+        assert!(o3.stats.asm_lines < o2.stats.asm_lines);
+        // CSE 消除了重复的 `a * 7`：O3 中 `cse_kernel` 只应保留单次 `mul`
+        assert_eq!(o3.ir_after_opt.matches(" = mul ").count(), 1);
+
+        for opt in [0, 1, 2, 3] {
+            let out = compile(src, &CompileOptions::bare_metal(opt)).unwrap();
+            let vm = MiniRv64Vm::run_asm(&out.assembly);
+            // a*7+b = 47; 47 ^ 3 = 44 -> p1=44, p2=44, p3 = 47 + 44 = 91 -> 44+44+91 = 179
+            assert_eq!(vm.regs[10], 179, "CSE kernel mismatch at -O{opt}");
+        }
+    }
+
+    #[test]
+    fn test_41_rva23_zbb_bitmanip_intrinsics_clz_ctz_cpop_rev8_orcb_minmax() {
+        let src = r#"
+            u64 test_zbb(u64 mask, u64 be_word, u64 orcb_in, int s1, int s2, u64 u1, u64 u2) {
+                u64 lz = clz(mask);
+                u64 tz = ctz(mask);
+                u64 pc = cpop(mask);
+                u64 swapped = rev8(be_word);
+                u64 orcb = orc_b(orcb_in);
+                int lo_s = min(s1, s2);
+                int hi_s = max(s1, s2);
+                u64 hi_u = max(u1, u2);
+                u64 lo_u = min(u1, u2);
+                return lz + tz + pc + (swapped & 0xFF) + ((orcb >> 16) & 0xFF)
+                     + (u64)(hi_s - lo_s) + (hi_u - lo_u);
+            }
+
+            int main() {
+                // mask = 0x0010_0000_0000_0800 -> clz=11, ctz=11, cpop=2 (sum=24)
+                // be_word = 0x3700_0000_0000_0000 -> rev8 low byte = 0x37 (55)
+                // orcb on 0x0001_0000_0080_0000 -> byte 2 (0x80) becomes 0xFF (255)
+                // hi_s - lo_s = 12 - (-8) = 20
+                // hi_u - lo_u = 0xFFFF_FFFF_FFFF_FF10 - 0xFFFF_FFFF_FFFF_FF00 = 16
+                // total = 24 + 55 + 255 + 20 + 16 = 370
+                return (int)test_zbb(
+                    0x0010000000000800ULL,
+                    0x3700000000000000ULL,
+                    0x0001000000800000ULL,
+                    -8,
+                    12,
+                    0xFFFFFFFFFFFFFF00ULL,
+                    0xFFFFFFFFFFFFFF10ULL
+                );
+            }
+        "#;
+
+        let o3 = compile(src, &CompileOptions::bare_metal(3)).unwrap();
+        assert!(o3.assembly.contains("clz "));
+        assert!(o3.assembly.contains("ctz "));
+        assert!(o3.assembly.contains("cpop "));
+        assert!(o3.assembly.contains("rev8 "));
+        assert!(o3.assembly.contains("orc.b "));
+        assert!(o3.assembly.contains("min "));
+        assert!(o3.assembly.contains("max "));
+        assert!(o3.assembly.contains("minu "));
+        assert!(o3.assembly.contains("maxu "));
+
+        for opt in [0, 1, 2, 3] {
+            let out = compile(src, &CompileOptions::bare_metal(opt)).unwrap();
+            let vm = MiniRv64Vm::run_asm(&out.assembly);
+            assert_eq!(vm.regs[10], 370, "Zbb bitmanip mismatch at -O{opt}");
+        }
+    }
+
+    #[test]
+    fn test_42_o3_zicond_safety_preserves_null_deref_and_div_by_zero_guards() {
+        let src = r#"
+            int safe_deref_and_div(int* ptr, int denom) {
+                int v1 = (ptr != 0) ? *ptr : 42;
+                int v2 = (denom != 0) ? (100 / denom) : 8;
+                return v1 + v2;
+            }
+
+            int main() {
+                int real_val = 15;
+                // 第 1 次传入空指针与 0 除数：若错误投机提升 Load 或 Div 将崩溃！
+                int a = safe_deref_and_div((int*)0, 0);
+                int b = safe_deref_and_div(&real_val, 5);
+                return a + b;
+            }
+        "#;
+
+        for opt in [0, 1, 2, 3] {
+            let out = compile(src, &CompileOptions::bare_metal(opt)).unwrap();
+            let vm = MiniRv64Vm::run_asm(&out.assembly);
+            // a = 42 + 8 = 50; b = 15 + 20 = 35 -> 85
+            assert_eq!(vm.regs[10], 85, "guarded ternary safety mismatch at -O{opt}");
+        }
+    }
+
+    #[test]
+    fn test_43_o3_rva23_full_pipeline_strictly_beats_o2() {
+        let src = r#"
+            u64 packet_score(u32* words, u64* weights, int n) {
+                int unused_debug = 42;
+                u64 acc = 0;
+                for (int i = 0; i < n; i++) {
+                    u64 hdr = rev8((u64)words[i]);
+                    u64 w   = weights[i];
+                    u64 lead = clz(w | 1ULL);
+                    u64 mix1 = (w + lead * (1 + 2)) ^ hdr;
+                    u64 mix2 = (lead * (1 + 2) + w) + mix1;
+                    u64 clamped = (mix2 > 1000ULL) ? (mix2 & 0x3FFULL) : mix2;
+                    acc += min(clamped, 900ULL);
+                }
+                return acc;
+            }
+
+            int main() {
+                u32 w32[4] = {0x11223344, 0x55667788, 0x10203040, 0x01020304};
+                u64 w64[4] = {16, 64, 256, 1024};
+                return (int)packet_score(w32, w64, 4);
+            }
+        "#;
+
+        let o0 = compile(src, &CompileOptions::bare_metal(0)).unwrap();
+        let o1 = compile(src, &CompileOptions::bare_metal(1)).unwrap();
+        let o2 = compile(src, &CompileOptions::bare_metal(2)).unwrap();
+        let o3 = compile(src, &CompileOptions::bare_metal(3)).unwrap();
+
+        assert!(o3.assembly.contains("sh2add "));
+        assert!(o3.assembly.contains("sh3add "));
+        assert!(o3.assembly.contains("czero.eqz "));
+        assert!(o3.assembly.contains("czero.nez "));
+        assert!(o3.assembly.contains("clz "));
+        assert!(o3.assembly.contains("rev8 "));
+        assert!(o3.assembly.contains("minu "));
+
+        assert!(
+            o3.stats.ir_instrs_after < o2.stats.ir_instrs_after
+                && o2.stats.ir_instrs_after < o1.stats.ir_instrs_after
+                && o1.stats.ir_instrs_after < o0.stats.ir_instrs_after,
+            "expected strict monotonic IR reduction O3 ({}) < O2 ({}) < O1 ({}) < O0 ({})",
+            o3.stats.ir_instrs_after,
+            o2.stats.ir_instrs_after,
+            o1.stats.ir_instrs_after,
+            o0.stats.ir_instrs_after,
+        );
+        assert!(
+            o3.stats.asm_lines < o2.stats.asm_lines && o2.stats.asm_lines < o0.stats.asm_lines,
+            "expected strict asm_lines reduction O3 ({}) < O2 ({}) < O0 ({})",
+            o3.stats.asm_lines,
+            o2.stats.asm_lines,
+            o0.stats.asm_lines,
+        );
+
+        let expected = MiniRv64Vm::run_asm(&o0.assembly).regs[10];
+        for (lvl, out) in [(1, &o1), (2, &o2), (3, &o3)] {
+            let actual = MiniRv64Vm::run_asm(&out.assembly).regs[10];
+            assert_eq!(actual, expected, "lockstep equivalence failed at -O{lvl}");
         }
     }
 }

@@ -1,9 +1,10 @@
 //! Stage 3b & 4b: 三地址码（TAC）多遍优化器与 RV64 窥孔优化器 / TAC & RV64 Peephole Optimizer (`opt.rs`)
 //!
-//! 支持可配置优化等级（`opt_level: 0 | 1 | 2`）：
+//! 支持可配置优化等级（`opt_level: 0 | 1 | 2 | 3`）：
 //! - `-O0` (`opt_level == 0`)：零优化直通，完整保留原始 TAC 指令与基础指令选择结果，便于教学对比调试。
 //! - `-O1` (`opt_level == 1`)：单遍局部常量折叠、代数恒等式化简与乘除强度削减、不可达指令清理、死临时变量消除与基础汇编窥孔优化。
-//! - `-O2` (`opt_level >= 2`)：多遍不动点迭代优化流水线（跨块单定义常量/拷贝传播 + 块内局部传播、常量条件分支折叠、死分支裁剪、地址偏移合并、完整死代码消除）以及完整 RV64 窥孔优化（`mv rx, rx` 消除、`li + add -> addi` 12-bit 立即数折叠、栈槽存后即取转发、直落跳转消除）。
+//! - `-O2` (`opt_level == 2`)：多遍不动点迭代优化流水线（跨块单定义常量/拷贝传播 + 块内局部传播、常量条件分支折叠、死分支裁剪、地址偏移合并、完整死代码消除）以及完整 RV64IMAC 窥孔优化（`mv rx, rx` 消除、`li + add -> addi` 12-bit 立即数折叠、栈槽存后即取转发、直落跳转消除）。
+//! - `-O3` (`opt_level >= 3`)：**RVA23 前沿架构优化后端**（在保持 `-O0..-O2` 100% RV64IMAC 兼容的基础上，新增局部公共子表达式消除 `CSE`、RVA23 `Zba` 比例变址融合 `sh1add`/`sh2add`/`sh3add`、以及 RVA23 `Zicond` 无分支条件选择 If-Conversion `czero.eqz` + `czero.nez` + `or`）。
 
 use std::collections::{HashMap, HashSet};
 
@@ -18,11 +19,14 @@ pub struct OptStats {
     pub strength_reductions: usize,
     pub propagated_operands: usize,
     pub eliminated_dead_instrs: usize,
+    pub cse_eliminations: usize,
+    pub zba_fusions: usize,
+    pub zicond_conversions: usize,
     pub iterations: usize,
 }
 
 /// 对整个 `TacProgram` 按指定 `opt_level` 执行三地址码优化。
-/// Optimize all functions in a `TacProgram` at `opt_level` (`0`, `1`, or `2+`).
+/// Optimize all functions in a `TacProgram` at `opt_level` (`0`, `1`, `2`, or `3+` RVA23).
 pub fn optimize_ir(program: &mut TacProgram, opt_level: u8) -> OptStats {
     let mut total = OptStats::default();
     if opt_level == 0 {
@@ -48,6 +52,26 @@ pub fn optimize_ir(program: &mut TacProgram, opt_level: u8) -> OptStats {
                 total.folded_constants += fc;
                 total.strength_reductions += sr;
                 changed = true;
+            }
+
+            if opt_level >= 3 {
+                let zc = pass_zicond_if_conversion(func);
+                if zc > 0 {
+                    total.zicond_conversions += zc;
+                    changed = true;
+                }
+
+                let zb = pass_zba_scaled_add_fusion(func);
+                if zb > 0 {
+                    total.zba_fusions += zb;
+                    changed = true;
+                }
+
+                let cse = pass_local_cse(func);
+                if cse > 0 {
+                    total.cse_eliminations += cse;
+                    changed = true;
+                }
             }
 
             let u = pass_eliminate_unreachable_and_unused_labels(func);
@@ -255,6 +279,19 @@ fn rewrite_instr_operands(
         TacInstr::BinOp { lhs, rhs, .. } => {
             rewrite_op(lhs, dom_val, block_val) + rewrite_op(rhs, dom_val, block_val)
         }
+        TacInstr::ShNAdd { index, base, .. } => {
+            rewrite_op(index, dom_val, block_val) + rewrite_op(base, dom_val, block_val)
+        }
+        TacInstr::Select {
+            cond,
+            then_val,
+            else_val,
+            ..
+        } => {
+            rewrite_op(cond, dom_val, block_val)
+                + rewrite_op(then_val, dom_val, block_val)
+                + rewrite_op(else_val, dom_val, block_val)
+        }
         TacInstr::Load { addr, .. } | TacInstr::VolatileLoad { addr, .. } => {
             rewrite_op(addr, dom_val, block_val)
         }
@@ -296,15 +333,71 @@ fn pass_fold_and_reduce(func: &mut TacFunc) -> (usize, usize) {
                 op,
                 src: Operand::Const(c),
             } => {
+                let uc = c as u64;
                 let v = match op {
                     TacUnaryOp::Neg => c.wrapping_neg(),
                     TacUnaryOp::BitNot => !c,
                     TacUnaryOp::LogNot => i64::from(c == 0),
+                    TacUnaryOp::Clz => uc.leading_zeros() as i64,
+                    TacUnaryOp::Ctz => uc.trailing_zeros() as i64,
+                    TacUnaryOp::Cpop => uc.count_ones() as i64,
+                    TacUnaryOp::Rev8 => uc.swap_bytes() as i64,
+                    TacUnaryOp::OrcB => eval_orc_b(uc) as i64,
                 };
                 folded += 1;
                 new_instrs.push(TacInstr::Copy {
                     dst,
                     src: Operand::Const(v),
+                });
+            }
+            TacInstr::ShNAdd {
+                dst,
+                shift,
+                index: Operand::Const(idx_c),
+                base,
+            } => {
+                let scaled = idx_c.wrapping_shl(shift as u32);
+                if let Operand::Const(base_c) = base {
+                    folded += 1;
+                    new_instrs.push(TacInstr::Copy {
+                        dst,
+                        src: Operand::Const(base_c.wrapping_add(scaled)),
+                    });
+                } else if scaled == 0 {
+                    reduced += 1;
+                    new_instrs.push(TacInstr::Copy { dst, src: base });
+                } else {
+                    reduced += 1;
+                    new_instrs.push(TacInstr::BinOp {
+                        dst,
+                        op: TacBinOp::Add,
+                        lhs: base,
+                        rhs: Operand::Const(scaled),
+                    });
+                }
+            }
+            TacInstr::Select {
+                dst,
+                cond: Operand::Const(c),
+                then_val,
+                else_val,
+            } => {
+                folded += 1;
+                new_instrs.push(TacInstr::Copy {
+                    dst,
+                    src: if c != 0 { then_val } else { else_val },
+                });
+            }
+            TacInstr::Select {
+                dst,
+                cond: _,
+                then_val,
+                else_val,
+            } if then_val == else_val => {
+                reduced += 1;
+                new_instrs.push(TacInstr::Copy {
+                    dst,
+                    src: then_val,
                 });
             }
             TacInstr::Cast {
@@ -442,7 +535,21 @@ fn eval_const_binop(op: TacBinOp, a: i64, b: i64) -> Option<i64> {
         TacBinOp::Ugt => Some(i64::from(ua > ub)),
         TacBinOp::Sge => Some(i64::from(a >= b)),
         TacBinOp::Uge => Some(i64::from(ua >= ub)),
+        TacBinOp::SMin => Some(a.min(b)),
+        TacBinOp::UMin => Some(ua.min(ub) as i64),
+        TacBinOp::SMax => Some(a.max(b)),
+        TacBinOp::UMax => Some(ua.max(ub) as i64),
     }
+}
+
+fn eval_orc_b(val: u64) -> u64 {
+    let mut out = 0u64;
+    for byte_idx in 0..8 {
+        if ((val >> (byte_idx * 8)) & 0xFF) != 0 {
+            out |= 0xFFu64 << (byte_idx * 8);
+        }
+    }
+    out
 }
 
 fn log2_positive_pow2(c: i64) -> Option<i64> {
@@ -555,7 +662,14 @@ fn simplify_algebraic_or_strength(
         (TacBinOp::And, x, Operand::Const(-1)) | (TacBinOp::And, Operand::Const(-1), x) => {
             Some(TacInstr::Copy { dst, src: x })
         }
-        (TacBinOp::And, a, b) | (TacBinOp::Or, a, b) if a == b => {
+        (TacBinOp::And, a, b)
+        | (TacBinOp::Or, a, b)
+        | (TacBinOp::SMin, a, b)
+        | (TacBinOp::UMin, a, b)
+        | (TacBinOp::SMax, a, b)
+        | (TacBinOp::UMax, a, b)
+            if a == b =>
+        {
             Some(TacInstr::Copy { dst, src: a })
         }
         (TacBinOp::Or, x, Operand::Const(0))
@@ -729,6 +843,20 @@ fn collect_used_vregs(ins: &TacInstr, used: &mut HashSet<VReg>) {
             mark(lhs);
             mark(rhs);
         }
+        TacInstr::ShNAdd { index, base, .. } => {
+            mark(index);
+            mark(base);
+        }
+        TacInstr::Select {
+            cond,
+            then_val,
+            else_val,
+            ..
+        } => {
+            mark(cond);
+            mark(then_val);
+            mark(else_val);
+        }
         TacInstr::Load { addr, .. } | TacInstr::VolatileLoad { addr, .. } => mark(addr),
         TacInstr::Store { addr, src, .. } | TacInstr::VolatileStore { addr, src, .. } => {
             mark(addr);
@@ -759,6 +887,468 @@ fn prune_unused_slots(func: &mut TacFunc) {
         }
     }
     func.slots.retain(|s| live_slots.contains(&s.id));
+}
+
+// ============================================================================
+// Pass 6 (-O3 RVA23): `Zicond` 无分支条件选择 If-Conversion (`Select`)
+// ============================================================================
+
+/// 将无副作用且绝不触发异常的分支菱形（`cond ? a : b` 或简单 `if-else` 赋值）转换为单条 `TacInstr::Select`。
+fn pass_zicond_if_conversion(func: &mut TacFunc) -> usize {
+    let mut label_refs: HashMap<LabelId, usize> = HashMap::new();
+    for ins in &func.instrs {
+        match ins {
+            TacInstr::Jump(l) | TacInstr::BrZ { target: l, .. } | TacInstr::BrNZ { target: l, .. } => {
+                *label_refs.entry(*l).or_insert(0) += 1;
+            }
+            _ => {}
+        }
+    }
+
+    let mut conversions = 0usize;
+    let mut out = Vec::with_capacity(func.instrs.len());
+    let mut i = 0usize;
+
+    while i < func.instrs.len() {
+        if let TacInstr::BrZ {
+            cond,
+            target: lbl_else,
+        } = func.instrs[i]
+        {
+            if label_refs.get(&lbl_else) == Some(&1) {
+                if let Some((end_idx, hoisted_then, hoisted_else, select_ins)) =
+                    try_match_zicond_diamond(&func.instrs, i, cond, lbl_else, &label_refs)
+                {
+                    out.extend(hoisted_then);
+                    out.extend(hoisted_else);
+                    out.push(select_ins);
+                    conversions += 1;
+                    i = end_idx + 1;
+                    continue;
+                }
+            }
+        }
+        out.push(func.instrs[i].clone());
+        i += 1;
+    }
+
+    func.instrs = out;
+    conversions
+}
+
+fn try_match_zicond_diamond(
+    instrs: &[TacInstr],
+    br_idx: usize,
+    cond: Operand,
+    lbl_else: LabelId,
+    label_refs: &HashMap<LabelId, usize>,
+) -> Option<(usize, Vec<TacInstr>, Vec<TacInstr>, TacInstr)> {
+    // 定位 `Jump(lbl_end)`，紧随其后必须是 `Label(lbl_else)`
+    let mut j_idx = None;
+    for (idx, ins) in instrs.iter().enumerate().skip(br_idx + 1) {
+        match ins {
+            TacInstr::Jump(_) => {
+                j_idx = Some(idx);
+                break;
+            }
+            TacInstr::Label(_) | TacInstr::BrZ { .. } | TacInstr::BrNZ { .. } | TacInstr::Return(_) => {
+                return None;
+            }
+            _ => {}
+        }
+    }
+    let j_idx = j_idx?;
+    if j_idx < br_idx + 2 {
+        return None;
+    }
+    let TacInstr::Jump(lbl_end) = instrs[j_idx] else {
+        return None;
+    };
+    if label_refs.get(&lbl_end) != Some(&1) {
+        return None;
+    }
+    if instrs.get(j_idx + 1) != Some(&TacInstr::Label(lbl_else)) {
+        return None;
+    }
+
+    // 定位 `Label(lbl_end)`
+    let mut end_idx = None;
+    for (idx, ins) in instrs.iter().enumerate().skip(j_idx + 2) {
+        match ins {
+            TacInstr::Label(l) if *l == lbl_end => {
+                end_idx = Some(idx);
+                break;
+            }
+            TacInstr::Label(_) | TacInstr::Jump(_) | TacInstr::BrZ { .. } | TacInstr::BrNZ { .. } | TacInstr::Return(_) => {
+                return None;
+            }
+            _ => {}
+        }
+    }
+    let end_idx = end_idx?;
+    if end_idx < j_idx + 3 {
+        return None;
+    }
+
+    let TacInstr::Copy {
+        dst: res_t,
+        src: then_val,
+    } = instrs[j_idx - 1]
+    else {
+        return None;
+    };
+    let TacInstr::Copy {
+        dst: res_e,
+        src: else_val,
+    } = instrs[end_idx - 1]
+    else {
+        return None;
+    };
+    if res_t != res_e {
+        return None;
+    }
+    let res = res_t;
+
+    let then_prefix = &instrs[br_idx + 1..j_idx - 1];
+    let else_prefix = &instrs[j_idx + 2..end_idx - 1];
+
+    if !then_prefix.iter().all(is_safe_to_speculate_for_zicond)
+        || !else_prefix.iter().all(is_safe_to_speculate_for_zicond)
+    {
+        return None;
+    }
+
+    let mut then_defs = HashSet::new();
+    for ins in then_prefix {
+        if let Some(d) = ins.def_vreg() {
+            if d == res || Operand::VReg(d) == cond {
+                return None;
+            }
+            then_defs.insert(d);
+        }
+    }
+
+    let mut else_defs = HashSet::new();
+    let mut else_uses = HashSet::new();
+    for ins in else_prefix {
+        collect_used_vregs(ins, &mut else_uses);
+        if let Some(d) = ins.def_vreg() {
+            if d == res || Operand::VReg(d) == cond || then_defs.contains(&d) {
+                return None;
+            }
+            else_defs.insert(d);
+        }
+    }
+    if let Operand::VReg(ev) = else_val {
+        else_uses.insert(ev);
+    }
+
+    // 确保 `then_prefix` 与 `else_prefix` 无交叉写读冲突
+    if else_uses.iter().any(|u| then_defs.contains(u)) {
+        return None;
+    }
+    if let Operand::VReg(tv) = then_val {
+        if else_defs.contains(&tv) {
+            return None;
+        }
+    }
+
+    Some((
+        end_idx,
+        then_prefix.to_vec(),
+        else_prefix.to_vec(),
+        TacInstr::Select {
+            dst: res,
+            cond,
+            then_val,
+            else_val,
+        },
+    ))
+}
+
+fn is_safe_to_speculate_for_zicond(ins: &TacInstr) -> bool {
+    match ins {
+        TacInstr::Copy { .. }
+        | TacInstr::UnaryOp { .. }
+        | TacInstr::Cast { .. }
+        | TacInstr::AddrOfSlot { .. }
+        | TacInstr::AddrOfGlobal { .. }
+        | TacInstr::ShNAdd { .. }
+        | TacInstr::Select { .. } => true,
+        TacInstr::BinOp { op, rhs, .. } => match op {
+            TacBinOp::SDiv | TacBinOp::UDiv | TacBinOp::SRem | TacBinOp::URem => {
+                matches!(rhs, Operand::Const(c) if *c != 0)
+            }
+            _ => true,
+        },
+        // 严禁投机提升可能空指针解引用的 `Load` 或有副作用指令
+        _ => false,
+    }
+}
+
+// ============================================================================
+// Pass 7 (-O3 RVA23): `Zba` 比例变址乘加融合 (`sh1add` / `sh2add` / `sh3add`)
+// ============================================================================
+
+/// 识别 `scaled = shl idx, (1|2|3)`（或 `mul idx, (2|4|8)`）与 `add base, scaled`，融合为单条 `ShNAdd`。
+fn pass_zba_scaled_add_fusion(func: &mut TacFunc) -> usize {
+    let mut def_count: HashMap<VReg, usize> = HashMap::new();
+    for ins in &func.instrs {
+        if let Some(d) = ins.def_vreg() {
+            *def_count.entry(d).or_insert(0) += 1;
+        }
+    }
+
+    // 记录同一基本块内（或全局单次定义）的 `v_scaled -> (idx_op, shift)`
+    let mut dom_shifts: HashMap<VReg, (Operand, u8)> = HashMap::new();
+    for ins in &func.instrs {
+        match ins {
+            TacInstr::Label(_)
+            | TacInstr::Jump(_)
+            | TacInstr::BrZ { .. }
+            | TacInstr::BrNZ { .. }
+            | TacInstr::Return(_) => break,
+            _ => {
+                if let Some((dst, idx, sh)) = extract_zba_shift_def(ins) {
+                    let idx_immutable = match idx {
+                        Operand::Const(_) => false,
+                        Operand::VReg(iv) => def_count.get(&iv) == Some(&1),
+                    };
+                    if def_count.get(&dst) == Some(&1) && idx_immutable {
+                        dom_shifts.insert(dst, (idx, sh));
+                    }
+                }
+            }
+        }
+    }
+
+    let mut block_shifts = dom_shifts.clone();
+    let mut fusions = 0usize;
+
+    for ins in &mut func.instrs {
+        if matches!(ins, TacInstr::Label(_)) {
+            block_shifts = dom_shifts.clone();
+            continue;
+        }
+
+        if let TacInstr::BinOp {
+            dst,
+            op: TacBinOp::Add,
+            lhs,
+            rhs,
+        } = *ins
+        {
+            let matched = match (lhs, rhs) {
+                (base, Operand::VReg(sv)) if block_shifts.contains_key(&sv) => {
+                    let (idx, sh) = block_shifts[&sv];
+                    Some((idx, sh, base))
+                }
+                (Operand::VReg(sv), base) if block_shifts.contains_key(&sv) => {
+                    let (idx, sh) = block_shifts[&sv];
+                    Some((idx, sh, base))
+                }
+                _ => None,
+            };
+
+            if let Some((index, shift, base)) = matched {
+                *ins = TacInstr::ShNAdd {
+                    dst,
+                    shift,
+                    index,
+                    base,
+                };
+                fusions += 1;
+            }
+        }
+
+        if let Some(d) = ins.def_vreg() {
+            block_shifts.remove(&d);
+            block_shifts.retain(|_, (idx_op, _)| *idx_op != Operand::VReg(d));
+        }
+
+        if let Some((dst, idx, sh)) = extract_zba_shift_def(ins) {
+            if !matches!(idx, Operand::Const(_)) && idx != Operand::VReg(dst) {
+                block_shifts.insert(dst, (idx, sh));
+            }
+        }
+    }
+
+    fusions
+}
+
+fn extract_zba_shift_def(ins: &TacInstr) -> Option<(VReg, Operand, u8)> {
+    match ins {
+        TacInstr::BinOp {
+            dst,
+            op: TacBinOp::Shl,
+            lhs: idx,
+            rhs: Operand::Const(sh @ 1..=3),
+        } => Some((*dst, *idx, *sh as u8)),
+        TacInstr::BinOp {
+            dst,
+            op: TacBinOp::Mul,
+            lhs: idx,
+            rhs: Operand::Const(scale),
+        }
+        | TacInstr::BinOp {
+            dst,
+            op: TacBinOp::Mul,
+            lhs: Operand::Const(scale),
+            rhs: idx,
+        } => match *scale {
+            2 => Some((*dst, *idx, 1)),
+            4 => Some((*dst, *idx, 2)),
+            8 => Some((*dst, *idx, 3)),
+            _ => None,
+        },
+        _ => None,
+    }
+}
+
+// ============================================================================
+// Pass 8 (-O3): 基本块局部公共子表达式消除 / Local Common Subexpression Elimination (CSE)
+// ============================================================================
+
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+enum CseKey {
+    BinOp {
+        op: TacBinOp,
+        lhs: Operand,
+        rhs: Operand,
+    },
+    UnaryOp {
+        op: TacUnaryOp,
+        src: Operand,
+    },
+    Cast {
+        kind: CastKind,
+        src: Operand,
+    },
+    AddrOfSlot {
+        slot: SlotId,
+        offset: i64,
+    },
+    AddrOfGlobal {
+        name: String,
+        offset: i64,
+    },
+    ShNAdd {
+        shift: u8,
+        index: Operand,
+        base: Operand,
+    },
+    Select {
+        cond: Operand,
+        then_val: Operand,
+        else_val: Operand,
+    },
+}
+
+impl CseKey {
+    fn from_instr(ins: &TacInstr) -> Option<Self> {
+        match ins {
+            TacInstr::BinOp { op, lhs, rhs, .. } => {
+                let (l, r) = if op.is_commutative() && rhs < lhs {
+                    (*rhs, *lhs)
+                } else {
+                    (*lhs, *rhs)
+                };
+                Some(CseKey::BinOp {
+                    op: *op,
+                    lhs: l,
+                    rhs: r,
+                })
+            }
+            TacInstr::UnaryOp { op, src, .. } => Some(CseKey::UnaryOp { op: *op, src: *src }),
+            TacInstr::Cast { kind, src, .. } => Some(CseKey::Cast {
+                kind: *kind,
+                src: *src,
+            }),
+            TacInstr::AddrOfSlot { slot, offset, .. } => Some(CseKey::AddrOfSlot {
+                slot: *slot,
+                offset: *offset,
+            }),
+            TacInstr::AddrOfGlobal { name, offset, .. } => Some(CseKey::AddrOfGlobal {
+                name: name.clone(),
+                offset: *offset,
+            }),
+            TacInstr::ShNAdd {
+                shift, index, base, ..
+            } => Some(CseKey::ShNAdd {
+                shift: *shift,
+                index: *index,
+                base: *base,
+            }),
+            TacInstr::Select {
+                cond,
+                then_val,
+                else_val,
+                ..
+            } => Some(CseKey::Select {
+                cond: *cond,
+                then_val: *then_val,
+                else_val: *else_val,
+            }),
+            _ => None,
+        }
+    }
+
+    fn references_vreg(&self, v: VReg) -> bool {
+        let target = Operand::VReg(v);
+        match self {
+            CseKey::BinOp { lhs, rhs, .. } => *lhs == target || *rhs == target,
+            CseKey::UnaryOp { src, .. } | CseKey::Cast { src, .. } => *src == target,
+            CseKey::AddrOfSlot { .. } | CseKey::AddrOfGlobal { .. } => false,
+            CseKey::ShNAdd { index, base, .. } => *index == target || *base == target,
+            CseKey::Select {
+                cond,
+                then_val,
+                else_val,
+            } => *cond == target || *then_val == target || *else_val == target,
+        }
+    }
+}
+
+fn pass_local_cse(func: &mut TacFunc) -> usize {
+    let mut table: HashMap<CseKey, VReg> = HashMap::new();
+    let mut eliminated = 0usize;
+
+    for ins in &mut func.instrs {
+        if matches!(ins, TacInstr::Label(_)) {
+            table.clear();
+            continue;
+        }
+
+        let key_opt = CseKey::from_instr(ins);
+        let def_opt = ins.def_vreg();
+
+        if let (Some(key), Some(dst)) = (key_opt, def_opt) {
+            if let Some(&existing_vreg) = table.get(&key) {
+                if existing_vreg != dst {
+                    // 先失效对 `dst` 的旧引用，再将重复计算替换为轻量的寄存器拷贝
+                    table.retain(|k, &mut v| v != dst && !k.references_vreg(dst));
+                    *ins = TacInstr::Copy {
+                        dst,
+                        src: Operand::VReg(existing_vreg),
+                    };
+                    eliminated += 1;
+                    continue;
+                }
+            }
+
+            table.retain(|k, &mut v| v != dst && !k.references_vreg(dst));
+            if !key.references_vreg(dst) {
+                table.insert(key, dst);
+            }
+            continue;
+        }
+
+        if let Some(dst) = def_opt {
+            table.retain(|k, &mut v| v != dst && !k.references_vreg(dst));
+        }
+    }
+
+    eliminated
 }
 
 // ============================================================================
@@ -818,6 +1408,36 @@ pub fn peephole_optimize_asm(asm: &str, opt_level: u8) -> String {
                                     out.push(format!("    {folded_line}"));
                                     i += 2;
                                     continue;
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+
+            // 3b (-O3 RVA23 Zba). 折叠 `slli tmp, r_idx, 1|2|3` + `add rd, r_base, tmp` -> `sh{1|2|3}add rd, r_idx, r_base`
+            if opt_level >= 3 && i + 1 < lines.len() {
+                if let Some((slli_rd, r_idx, sh_str)) = parse_three_op_insn(cur_trim, "slli") {
+                    if is_scratch_temp(slli_rd) {
+                        if let Some(sh @ 1..=3) = parse_i64_imm(sh_str) {
+                            let next_trim = lines[i + 1].trim();
+                            if let Some((add_rd, rs1, rs2)) = parse_three_op_insn(next_trim, "add")
+                            {
+                                let base_opt = if rs2 == slli_rd && rs1 != slli_rd {
+                                    Some(rs1)
+                                } else if rs1 == slli_rd && rs2 != slli_rd {
+                                    Some(rs2)
+                                } else {
+                                    None
+                                };
+                                if let Some(r_base) = base_opt {
+                                    if add_rd == slli_rd
+                                        || is_scratch_dead_after(&lines, i + 2, slli_rd)
+                                    {
+                                        out.push(format!("    sh{sh}add {add_rd}, {r_idx}, {r_base}"));
+                                        i += 2;
+                                        continue;
+                                    }
                                 }
                             }
                         }
@@ -1103,9 +1723,18 @@ fn is_scratch_dead_from(lines: &[String], start_idx: usize, reg: &str, depth: u8
                     return true;
                 }
             }
+            "clz" | "ctz" | "cpop" | "rev8" | "orc.b" => {
+                if ops.get(1).copied() == Some(reg) {
+                    return false;
+                }
+                if ops.first().copied() == Some(reg) {
+                    return true;
+                }
+            }
             "addi" | "addiw" | "add" | "sub" | "mul" | "div" | "divu" | "rem" | "remu" | "and"
             | "andi" | "or" | "ori" | "xor" | "xori" | "sll" | "slli" | "srl" | "srli" | "sra"
-            | "srai" | "slt" | "slti" | "sltu" | "sltiu" => {
+            | "srai" | "slt" | "slti" | "sltu" | "sltiu" | "sh1add" | "sh2add" | "sh3add"
+            | "czero.eqz" | "czero.nez" | "min" | "minu" | "max" | "maxu" => {
                 if ops.iter().skip(1).any(|&r| r == reg) {
                     return false;
                 }
@@ -1147,7 +1776,9 @@ fn try_retarget_dest(line: &str, old_rd: &str, new_rd: &str) -> Option<String> {
     for mnem in [
         "addi", "add", "sub", "mul", "div", "divu", "rem", "remu", "and", "andi", "or", "ori",
         "xor", "xori", "sll", "slli", "srl", "srli", "sra", "srai", "slt", "slti", "sltu",
-        "sltiu", "li", "la", "ld", "lw", "lwu", "lb", "lbu", "lh", "lhu",
+        "sltiu", "sh1add", "sh2add", "sh3add", "czero.eqz", "czero.nez", "min", "minu", "max",
+        "maxu", "clz", "ctz", "cpop", "rev8", "orc.b", "li", "la", "ld", "lw", "lwu", "lb", "lbu",
+        "lh", "lhu",
     ] {
         if let Some(rest) = clean.strip_prefix(mnem) {
             if rest.starts_with(' ') || rest.starts_with('\t') {

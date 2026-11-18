@@ -22,18 +22,28 @@
 //!    - Private set-associative LRU 64B L1D caches per hart connected over an Illinois MESI snooping bus
 //!      (`BusRd`, `BusRdX`, `BusUpgr`, cache-to-cache interventions, dirty writebacks, remote invalidations,
 //!      and hardware false-sharing / ping-pong cache line hotspot detection).
+//! 4. **[`ooo`] — 4-Wide Out-of-Order (`OoO`) Superscalar Core Simulator**:
+//!    - Models `RAT` + 96-entry Physical Register File (`PRF`) renaming (eliminating `WAR`/`WAW` hazards),
+//!      64-entry Reorder Buffer (`ROB`), 32-entry Dynamic Issue Queue (`IQ`), 16-entry Load-Store Queue
+//!      (`LSQ`) with 1-cycle Store-to-Load Forwarding (`STLF`), and side-by-side shootout benchmarking via
+//!      [`compare_microarchitectures`].
 
 #![forbid(unsafe_code)]
 #![deny(missing_docs)]
 
 pub mod branch;
 pub mod mesi;
+pub mod ooo;
 pub mod pipeline;
 
 pub use branch::{BranchPredictor, BranchPredictorConfig, BranchStats, PredictorKind};
 pub use mesi::{
     BusTransaction, CoherencyEvent, FalseSharingHotspot, MesiCoherencySim, MesiState, MesiStats,
     CACHE_LINE_BYTES, MAX_SMP_CORES,
+};
+pub use ooo::{
+    compare_microarchitectures, compare_microarchitectures_mem, MicroarchEntry, MicroarchShootout,
+    OooConfig, OooCoreSim, OooStageRecord, OooStats,
 };
 pub use pipeline::{
     OpClass, PipelineConfig, PipelineSim, PipelineStageRecord, PipelineStats, TraceInstr,
@@ -350,5 +360,57 @@ mod integration_tests {
         assert_eq!(mesi.stats(), &MesiStats::default());
         assert_eq!(mesi.false_sharing_events(), 0);
         assert_eq!(mesi.line_state(0, 0x8000_0000), MesiState::Invalid);
+    }
+
+    #[test]
+    fn test_end_to_end_microarch_shootout_kernel_context_switch_and_loop() {
+        // Realistic OS kernel workload: save/reload trap frame slots (STLF!), compute scheduler
+        // priority (`mul` + `alu` with register reuse triggering WAR/WAW), and branch back!
+        let mut trace_mem = Vec::new();
+        let mut plain_trace = Vec::new();
+        let sp_base = 0x8007_f000u64;
+
+        for round in 0..24u64 {
+            let base_pc = 0x8000_4000 + round * 40;
+            let items = [
+                TraceInstr::store(base_pc, Some(2), Some(10), 0).with_mem_addr(sp_base),
+                TraceInstr::store(base_pc + 4, Some(2), Some(11), 0).with_mem_addr(sp_base + 8),
+                TraceInstr::mul(base_pc + 8, Some(12), Some(10), Some(11))
+                    .with_mem_addr(0),
+                // Reuse x10 & x11 immediately -> WAR/WAW renamed cleanly on 4-Wide OoO!
+                (TraceInstr::load(base_pc + 12, Some(10), Some(2), 3), Some(sp_base)),
+                (TraceInstr::load(base_pc + 16, Some(11), Some(2), 3), Some(sp_base + 8)),
+                (TraceInstr::alu(base_pc + 20, Some(13), Some(10), Some(11)), None),
+                (TraceInstr::alu(base_pc + 24, Some(14), Some(14), Some(1)), None),
+                (TraceInstr::alu(base_pc + 28, Some(15), Some(15), Some(1)), None),
+                (
+                    TraceInstr::cond_branch(
+                        base_pc + 32,
+                        Some(14),
+                        Some(16),
+                        round < 23,
+                        0x8000_4000,
+                    ),
+                    None,
+                ),
+            ];
+            for (ti, mut addr) in items {
+                if !matches!(ti.class, OpClass::Load | OpClass::Store | OpClass::Atomic) {
+                    addr = None;
+                }
+                plain_trace.push(ti);
+                trace_mem.push((ti, addr));
+            }
+        }
+
+        let s_plain = compare_microarchitectures(&plain_trace);
+        assert!(s_plain.ooo_4wide.total_cycles < s_plain.superscalar_2wide.total_cycles);
+        assert!(s_plain.superscalar_2wide.total_cycles < s_plain.in_order_5stage.total_cycles);
+        assert!(s_plain.stats_ooo.war_waw_eliminated > 0);
+
+        let s_mem = compare_microarchitectures_mem(&trace_mem);
+        assert_eq!(s_mem.stats_ooo.stlf_hits, 48);
+        assert!(s_mem.ooo_4wide.total_cycles < s_plain.ooo_4wide.total_cycles);
+        assert!(s_mem.ooo_4wide.speedup_vs_5stage > 2.2);
     }
 }

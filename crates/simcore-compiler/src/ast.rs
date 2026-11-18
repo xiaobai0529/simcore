@@ -301,6 +301,20 @@ pub enum IntrinsicKind {
     Ecall,
     /// `asm("...") -> void` 内联汇编透传
     InlineAsm,
+    /// RVA23 `Zbb` 前导零计数 `clz(x) -> u64`
+    Clz,
+    /// RVA23 `Zbb` 尾随零计数 `ctz(x) -> u64`
+    Ctz,
+    /// RVA23 `Zbb` 置位比特计数 `cpop(x) -> u64`
+    Cpop,
+    /// RVA23 `Zbb` 64 位字节序反转 `rev8(x) -> u64`
+    Rev8,
+    /// RVA23 `Zbb` 字节内按位或归约 `orc_b(x) -> u64` (`orc.b`)
+    OrcB,
+    /// RVA23 `Zbb` 硬件最小值 `min(a, b)` (`min` / `minu`)
+    Min,
+    /// RVA23 `Zbb` 硬件最大值 `max(a, b)` (`max` / `maxu`)
+    Max,
 }
 
 impl IntrinsicKind {
@@ -321,6 +335,13 @@ impl IntrinsicKind {
             "csr_clear" => Some(Self::CsrClear),
             "ecall" => Some(Self::Ecall),
             "asm" => Some(Self::InlineAsm),
+            "clz" => Some(Self::Clz),
+            "ctz" => Some(Self::Ctz),
+            "cpop" => Some(Self::Cpop),
+            "rev8" => Some(Self::Rev8),
+            "orc_b" => Some(Self::OrcB),
+            "min" => Some(Self::Min),
+            "max" => Some(Self::Max),
             _ => None,
         }
     }
@@ -342,6 +363,13 @@ impl IntrinsicKind {
             Self::CsrClear => "csr_clear",
             Self::Ecall => "ecall",
             Self::InlineAsm => "asm",
+            Self::Clz => "clz",
+            Self::Ctz => "ctz",
+            Self::Cpop => "cpop",
+            Self::Rev8 => "rev8",
+            Self::OrcB => "orc_b",
+            Self::Min => "min",
+            Self::Max => "max",
         }
     }
 }

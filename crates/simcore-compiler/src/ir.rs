@@ -79,7 +79,7 @@ impl MemWidth {
 }
 
 /// 标量位宽截断与符号扩展转换种类 / Explicit scalar cast operation kind.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum CastKind {
     TruncU8,
     SextI8,
@@ -117,7 +117,7 @@ impl CastKind {
 }
 
 /// 三地址码操作数（虚拟寄存器或 64 位立即数常量）/ Three-address code operand.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub enum Operand {
     VReg(VReg),
     Const(i64),
@@ -133,7 +133,7 @@ impl fmt::Display for Operand {
 }
 
 /// 三地址二元算术/逻辑/比较算子（显式区分有符号与无符号操作）/ TAC binary operators.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum TacBinOp {
     Add,
     Sub,
@@ -160,6 +160,14 @@ pub enum TacBinOp {
     Ugt,
     Sge,
     Uge,
+    /// RVA23 `Zbb` 有符号最小值 `min`
+    SMin,
+    /// RVA23 `Zbb` 无符号最小值 `minu`
+    UMin,
+    /// RVA23 `Zbb` 有符号最大值 `max`
+    SMax,
+    /// RVA23 `Zbb` 无符号最大值 `maxu`
+    UMax,
 }
 
 impl TacBinOp {
@@ -188,16 +196,48 @@ impl TacBinOp {
             TacBinOp::Ugt => "ugt",
             TacBinOp::Sge => "sge",
             TacBinOp::Uge => "uge",
+            TacBinOp::SMin => "smin",
+            TacBinOp::UMin => "umin",
+            TacBinOp::SMax => "smax",
+            TacBinOp::UMax => "umax",
         }
+    }
+
+    /// 是否满足交换律（用于 `-O3` 局部公共子表达式消除 CSE 规范化排序）
+    pub const fn is_commutative(self) -> bool {
+        matches!(
+            self,
+            TacBinOp::Add
+                | TacBinOp::Mul
+                | TacBinOp::And
+                | TacBinOp::Or
+                | TacBinOp::Xor
+                | TacBinOp::Eq
+                | TacBinOp::Ne
+                | TacBinOp::SMin
+                | TacBinOp::UMin
+                | TacBinOp::SMax
+                | TacBinOp::UMax
+        )
     }
 }
 
 /// 三地址一元算子 / TAC unary operators.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum TacUnaryOp {
     Neg,
     BitNot,
     LogNot,
+    /// RVA23 `Zbb` `clz`
+    Clz,
+    /// RVA23 `Zbb` `ctz`
+    Ctz,
+    /// RVA23 `Zbb` `cpop`
+    Cpop,
+    /// RVA23 `Zbb` `rev8`
+    Rev8,
+    /// RVA23 `Zbb` `orc.b`
+    OrcB,
 }
 
 impl TacUnaryOp {
@@ -206,6 +246,11 @@ impl TacUnaryOp {
             TacUnaryOp::Neg => "neg",
             TacUnaryOp::BitNot => "not",
             TacUnaryOp::LogNot => "lnot",
+            TacUnaryOp::Clz => "clz",
+            TacUnaryOp::Ctz => "ctz",
+            TacUnaryOp::Cpop => "cpop",
+            TacUnaryOp::Rev8 => "rev8",
+            TacUnaryOp::OrcB => "orc.b",
         }
     }
 }
@@ -233,6 +278,20 @@ pub enum TacInstr {
         dst: VReg,
         kind: CastKind,
         src: Operand,
+    },
+    /// RVA23 `Zba` 移位累加寻址 `dst = base + (index << shift)` (`shift` in `1..=3` -> `sh1add`/`sh2add`/`sh3add`)
+    ShNAdd {
+        dst: VReg,
+        shift: u8,
+        index: Operand,
+        base: Operand,
+    },
+    /// RVA23 `Zicond` 无分支条件选择 `dst = (cond != 0) ? then_val : else_val` (`czero.eqz` + `czero.nez` + `or`)
+    Select {
+        dst: VReg,
+        cond: Operand,
+        then_val: Operand,
+        else_val: Operand,
     },
     /// 计算栈帧局部槽地址 `dst = &slot + offset`
     AddrOfSlot {
@@ -328,6 +387,8 @@ impl TacInstr {
             | TacInstr::BinOp { dst, .. }
             | TacInstr::UnaryOp { dst, .. }
             | TacInstr::Cast { dst, .. }
+            | TacInstr::ShNAdd { dst, .. }
+            | TacInstr::Select { dst, .. }
             | TacInstr::AddrOfSlot { dst, .. }
             | TacInstr::AddrOfGlobal { dst, .. }
             | TacInstr::Load { dst, .. }
@@ -378,6 +439,22 @@ impl fmt::Display for TacInstr {
             }
             TacInstr::Cast { dst, kind, src } => {
                 write!(f, "    {dst} = {} {src}", kind.name())
+            }
+            TacInstr::ShNAdd {
+                dst,
+                shift,
+                index,
+                base,
+            } => {
+                write!(f, "    {dst} = sh{shift}add {index}, {base}")
+            }
+            TacInstr::Select {
+                dst,
+                cond,
+                then_val,
+                else_val,
+            } => {
+                write!(f, "    {dst} = select {cond}, {then_val}, {else_val}")
             }
             TacInstr::AddrOfSlot { dst, slot, offset } => {
                 if *offset == 0 {
@@ -2027,6 +2104,46 @@ impl<'b, 'a> FuncLowerCtx<'b, 'a> {
                 let tmpl = asm_template.unwrap_or("").to_string();
                 self.emit(TacInstr::InlineAsm(tmpl));
                 Ok(None)
+            }
+            IntrinsicKind::Clz
+            | IntrinsicKind::Ctz
+            | IntrinsicKind::Cpop
+            | IntrinsicKind::Rev8
+            | IntrinsicKind::OrcB => {
+                let src = self.lower_rvalue(&args[0])?;
+                let op = match kind {
+                    IntrinsicKind::Clz => TacUnaryOp::Clz,
+                    IntrinsicKind::Ctz => TacUnaryOp::Ctz,
+                    IntrinsicKind::Cpop => TacUnaryOp::Cpop,
+                    IntrinsicKind::Rev8 => TacUnaryOp::Rev8,
+                    IntrinsicKind::OrcB => TacUnaryOp::OrcB,
+                    _ => unreachable!(),
+                };
+                let dst = self.alloc_vreg();
+                self.emit(TacInstr::UnaryOp { dst, op, src });
+                Ok(Some(Operand::VReg(dst)))
+            }
+            IntrinsicKind::Min | IntrinsicKind::Max => {
+                let l_ty = args[0].ty.decay();
+                let r_ty = args[1].ty.decay();
+                let l_op = self.lower_rvalue(&args[0])?;
+                let r_op = self.lower_rvalue(&args[1])?;
+                let unsigned_pair = l_ty.is_unsigned() || r_ty.is_unsigned();
+                let op = match (kind, unsigned_pair) {
+                    (IntrinsicKind::Min, false) => TacBinOp::SMin,
+                    (IntrinsicKind::Min, true) => TacBinOp::UMin,
+                    (IntrinsicKind::Max, false) => TacBinOp::SMax,
+                    (IntrinsicKind::Max, true) => TacBinOp::UMax,
+                    _ => unreachable!(),
+                };
+                let dst = self.alloc_vreg();
+                self.emit(TacInstr::BinOp {
+                    dst,
+                    op,
+                    lhs: l_op,
+                    rhs: r_op,
+                });
+                Ok(Some(Operand::VReg(dst)))
             }
         }
     }
