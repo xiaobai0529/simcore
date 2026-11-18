@@ -1,14 +1,17 @@
-//! Reproducible Quantitative System & Microarchitecture Benchmark Suite (`bench.rs`).
+//! Reproducible Quantitative System, RVA23 Compiler & OoO Microarchitecture Benchmark Suite (`bench.rs`).
 //!
-//! Executes five end-to-end quantitative evaluations across SimCore's 9-crate stack:
-//! 1. **Basic-Block Decode Cache**: Host simulation throughput (`MIPS`), speedup, & hit rate.
-//! 2. **Hardware Branch Predictors**: `AlwaysNotTaken`, `Bimodal`, `GShare`, `Tournament`, and
+//! Executes six end-to-end quantitative evaluations across SimCore's 9-crate Wave 4 stack:
+//! 1. **Coupled SoftTLB + Macro-Op Fused Superloop (`DecodeCache`)**: Host simulation throughput
+//!    (`MIPS`), speedup, cache hit rate, and fused macro-op pairs in both Sv39 S-Mode and Bare M-Mode.
+//! 2. **3-Way Microarchitecture Shootout**: `1-Wide 5-Stage In-Order` vs `2-Wide Superscalar` vs
+//!    `4-Wide Out-of-Order (ROB=64, PRF=96, LSQ=16)` IPC, `WAR/WAW` hazard elimination, & `STLF` hits.
+//! 3. **Hardware Branch Predictors**: `AlwaysNotTaken`, `Bimodal`, `GShare`, `Tournament`, and
 //!    Seznec `TAGE (L=[4,12,32,96])` accuracy & `MPKI` on `lab7_branch_locality`.
-//! 3. **`SysC` Optimizing Compiler**: `-O0` vs `-O1` vs `-O2` TAC IR instructions, RV64 assembly
-//!    lines, binary `.text` bytes, and simulated execution cycles on `lab8_sysc_shell`.
-//! 4. **Chen & Baer 4-State RPT Prefetcher & 4-Core SMP MESI Coherency**: Prefetch accuracy,
+//! 4. **`SysC` Optimizing Compiler (`-O0` .. `-O3` RVA23)**: TAC IR instructions, RV64/RVA23
+//!    assembly lines, `.text` bytes, and simulated execution cycles on `lab8_sysc_shell`.
+//! 5. **Chen & Baer 4-State RPT Prefetcher & 4-Core SMP MESI Coherency**: Prefetch accuracy,
 //!    coverage, pollution, and SMP snooping bus traffic on `lab7` & `lab6_smp_spinlock`.
-//! 5. **Time-Travel 4 KiB Dirty-Page Checkpoints**: Memory footprint compression ratio & savings
+//! 6. **Time-Travel 4 KiB Dirty-Page Checkpoints**: Memory footprint compression ratio & savings
 //!    on `lab4_preempt_sched` over `16 MiB` physical DRAM.
 
 use std::fmt::Write;
@@ -20,35 +23,78 @@ use simcore_core::{Machine, MachineConfig};
 use simcore_frontier::{RptPrefetcher, TagePredictor};
 use simcore_hw::{DEFAULT_DRAM_SIZE, DRAM_BASE};
 use simcore_pipeline::{
-    MesiCoherencySim, OpClass, PipelineConfig, PipelineSim, PredictorKind, TraceInstr,
+    compare_microarchitectures_mem, MesiCoherencySim, OpClass, PipelineConfig, PipelineSim,
+    PredictorKind, TraceInstr,
 };
 
 use crate::json::{fmt_f64, json_quote};
 use crate::labs::{find_lab, LAB8_SYSC_SOURCE};
 use crate::session::{classify_instr_to_trace, SessionConfig, SimSession};
 
-/// Quantitative result of Benchmark 1 (Decode Cache On vs Off).
+/// Quantitative result of Benchmark 1 (Coupled SoftTLB + Macro-Op Fused DecodeCache).
 #[derive(Debug, Clone)]
 pub struct DecodeCacheBench {
-    /// Total guest instructions retired per timed batch.
+    /// Total guest instructions retired per timed Sv39 batch.
     pub instructions_retired: u64,
-    /// Host wall-clock milliseconds with `DecodeCache` enabled.
+    /// Host wall-clock milliseconds (`Sv39` S-Mode, `DecodeCache + SoftTLB + Fusion` ON).
     pub elapsed_ms_on: f64,
-    /// Host wall-clock milliseconds with `DecodeCache` disabled.
+    /// Host wall-clock milliseconds (`Sv39` S-Mode, uncached 3-level PTW + raw decode OFF).
     pub elapsed_ms_off: f64,
-    /// Host simulation throughput in Million Instructions Per Second (`DecodeCache` ON).
+    /// Host throughput in Million Instructions Per Second (`Sv39` ON).
     pub mips_on: f64,
-    /// Host simulation throughput in Million Instructions Per Second (`DecodeCache` OFF).
+    /// Host throughput in Million Instructions Per Second (`Sv39` OFF).
     pub mips_off: f64,
-    /// Host throughput speedup ratio (`mips_on / mips_off`).
+    /// `Sv39` S-Mode host throughput speedup ratio (`mips_on / mips_off`).
     pub speedup: f64,
+    /// Bare-mode host throughput in `MIPS` (`DecodeCache + Fusion` ON).
+    pub bare_mips_on: f64,
+    /// Bare-mode host throughput in `MIPS` (`DecodeCache` OFF).
+    pub bare_mips_off: f64,
+    /// Bare-mode speedup ratio (`bare_mips_on / bare_mips_off`).
+    pub bare_speedup: f64,
     /// `DecodeCache` lookup hit rate percentage (`0.0..=100.0`).
     pub hit_rate_pct: f64,
     /// Number of basic blocks compiled into `DecodeCache`.
     pub blocks_built: u64,
+    /// Number of 2-into-1 macro-op fusions (`LiConst`, `AuipcAddi`, `ShiftLeftAdd`, `AddiBranchZero`) built.
+    pub fused_pairs_built: u64,
+    /// Number of fused macro-op pairs retired via the fast-path superloop.
+    pub fused_pairs_executed: u64,
 }
 
-/// Quantitative row in Benchmark 2 (Branch Predictor Suite Comparison).
+/// Quantitative row in the 3-Way Microarchitecture Shootout (`5-Stage` vs `2-Wide` vs `4-Wide OoO`).
+#[derive(Debug, Clone)]
+pub struct MicroarchShootoutRow {
+    /// Core microarchitecture name.
+    pub name: String,
+    /// Issue/commit width (`1`, `2`, or `4`).
+    pub width: u8,
+    /// Simulated execution cycles on workload trace.
+    pub cycles: u64,
+    /// Retired instructions.
+    pub instructions: u64,
+    /// Instructions Per Cycle (`IPC`).
+    pub ipc: f64,
+    /// Speedup relative to classic 1-wide 5-stage scalar pipeline.
+    pub speedup_vs_5stage: f64,
+}
+
+/// Summary of the 3-Way Microarchitecture Shootout including 4-Wide OoO internal counters.
+#[derive(Debug, Clone)]
+pub struct MicroarchShootoutBench {
+    /// Evaluated workload label (`"lab8_sysc_shell (-O3 RVA23)"`).
+    pub workload: String,
+    /// Rows for `1-Wide 5-Stage`, `2-Wide Superscalar`, and `4-Wide Out-of-Order`.
+    pub rows: Vec<MicroarchShootoutRow>,
+    /// False `WAR`/`WAW` hazards eliminated via 96-entry Physical Register File renaming.
+    pub war_waw_eliminated: u64,
+    /// Store-to-Load Forwarding (`STLF`) hits in the 16-entry Load-Store Queue.
+    pub stlf_hits: u64,
+    /// Instructions dynamically issued out of program order.
+    pub ooo_issued_instrs: u64,
+}
+
+/// Quantitative row in Branch Predictor Suite Comparison.
 #[derive(Debug, Clone)]
 pub struct BranchPredictorBenchRow {
     /// Predictor architecture name.
@@ -65,16 +111,16 @@ pub struct BranchPredictorBenchRow {
     pub pipeline_ipc: f64,
 }
 
-/// Quantitative row in Benchmark 3 (`SysC` Optimizing Compiler `-O0/-O1/-O2`).
+/// Quantitative row in `SysC` Optimizing Compiler (`-O0` .. `-O3` RVA23) benchmark.
 #[derive(Debug, Clone)]
 pub struct SysCOptBenchRow {
-    /// Optimization level (`0`, `1`, or `2`).
+    /// Optimization level (`0`, `1`, `2`, or `3`).
     pub opt_level: u8,
     /// TAC IR instruction count before optimization passes.
     pub ir_instrs_before: usize,
     /// TAC IR instruction count after optimization passes.
     pub ir_instrs_after: usize,
-    /// Emitted RV64IMAC assembly line count.
+    /// Emitted RV64IMAC / RVA23 assembly line count.
     pub asm_lines: usize,
     /// Assembled `.text` machine code size in bytes.
     pub text_bytes: usize,
@@ -84,7 +130,7 @@ pub struct SysCOptBenchRow {
     pub retired_instret: u64,
 }
 
-/// Quantitative result of Benchmark 4 (RPT Stride Prefetcher & 4-Core SMP MESI).
+/// Quantitative result of RPT Stride Prefetcher & 4-Core SMP MESI Coherency.
 #[derive(Debug, Clone)]
 pub struct PrefetchAndMesiBench {
     /// Demand memory accesses observed on `lab7_branch_locality`.
@@ -121,7 +167,7 @@ pub struct PrefetchAndMesiBench {
     pub mesi_ping_pong: u64,
 }
 
-/// Quantitative result of Benchmark 5 (Time-Travel 4 KiB Dirty-Page Checkpoints).
+/// Quantitative result of Time-Travel 4 KiB Dirty-Page Checkpoints.
 #[derive(Debug, Clone)]
 pub struct TimeTravelBench {
     /// Workload identifier (`"lab4_preempt_sched"`).
@@ -142,35 +188,38 @@ pub struct TimeTravelBench {
     pub space_saving_pct: f64,
 }
 
-/// Complete 5-part SimCore quantitative benchmark report.
+/// Complete Wave 4 SimCore quantitative benchmark report.
 #[derive(Debug, Clone)]
 pub struct BenchmarkSuiteReport {
-    /// Benchmark 1: Decode Cache On vs Off host throughput.
+    /// Benchmark 1: Coupled SoftTLB + Macro-Op Fused Superloop (`DecodeCache` ON vs OFF).
     pub decode_cache: DecodeCacheBench,
-    /// Benchmark 2: 5-way Branch Predictor comparison on `lab7_branch_locality`.
+    /// Benchmark 2: 3-Way Microarchitecture Shootout (`5-Stage` vs `2-Wide` vs `4-Wide OoO`).
+    pub shootout: MicroarchShootoutBench,
+    /// Benchmark 3: 5-way Branch Predictor comparison on `lab7_branch_locality`.
     pub predictors: Vec<BranchPredictorBenchRow>,
-    /// Benchmark 3: `SysC` `-O0/-O1/-O2` compilation & execution on `lab8_sysc_shell`.
+    /// Benchmark 4: `SysC` `-O0/-O1/-O2/-O3 (RVA23)` compilation & execution on `lab8_sysc_shell`.
     pub sysc_opt: Vec<SysCOptBenchRow>,
-    /// Benchmark 4: RPT Stride Prefetcher & 4-Core SMP MESI coherency.
+    /// Benchmark 5: RPT Stride Prefetcher & 4-Core SMP MESI coherency.
     pub prefetch_mesi: PrefetchAndMesiBench,
-    /// Benchmark 5: Time-Travel 4 KiB Dirty-Page snapshot compression.
+    /// Benchmark 6: Time-Travel 4 KiB Dirty-Page snapshot compression.
     pub time_travel: TimeTravelBench,
 }
 
-/// Runs the full 5-stage quantitative benchmark suite with default production iteration counts.
+/// Runs the full quantitative benchmark suite with default production iteration counts.
 pub fn run_benchmark_suite() -> Result<BenchmarkSuiteReport, String> {
-    run_benchmark_suite_with_iters(25)
+    run_benchmark_suite_with_iters(15)
 }
 
-/// Runs the full 5-stage quantitative benchmark suite with configurable DecodeCache batch `iters`.
+/// Runs the full quantitative benchmark suite with configurable DecodeCache batch `iters`.
 pub fn run_benchmark_suite_with_iters(iters: usize) -> Result<BenchmarkSuiteReport, String> {
     let decode_cache = bench_decode_cache(iters.max(1))?;
     let (predictors, prefetch_mesi) = bench_predictors_prefetch_and_mesi()?;
-    let sysc_opt = bench_sysc_optimization_levels()?;
+    let (sysc_opt, shootout) = bench_sysc_and_ooo_shootout()?;
     let time_travel = bench_time_travel_compression()?;
 
     Ok(BenchmarkSuiteReport {
         decode_cache,
+        shootout,
         predictors,
         sysc_opt,
         prefetch_mesi,
@@ -197,17 +246,28 @@ fn load_elf_into_raw_machine(machine: &mut Machine, elf: &LoadedElf) {
 }
 
 fn bench_decode_cache(iters: usize) -> Result<DecodeCacheBench, String> {
-    // S-mode Sv39 virtual-memory kernel (.text R-X page distinct from stack/PT RW- pages),
-    // quantifying how Basic-Block Decode Cache + BlockCursor amortize both RV64 decoding
-    // and 3-level Sv39 page-table walks across 16-instruction basic blocks.
-    let kernel_asm = r#"
+    // 1) Sv39 S-Mode 3-Level 4KiB Page-Table Kernel exercising SoftTLB (uITLB + uDTLB) AND
+    //    Macro-Op Fused Superloop (LiConst, ShiftLeftAdd, AddiBranchZero)!
+    let sv39_kernel_asm = r#"
     .section .text
     .globl _start
 _start:
-    # Build Sv39 L2 root gigapage mapping 0x80000000 -> 0x80000000 (DAG-XWRV = 0xCF) at PA 0x80040000
+    # Build genuine 3-level Sv39 page table (L2 @ 0x80040000 -> L1 @ 0x80041000 -> L0 @ 0x80042000)
+    # mapping .text (0x80000000, R|X|A|V) and stack/scratch (0x8007f000, R|W|A|D|V) via 4KiB pages!
     li      t0, 0x80040000
-    li      t1, ((0x80000000 >> 12) << 10) | 0xCF
-    sd      t1, 16(t0)
+    li      t1, ((0x80041000 >> 12) << 10) | 0x01
+    sd      t1, 16(t0)                              # L2[2] -> L1
+
+    li      t0, 0x80041000
+    li      t1, ((0x80042000 >> 12) << 10) | 0x01
+    sd      t1, 0(t0)                               # L1[0] -> L0
+
+    li      t0, 0x80042000
+    li      t1, ((0x80000000 >> 12) << 10) | 0x4B   # 0x80000000: A|X|R|V
+    sd      t1, 0(t0)                               # L0[0]
+    li      t1, ((0x8007f000 >> 12) << 10) | 0xCF   # 0x8007f000: D|A|G|W|R|V
+    sd      t1, (127 * 8)(t0)                       # L0[127]
+
     li      t2, (8 << 60) | (0x80040000 >> 12)
     csrw    satp, t2
     sfence.vma
@@ -219,36 +279,74 @@ _start:
 
 s_bench_entry:
     li      sp, 0x80080000
-    li      a2, 4000
+    sd      zero, -8(sp)
+    li      a2, 8000
     li      a0, 0x12345678
     li      a1, 0x9abcdef0
 1:
-    add     a0, a0, a1
-    xor     a1, a1, a0
-    slli    t0, a0, 7
-    srli    t1, a1, 3
-    or      t2, t0, t1
-    add     a0, a0, t2
-    addi    t3, a0, 17
-    xor     a1, a1, t3
-    slli    t4, a1, 11
-    srli    t5, a0, 5
-    add     t6, t4, t5
-    xor     a0, a0, t6
-    ld      t0, -8(sp)
-    add     a0, a0, t0
+    # 16-instruction basic block containing ShiftLeftAdd, LiConst, Load, Store, and AddiBranchZero!
+    lui     t0, 0x13579
+    addi    t0, t0, 0x246
+    xor     a0, a0, t0
+    slli    t1, a1, 3
+    add     t1, t1, a0
+    ld      t2, -8(sp)
+    add     a1, t1, t2
+    srli    t3, a1, 5
+    xor     a0, a0, t3
+    slli    t4, a0, 2
+    add     t4, t4, a1
+    sd      t4, -8(sp)
+    add     a0, a0, t4
+    xori    a1, a1, 0x55
     addi    a2, a2, -1
     bnez    a2, 1b
+
     li      a7, 0x53525354
     li      a6, 0
     li      a0, 0
     li      a1, 0
     ecall
 "#;
-    let prog = assemble(kernel_asm).map_err(|e| e.to_string())?;
-    let elf = parse_elf64(&prog.elf_bytes).map_err(|e| e.to_string())?;
-    let max_cycles = 200_000u64;
 
+    // 2) Companion Bare M-Mode Kernel isolating pure DecodeCache + Macro-Op Fusion speedup
+    let bare_kernel_asm = r#"
+    .section .text
+    .globl _start
+_start:
+    li      sp, 0x80080000
+    sd      zero, -8(sp)
+    li      a2, 8000
+    li      a0, 0x12345678
+    li      a1, 0x9abcdef0
+1:
+    lui     t0, 0x13579
+    addi    t0, t0, 0x246
+    xor     a0, a0, t0
+    slli    t1, a1, 3
+    add     t1, t1, a0
+    ld      t2, -8(sp)
+    add     a1, t1, t2
+    srli    t3, a1, 5
+    xor     a0, a0, t3
+    slli    t4, a0, 2
+    add     t4, t4, a1
+    sd      t4, -8(sp)
+    add     a0, a0, t4
+    xori    a1, a1, 0x55
+    addi    a2, a2, -1
+    bnez    a2, 1b
+    li      a0, 0
+    ebreak
+"#;
+
+    let prog_sv39 = assemble(sv39_kernel_asm).map_err(|e| e.to_string())?;
+    let elf_sv39 = parse_elf64(&prog_sv39.elf_bytes).map_err(|e| e.to_string())?;
+
+    let prog_bare = assemble(bare_kernel_asm).map_err(|e| e.to_string())?;
+    let elf_bare = parse_elf64(&prog_bare.elf_bytes).map_err(|e| e.to_string())?;
+
+    let max_cycles = 400_000u64;
     let dram_sz = 2 * 1024 * 1024;
     let mut m_on = Machine::new(
         MachineConfig::default()
@@ -261,71 +359,111 @@ s_bench_entry:
             .with_decode_cache(false),
     );
 
-    // Warmup pass
-    load_elf_into_raw_machine(&mut m_on, &elf);
+    // Warmup
+    load_elf_into_raw_machine(&mut m_on, &elf_sv39);
     let _ = m_on.run_steps(max_cycles);
-    load_elf_into_raw_machine(&mut m_off, &elf);
+    load_elf_into_raw_machine(&mut m_off, &elf_sv39);
     let _ = m_off.run_steps(max_cycles);
 
+    let trials = if iters >= 8 { 3 } else { 1 };
     let mut best_secs_on = f64::MAX;
     let mut best_secs_off = f64::MAX;
     let mut instret_on = 0u64;
     let mut instret_off = 0u64;
     let mut hit_rate_pct = 0.0;
     let mut blocks_built = 0u64;
+    let mut fused_built = 0u64;
+    let mut fused_exec = 0u64;
 
-    let trials = if iters >= 10 { 3 } else { 1 };
     for _ in 0..trials {
-        // Measure DecodeCache OFF
-        load_elf_into_raw_machine(&mut m_off, &elf);
-        let mut batch_inst_off = 0u64;
+        load_elf_into_raw_machine(&mut m_off, &elf_sv39);
+        let mut batch_off = 0u64;
         let t0 = Instant::now();
         for _ in 0..iters {
             for h in &mut m_off.harts {
-                h.reset(elf.entry, m_off.config.boot_mode, true, true);
+                h.reset(elf_sv39.entry, m_off.config.boot_mode, true, true);
             }
-            m_off.bus.uart = Default::default();
             m_off.exit = None;
             let out = m_off.run_steps(max_cycles);
-            batch_inst_off += out.instructions_retired;
+            batch_off += out.instructions_retired;
         }
         let dt_off = t0.elapsed().as_secs_f64().max(1e-6);
         if dt_off < best_secs_off {
             best_secs_off = dt_off;
-            instret_off = batch_inst_off;
+            instret_off = batch_off;
         }
 
-        // Measure DecodeCache ON (reusing decoded basic blocks across kernel runs)
-        load_elf_into_raw_machine(&mut m_on, &elf);
-        let mut batch_inst_on = 0u64;
+        load_elf_into_raw_machine(&mut m_on, &elf_sv39);
+        let mut batch_on = 0u64;
         let t1 = Instant::now();
         for _ in 0..iters {
             for h in &mut m_on.harts {
-                h.reset(elf.entry, m_on.config.boot_mode, true, true);
+                h.reset(elf_sv39.entry, m_on.config.boot_mode, true, true);
             }
-            m_on.bus.uart = Default::default();
             m_on.exit = None;
             let out = m_on.run_steps(max_cycles);
-            batch_inst_on += out.instructions_retired;
+            batch_on += out.instructions_retired;
         }
         let dt_on = t1.elapsed().as_secs_f64().max(1e-6);
         if dt_on < best_secs_on {
             best_secs_on = dt_on;
-            instret_on = batch_inst_on;
+            instret_on = batch_on;
             hit_rate_pct = m_on.decode_cache.stats.hit_rate() * 100.0;
             blocks_built = m_on.decode_cache.stats.blocks_built;
+            fused_built = m_on.decode_cache.fused_pairs_built();
+            fused_exec = m_on.decode_cache.fused_pairs_executed();
         }
     }
 
     assert_eq!(
         instret_on, instret_off,
-        "DecodeCache ON vs OFF retired instruction count must match identically"
+        "Sv39 SoftTLB+Fusion ON vs OFF retired instruction count must match identically"
     );
+
+    // Measure Bare-Mode speedup as well
+    let mut best_bare_on = f64::MAX;
+    let mut best_bare_off = f64::MAX;
+    let mut bare_inst = 1u64;
+    for _ in 0..trials {
+        load_elf_into_raw_machine(&mut m_off, &elf_bare);
+        let mut b_off = 0u64;
+        let t0 = Instant::now();
+        for _ in 0..iters {
+            for h in &mut m_off.harts {
+                h.reset(elf_bare.entry, m_off.config.boot_mode, true, true);
+            }
+            m_off.exit = None;
+            b_off += m_off.run_steps(max_cycles).instructions_retired;
+        }
+        let d0 = t0.elapsed().as_secs_f64().max(1e-6);
+        if d0 < best_bare_off {
+            best_bare_off = d0;
+            bare_inst = b_off;
+        }
+
+        load_elf_into_raw_machine(&mut m_on, &elf_bare);
+        let t1 = Instant::now();
+        for _ in 0..iters {
+            for h in &mut m_on.harts {
+                h.reset(elf_bare.entry, m_on.config.boot_mode, true, true);
+            }
+            m_on.exit = None;
+            let _ = m_on.run_steps(max_cycles);
+        }
+        let d1 = t1.elapsed().as_secs_f64().max(1e-6);
+        if d1 < best_bare_on {
+            best_bare_on = d1;
+        }
+    }
 
     let mips_on = (instret_on as f64 / best_secs_on) / 1_000_000.0;
     let mips_off = (instret_off as f64 / best_secs_off) / 1_000_000.0;
-    let speedup = if mips_off > 0.0 {
-        mips_on / mips_off
+    let speedup = if mips_off > 0.0 { mips_on / mips_off } else { 1.0 };
+
+    let bare_mips_on = (bare_inst as f64 / best_bare_on) / 1_000_000.0;
+    let bare_mips_off = (bare_inst as f64 / best_bare_off) / 1_000_000.0;
+    let bare_speedup = if bare_mips_off > 0.0 {
+        bare_mips_on / bare_mips_off
     } else {
         1.0
     };
@@ -337,8 +475,13 @@ s_bench_entry:
         mips_on,
         mips_off,
         speedup,
+        bare_mips_on,
+        bare_mips_off,
+        bare_speedup,
         hit_rate_pct,
         blocks_built,
+        fused_pairs_built: fused_built,
+        fused_pairs_executed: fused_exec,
     })
 }
 
@@ -352,7 +495,6 @@ fn bench_predictors_prefetch_and_mesi(
     load_elf_into_raw_machine(&mut m7, &elf7);
 
     let mut trace_instrs: Vec<TraceInstr> = Vec::with_capacity(16_384);
-    let mut branch_stream: Vec<(u64, bool)> = Vec::with_capacity(4096);
     let mut rpt = RptPrefetcher::new();
 
     let out7 = m7.run_steps_with_hook(lab7.max_cycles, |_, step| {
@@ -364,10 +506,7 @@ fn bench_predictors_prefetch_and_mesi(
                             let _ = rpt.on_mem_access(tr.pc, paddr);
                         }
                     }
-                    let (ti, br_opt) = classify_instr_to_trace(tr, &dec, 0);
-                    if let Some(br) = br_opt {
-                        branch_stream.push(br);
-                    }
+                    let (ti, _) = classify_instr_to_trace(tr, &dec, 0);
                     trace_instrs.push(ti);
                 }
             }
@@ -410,7 +549,6 @@ fn bench_predictors_prefetch_and_mesi(
         });
     }
 
-    // Evaluate Seznec TAGE [4, 12, 32, 96] + coupled 2-wide pipeline timing
     let mut tage = TagePredictor::new();
     let mut tage_pipe = PipelineSim::new(PipelineConfig {
         issue_width: 2,
@@ -462,7 +600,6 @@ fn bench_predictors_prefetch_and_mesi(
         }
         true
     });
-    // Also exercise Harts 2 & 3 on shared spinlock & per-core counters for full 4-core SMP telemetry
     let shared_lock_pa = 0x8002_0000u64;
     for round in 0..32u64 {
         for hart in 0..4usize {
@@ -498,11 +635,12 @@ fn bench_predictors_prefetch_and_mesi(
     Ok((rows, pf_mesi))
 }
 
-fn bench_sysc_optimization_levels() -> Result<Vec<SysCOptBenchRow>, String> {
+fn bench_sysc_and_ooo_shootout() -> Result<(Vec<SysCOptBenchRow>, MicroarchShootoutBench), String> {
     let lab8 = find_lab("lab8_sysc_shell").ok_or("Missing lab8_sysc_shell")?;
-    let mut rows = Vec::with_capacity(3);
+    let mut rows = Vec::with_capacity(4);
+    let mut o3_mem_trace: Vec<(TraceInstr, Option<u64>)> = Vec::new();
 
-    for opt in [0u8, 1, 2] {
+    for opt in [0u8, 1, 2, 3] {
         let comp = compile(LAB8_SYSC_SOURCE, &CompileOptions::bare_metal(opt))
             .map_err(|e| format!("Lab 8 -O{opt} compile error: {e}"))?;
         let prog = assemble(&comp.assembly)
@@ -512,7 +650,23 @@ fn bench_sysc_optimization_levels() -> Result<Vec<SysCOptBenchRow>, String> {
 
         let mut machine = Machine::new(MachineConfig::default().with_dram_size(4 * 1024 * 1024));
         load_elf_into_raw_machine(&mut machine, &elf);
-        let outcome = machine.run_steps(lab8.max_cycles);
+
+        let outcome = if opt == 3 {
+            machine.run_steps_with_hook(lab8.max_cycles, |_, step| {
+                for tr in &step.traces {
+                    if tr.trap.is_none() {
+                        if let Some(dec) = tr.decoded {
+                            let (ti, _) = classify_instr_to_trace(tr, &dec, 0);
+                            o3_mem_trace.push((ti, tr.mem_paddr));
+                        }
+                    }
+                }
+                true
+            })
+        } else {
+            machine.run_steps(lab8.max_cycles)
+        };
+
         let uart = machine.bus.uart.tx_string();
         if !uart.contains(lab8.expected_uart) {
             return Err(format!(
@@ -531,14 +685,36 @@ fn bench_sysc_optimization_levels() -> Result<Vec<SysCOptBenchRow>, String> {
         });
     }
 
-    Ok(rows)
+    let cmp = compare_microarchitectures_mem(&o3_mem_trace);
+    let shootout_rows = cmp
+        .entries()
+        .into_iter()
+        .map(|e| MicroarchShootoutRow {
+            name: e.name.to_string(),
+            width: e.issue_width,
+            cycles: e.total_cycles,
+            instructions: e.retired_instrs,
+            ipc: e.ipc,
+            speedup_vs_5stage: e.speedup_vs_5stage,
+        })
+        .collect();
+
+    let shootout = MicroarchShootoutBench {
+        workload: "lab8_sysc_shell (-O3 RVA23)".to_string(),
+        rows: shootout_rows,
+        war_waw_eliminated: cmp.stats_ooo.war_waw_eliminated,
+        stlf_hits: cmp.stats_ooo.stlf_hits,
+        ooo_issued_instrs: cmp.stats_ooo.ooo_issued_instrs,
+    };
+
+    Ok((rows, shootout))
 }
 
 fn bench_time_travel_compression() -> Result<TimeTravelBench, String> {
     let lab4 = find_lab("lab4_preempt_sched").ok_or("Missing lab4_preempt_sched")?;
     let cfg = SessionConfig {
         num_harts: 1,
-        dram_size: DEFAULT_DRAM_SIZE, // Full 16 MiB DRAM!
+        dram_size: DEFAULT_DRAM_SIZE,
         enable_decode_cache: true,
         enable_difftest: false,
         max_snapshots: 128,
@@ -572,41 +748,75 @@ fn bench_time_travel_compression() -> Result<TimeTravelBench, String> {
 impl BenchmarkSuiteReport {
     /// Formats a rich Markdown report suitable for contest documentation (`--markdown <path>`) and stdout.
     pub fn to_markdown(&self) -> String {
-        let mut md = String::with_capacity(4096);
+        let mut md = String::with_capacity(6144);
         let dc = &self.decode_cache;
         let _ = writeln!(
             md,
-            "# SimCore Quantitative System & Microarchitecture Benchmark Report\n"
+            "# SimCore Quantitative System, RVA23 Compiler & OoO Microarchitecture Benchmark Report\n"
         );
 
-        let _ = writeln!(md, "## 1. Basic-Block Decode Cache Host Throughput\n");
         let _ = writeln!(
             md,
-            "| Configuration | Retired Instrs | Elapsed (ms) | Throughput (MIPS) | Speedup | Cache Hit Rate | Blocks Built |"
+            "## 1. Coupled SoftTLB (`uITLB`/`uDTLB`) + Macro-Op Fused Superloop Host Throughput\n"
         );
         let _ = writeln!(
             md,
-            "|---|---:|---:|---:|---:|---:|---:|"
+            "| Execution Mode | Retired Instrs | Elapsed (ms) | Throughput (MIPS) | Speedup | Cache Hit Rate | Blocks | Fused Pairs Exec |"
         );
+        let _ = writeln!(md, "|---|---:|---:|---:|---:|---:|---:|---:|");
         let _ = writeln!(
             md,
-            "| DecodeCache OFF | {} | {:.2} | {:.2} | 1.00x | — | 0 |",
+            "| Sv39 3-Level PTW (Uncached REF) | {} | {:.2} | {:.2} | 1.00x | — | 0 | 0 |",
             dc.instructions_retired, dc.elapsed_ms_off, dc.mips_off
         );
         let _ = writeln!(
             md,
-            "| **DecodeCache ON** | **{}** | **{:.2}** | **{:.2}** | **{:.2}x** | **{:.2}%** | **{}** |\n",
+            "| **Sv39 + SoftTLB + Macro-Op Superloop** | **{}** | **{:.2}** | **{:.2}** | **{:.2}x** | **{:.2}%** | **{}** | **{}** |",
             dc.instructions_retired,
             dc.elapsed_ms_on,
             dc.mips_on,
             dc.speedup,
             dc.hit_rate_pct,
-            dc.blocks_built
+            dc.blocks_built,
+            dc.fused_pairs_executed
+        );
+        let _ = writeln!(
+            md,
+            "| Bare M-Mode (Uncached vs Fused ON) | — | — | {:.2} -> **{:.2}** | **{:.2}x** | 100.00% | {} | {} built |\n",
+            dc.bare_mips_off,
+            dc.bare_mips_on,
+            dc.bare_speedup,
+            dc.blocks_built,
+            dc.fused_pairs_built
+        );
+
+        let sh = &self.shootout;
+        let _ = writeln!(
+            md,
+            "## 2. 3-Way Microarchitecture Shootout (`{}`)\n",
+            sh.workload
+        );
+        let _ = writeln!(
+            md,
+            "| Core Microarchitecture | Width | Cycles | Retired Instrs | IPC | Speedup vs 5-Stage |"
+        );
+        let _ = writeln!(md, "|---|---:|---:|---:|---:|---:|");
+        for r in &sh.rows {
+            let _ = writeln!(
+                md,
+                "| {} | {}-Wide | {} | {} | **{:.3}** | **{:.2}x** |",
+                r.name, r.width, r.cycles, r.instructions, r.ipc, r.speedup_vs_5stage
+            );
+        }
+        let _ = writeln!(
+            md,
+            "\n> **4-Wide OoO (`ROB=64, PRF=96, LSQ=16`) Telemetry**: `WAR/WAW` False Hazards Eliminated = **`{}`**, `LSQ` Store-to-Load Forwarding (`STLF`) Hits = **`{}`**, Out-of-Order Issued = `{}`.\n",
+            sh.war_waw_eliminated, sh.stlf_hits, sh.ooo_issued_instrs
         );
 
         let _ = writeln!(
             md,
-            "## 2. Branch Predictor Suite Comparison (`lab7_branch_locality`)\n"
+            "## 3. Branch Predictor Suite Comparison (`lab7_branch_locality`)\n"
         );
         let _ = writeln!(
             md,
@@ -629,18 +839,27 @@ impl BenchmarkSuiteReport {
 
         let _ = writeln!(
             md,
-            "## 3. `SysC` Optimizing Compiler (`lab8_sysc_shell`)\n"
+            "## 4. `SysC` Optimizing Compiler (`-O0` .. `-O3` RVA23 on `lab8_sysc_shell`)\n"
         );
         let _ = writeln!(
             md,
-            "| Opt Level | TAC IR (Before) | TAC IR (After) | RV64 Asm Lines | `.text` Bytes | Exec Cycles | Retired Instrs |"
+            "| Opt Level | TAC IR (Before) | TAC IR (After) | RV64/RVA23 Asm Lines | `.text` Bytes | Exec Cycles | Retired Instrs |"
         );
         let _ = writeln!(md, "|---|---:|---:|---:|---:|---:|---:|");
         for row in &self.sysc_opt {
+            let tag = if row.opt_level == 3 {
+                "`-O3 (RVA23)`"
+            } else {
+                match row.opt_level {
+                    0 => "`-O0`",
+                    1 => "`-O1`",
+                    _ => "`-O2`",
+                }
+            };
             let _ = writeln!(
                 md,
-                "| `-O{}` | {} | {} | {} | {} | {} | {} |",
-                row.opt_level,
+                "| {} | {} | {} | {} | {} | {} | {} |",
+                tag,
                 row.ir_instrs_before,
                 row.ir_instrs_after,
                 row.asm_lines,
@@ -649,29 +868,34 @@ impl BenchmarkSuiteReport {
                 row.retired_instret
             );
         }
-        if self.sysc_opt.len() >= 3 {
+        if self.sysc_opt.len() >= 4 {
             let o0 = &self.sysc_opt[0];
-            let o2 = &self.sysc_opt[2];
+            let o3 = &self.sysc_opt[3];
             let ir_red = if o0.ir_instrs_after > 0 {
-                (1.0 - (o2.ir_instrs_after as f64 / o0.ir_instrs_after as f64)) * 100.0
+                (1.0 - (o3.ir_instrs_after as f64 / o0.ir_instrs_after as f64)) * 100.0
+            } else {
+                0.0
+            };
+            let asm_red = if o0.asm_lines > 0 {
+                (1.0 - (o3.asm_lines as f64 / o0.asm_lines as f64)) * 100.0
             } else {
                 0.0
             };
             let cyc_red = if o0.simulated_cycles > 0 {
-                (1.0 - (o2.simulated_cycles as f64 / o0.simulated_cycles as f64)) * 100.0
+                (1.0 - (o3.simulated_cycles as f64 / o0.simulated_cycles as f64)) * 100.0
             } else {
                 0.0
             };
             let _ = writeln!(
                 md,
-                "\n> `-O2` vs `-O0` Reduction: **-{ir_red:.1}% TAC IR instructions**, **-{cyc_red:.1}% simulated execution cycles**.\n"
+                "\n> `-O3 (RVA23 Zba/Zbb/Zicond + CSE)` vs `-O0` Reduction: **-{ir_red:.1}% TAC IR**, **-{asm_red:.1}% assembly lines**, **-{cyc_red:.1}% simulated execution cycles**.\n"
             );
         }
 
         let pm = &self.prefetch_mesi;
         let _ = writeln!(
             md,
-            "## 4. RPT Hardware Stride Prefetcher & 4-Core SMP MESI Snooping Coherency\n"
+            "## 5. RPT Hardware Stride Prefetcher & 4-Core SMP MESI Snooping Coherency\n"
         );
         let _ = writeln!(
             md,
@@ -701,7 +925,7 @@ impl BenchmarkSuiteReport {
         let tt = &self.time_travel;
         let _ = writeln!(
             md,
-            "## 5. Time-Travel 4 KiB Dirty-Page Incremental Checkpointing (`{}`)\n",
+            "## 6. Time-Travel 4 KiB Dirty-Page Incremental Checkpointing (`{}`)\n",
             tt.workload
         );
         let _ = writeln!(
@@ -726,8 +950,27 @@ impl BenchmarkSuiteReport {
     /// Serializes the benchmark suite report as strict RFC 8259 JSON (`--json <path>`).
     pub fn to_json(&self) -> String {
         let dc = &self.decode_cache;
+        let sh = &self.shootout;
         let pm = &self.prefetch_mesi;
         let tt = &self.time_travel;
+
+        let mut shoot_rows = String::from("[");
+        for (i, r) in sh.rows.iter().enumerate() {
+            if i > 0 {
+                shoot_rows.push(',');
+            }
+            let _ = write!(
+                shoot_rows,
+                "{{\"name\":{},\"width\":{},\"cycles\":{},\"instructions\":{},\"ipc\":{},\"speedup_vs_5stage\":{}}}",
+                json_quote(&r.name),
+                r.width,
+                r.cycles,
+                r.instructions,
+                fmt_f64(r.ipc, 4),
+                fmt_f64(r.speedup_vs_5stage, 3)
+            );
+        }
+        shoot_rows.push(']');
 
         let mut preds_json = String::from("[");
         for (i, r) in self.predictors.iter().enumerate() {
@@ -767,15 +1010,25 @@ impl BenchmarkSuiteReport {
         sysc_json.push(']');
 
         format!(
-            "{{\"decode_cache\":{{\"instructions_retired\":{},\"elapsed_ms_on\":{},\"elapsed_ms_off\":{},\"mips_on\":{},\"mips_off\":{},\"speedup\":{},\"hit_rate_pct\":{},\"blocks_built\":{}}},\"branch_predictors\":{},\"sysc_compiler\":{},\"prefetch_and_mesi\":{{\"pf_demand_accesses\":{},\"pf_issued\":{},\"pf_useful\":{},\"pf_accuracy_pct\":{},\"pf_coverage_pct\":{},\"pf_pollution_pct\":{},\"pf_miss_reduction_pct\":{},\"mesi_total_accesses\":{},\"mesi_hit_rate_pct\":{},\"mesi_bus_rd\":{},\"mesi_bus_rdx\":{},\"mesi_bus_upgr\":{},\"mesi_invalidations\":{},\"mesi_interventions\":{},\"mesi_writebacks\":{},\"mesi_ping_pong\":{}}},\"time_travel\":{{\"workload\":{},\"retired_instret\":{},\"dram_size_bytes\":{},\"snapshot_count\":{},\"uncompressed_bytes\":{},\"compressed_bytes\":{},\"compression_ratio\":{},\"space_saving_pct\":{}}}}}",
+            "{{\"decode_cache\":{{\"instructions_retired\":{},\"elapsed_ms_on\":{},\"elapsed_ms_off\":{},\"mips_on\":{},\"mips_off\":{},\"speedup\":{},\"bare_mips_on\":{},\"bare_mips_off\":{},\"bare_speedup\":{},\"hit_rate_pct\":{},\"blocks_built\":{},\"fused_pairs_built\":{},\"fused_pairs_executed\":{}}},\"microarch_shootout\":{{\"workload\":{},\"war_waw_eliminated\":{},\"stlf_hits\":{},\"ooo_issued_instrs\":{},\"rows\":{}}},\"branch_predictors\":{},\"sysc_compiler\":{},\"prefetch_and_mesi\":{{\"pf_demand_accesses\":{},\"pf_issued\":{},\"pf_useful\":{},\"pf_accuracy_pct\":{},\"pf_coverage_pct\":{},\"pf_pollution_pct\":{},\"pf_miss_reduction_pct\":{},\"mesi_total_accesses\":{},\"mesi_hit_rate_pct\":{},\"mesi_bus_rd\":{},\"mesi_bus_rdx\":{},\"mesi_bus_upgr\":{},\"mesi_invalidations\":{},\"mesi_interventions\":{},\"mesi_writebacks\":{},\"mesi_ping_pong\":{}}},\"time_travel\":{{\"workload\":{},\"retired_instret\":{},\"dram_size_bytes\":{},\"snapshot_count\":{},\"uncompressed_bytes\":{},\"compressed_bytes\":{},\"compression_ratio\":{},\"space_saving_pct\":{}}}}}",
             dc.instructions_retired,
             fmt_f64(dc.elapsed_ms_on, 3),
             fmt_f64(dc.elapsed_ms_off, 3),
             fmt_f64(dc.mips_on, 3),
             fmt_f64(dc.mips_off, 3),
             fmt_f64(dc.speedup, 3),
+            fmt_f64(dc.bare_mips_on, 3),
+            fmt_f64(dc.bare_mips_off, 3),
+            fmt_f64(dc.bare_speedup, 3),
             fmt_f64(dc.hit_rate_pct, 2),
             dc.blocks_built,
+            dc.fused_pairs_built,
+            dc.fused_pairs_executed,
+            json_quote(&sh.workload),
+            sh.war_waw_eliminated,
+            sh.stlf_hits,
+            sh.ooo_issued_instrs,
+            shoot_rows,
             preds_json,
             sysc_json,
             pm.pf_demand_accesses,

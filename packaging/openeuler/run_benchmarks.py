@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-SimCore — Cross-Platform Automated Lab Verification & Quantitative Benchmark Runner
+SimCore — Cross-Platform Automated 10-Lab Verification & Quantitative Benchmark Runner
 Designed for openEuler 22.03/24.03 LTS (x86_64 / Kunpeng aarch64 / riscv64), Linux, and Windows.
 
 Usage:
@@ -54,31 +54,40 @@ def print_json_highlights(json_path: Path) -> None:
         return
     data = json.loads(json_path.read_text(encoding="utf-8"))
     dc = data.get("decode_cache", {})
+    sh = data.get("microarch_shootout", {})
     tt = data.get("time_travel", {})
     pm = data.get("prefetch_and_mesi", {})
     sysc = data.get("sysc_compiler", [])
 
     print("\n================================================================================")
-    print("  SimCore Key Quantitative Highlights (Parsed from JSON Artifact)")
+    print("  SimCore Wave 4 Key Quantitative Highlights (Parsed from JSON Artifact)")
     print("================================================================================")
     print(
-        f"  1. Decode Cache Throughput : {dc.get('mips_on', 0):.2f} MIPS (ON) vs "
-        f"{dc.get('mips_off', 0):.2f} MIPS (OFF) | Speedup = {dc.get('speedup', 1):.2f}x | "
-        f"Hit Rate = {dc.get('hit_rate_pct', 0):.2f}%"
+        f"  1. SoftTLB + Macro-Op Loop : Sv39 {dc.get('mips_on', 0):.2f} vs {dc.get('mips_off', 0):.2f} MIPS "
+        f"({dc.get('speedup', 1):.2f}x) | Bare {dc.get('bare_mips_on', 0):.2f} MIPS ({dc.get('bare_speedup', 1):.2f}x) | "
+        f"Fused={dc.get('fused_pairs_executed', 0)}"
     )
-    if len(sysc) >= 3:
-        o0, o2 = sysc[0], sysc[2]
+    sh_rows = sh.get("rows", [])
+    if len(sh_rows) >= 3:
+        r0, r2 = sh_rows[0], sh_rows[2]
         print(
-            f"  2. SysC Compiler (-O0->-O2): TAC IR {o0.get('ir_instrs_after')} -> {o2.get('ir_instrs_after')} | "
-            f"Asm {o0.get('asm_lines')} -> {o2.get('asm_lines')} lines | "
-            f"Cycles {o0.get('simulated_cycles')} -> {o2.get('simulated_cycles')}"
+            f"  2. 4-Wide OoO Shootout     : IPC {r0.get('ipc', 0):.3f} (5-Stage) -> "
+            f"{r2.get('ipc', 0):.3f} (4-Wide OoO, {r2.get('speedup_vs_5stage', 1):.2f}x) | "
+            f"WAR/WAW={sh.get('war_waw_eliminated', 0)} | STLF={sh.get('stlf_hits', 0)}"
+        )
+    if len(sysc) >= 4:
+        o0, o3 = sysc[0], sysc[3]
+        print(
+            f"  3. SysC -O0 -> -O3 (RVA23) : TAC IR {o0.get('ir_instrs_after')} -> {o3.get('ir_instrs_after')} | "
+            f"Asm {o0.get('asm_lines')} -> {o3.get('asm_lines')} lines | "
+            f"Cycles {o0.get('simulated_cycles')} -> {o3.get('simulated_cycles')}"
         )
     print(
-        f"  3. RPT Stride Prefetcher   : Accuracy = {pm.get('pf_accuracy_pct', 0):.2f}% | "
+        f"  4. RPT Stride Prefetcher   : Accuracy = {pm.get('pf_accuracy_pct', 0):.2f}% | "
         f"Coverage = {pm.get('pf_coverage_pct', 0):.2f}% | Pollution = {pm.get('pf_pollution_pct', 0):.2f}%"
     )
     print(
-        f"  4. Time-Travel Dirty Pages : {tt.get('snapshot_count', 0)} checkpoints | "
+        f"  5. Time-Travel Dirty Pages : {tt.get('snapshot_count', 0)} checkpoints | "
         f"Compression = {tt.get('compression_ratio', 1):.1f}x | "
         f"Memory Saved = {tt.get('space_saving_pct', 0):.2f}%"
     )
@@ -87,7 +96,7 @@ def print_json_highlights(json_path: Path) -> None:
 
 def main() -> int:
     parser = argparse.ArgumentParser(
-        description="Build SimCore release binary, verify all 8 OS/Compiler labs in DiffTest lockstep, and run quantitative benchmarks."
+        description="Build SimCore release binary, verify all 10 OS/SMP/RVA23/Compiler labs in DiffTest lockstep, and run quantitative benchmarks."
     )
     parser.add_argument(
         "--skip-build",
@@ -110,7 +119,7 @@ def main() -> int:
     env = build_clean_env()
 
     print("================================================================================")
-    print("  SimCore Reproducible Verification & Benchmark Suite")
+    print("  SimCore Reproducible 10-Lab Verification & Benchmark Suite")
     print(f"  Host Platform : {platform.platform()} ({platform.machine()})")
     print(f"  Workspace     : {root}")
     print("================================================================================")
@@ -127,7 +136,7 @@ def main() -> int:
         print(f"[SimCore][ERROR] Binary not found at {binary}", file=sys.stderr)
         return 1
 
-    # Step 1: Verify all 8 progressive OS, SMP, Architecture & SysC labs with 100% DiffTest lockstep
+    # Step 1: Verify all 10 progressive OS, SMP, RVA23, CoW Paging & SysC labs with 100% DiffTest lockstep
     run_checked(
         [str(binary), "lab", "--verify-all", "--difftest"],
         cwd=root,

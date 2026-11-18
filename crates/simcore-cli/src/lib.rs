@@ -1,5 +1,5 @@
 //! `simcore-cli` — Unified Flagship CLI, Co-Simulation Session Engine, GDB RSP Server,
-//! Quantitative Benchmark Suite, and SimCore Studio HTTP Server.
+//! Headless openEuler Terminal Cockpit (`tui`), Quantitative Benchmark Suite, and Studio HTTP Server.
 //!
 //! Built in 100% safe, zero-external-dependency Rust (`#![forbid(unsafe_code)]`), uniting all
 //! eight SimCore core crates (`simcore-isa`, `simcore-hw`, `simcore-asm`, `simcore-core`,
@@ -15,11 +15,12 @@ pub mod json;
 pub mod labs;
 pub mod server;
 pub mod session;
+pub mod tui;
 
 pub use bench::{
     run_benchmark_suite, run_benchmark_suite_with_iters, BenchmarkSuiteReport,
-    BranchPredictorBenchRow, DecodeCacheBench, PrefetchAndMesiBench, SysCOptBenchRow,
-    TimeTravelBench,
+    BranchPredictorBenchRow, DecodeCacheBench, MicroarchShootoutBench, MicroarchShootoutRow,
+    PrefetchAndMesiBench, SysCOptBenchRow, TimeTravelBench,
 };
 pub use cli::{print_usage, run_cli_args, SIMCORE_VERSION};
 pub use gdb::{
@@ -38,3 +39,4 @@ pub use server::{
 pub use session::{
     classify_instr_to_trace, extract_arch_frame, verify_builtin_lab, SessionConfig, SimSession,
 };
+pub use tui::{execute_tui_command, render_tui_dashboard, run_tui_batch, run_tui_interactive};

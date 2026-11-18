@@ -1,7 +1,7 @@
 //! Command-Line Interface Dispatcher for `simcore` (`cli.rs`).
 //!
 //! Parses arguments without external dependencies and executes all `simcore` subcommands:
-//! `run`, `cc`, `asm`, `disasm`, `lab` (`grade`), `bench`, `gdb`, and `serve`.
+//! `run`, `cc`, `asm`, `disasm`, `lab` (`grade`), `bench`, `gdb`, `tui`, and `serve`.
 
 use std::collections::BTreeMap;
 use std::fs;
@@ -17,9 +17,11 @@ use crate::gdb::run_gdb_server_blocking;
 use crate::labs::{all_builtin_labs, find_lab};
 use crate::server::run_studio_server_blocking;
 use crate::session::{verify_builtin_lab, SessionConfig, SimSession};
+use crate::tui::{run_tui_batch, run_tui_interactive};
 
 /// CLI version banner.
-pub const SIMCORE_VERSION: &str = "simcore 0.1.0 (RV64IMACSU · Sv39 · SimSBI · SMP · SysC · DiffTest · Time-Travel)";
+pub const SIMCORE_VERSION: &str =
+    "simcore 0.2.0 (RV64IMACSU + RVA23 Zba/Zbb/Zicond/Sstc · Sv39 · SoftTLB · 4-Wide OoO · SysC -O3 · Time-Travel)";
 
 /// Prints top-level `simcore` usage help.
 pub fn print_usage() {
@@ -29,21 +31,21 @@ pub fn print_usage() {
     println!("  simcore <SUBCOMMAND> [OPTIONS]");
     println!();
     println!("SUBCOMMANDS:");
-    println!("  run <path_or_lab> [--harts N] [--opt 0|1|2] [--max-cycles M] [--difftest]");
-    println!("                    [--no-decode-cache] [--flamegraph <svg>] [--perfetto <json>] [--kanata <log>]");
-    println!("  cc <file.sc>      [-O0|-O1|-O2] [-o <out.elf>] [--emit-asm] [--emit-ir]");
+    println!("  run <path_or_lab> [--harts N] [--opt 0|1|2|3] [--max-cycles M] [--difftest]");
+    println!("                    [--pipeline 5stage|dual|ooo] [--no-decode-cache]");
+    println!("                    [--flamegraph <svg>] [--roofline <svg>] [--perfetto <json>] [--kanata <log>]");
+    println!("  cc <file.sc>      [-O0|-O1|-O2|-O3] [-o <out.elf>] [--emit-asm] [--emit-ir]");
     println!("  asm <file.S>      [-o <out.elf>]");
     println!("  disasm <file.elf>");
     println!("  lab               [--list | --verify-all | <lab_id>] [--difftest]");
     println!("  bench             [--json <path>] [--markdown <path>]");
     println!("  gdb <path_or_lab> [--port 1234] [--addr 127.0.0.1:1234]");
+    println!("  tui [path_or_lab] [--cmds \"s 5; b 2; pt; q\"] [--harts N] [--difftest]");
     println!("  serve             [--addr 127.0.0.1:8080] [--lab <id>]");
     println!("  help              Print this usage guide");
 }
 
 /// Executes the `simcore` CLI given raw command-line arguments (excluding `argv[0]`).
-///
-/// Returns exit code `0` on success or `1` on error/verification failure.
 pub fn run_cli_args(args: &[String]) -> Result<(), String> {
     if args.is_empty() {
         print_usage();
@@ -69,6 +71,7 @@ pub fn run_cli_args(args: &[String]) -> Result<(), String> {
         "lab" | "grade" => cmd_lab(rest),
         "bench" => cmd_bench(rest),
         "gdb" => cmd_gdb(rest),
+        "tui" => cmd_tui(rest),
         "serve" => cmd_serve(rest),
         other => Err(format!(
             "Unknown subcommand '{other}'. Run 'simcore --help' for usage."
@@ -79,11 +82,13 @@ pub fn run_cli_args(args: &[String]) -> Result<(), String> {
 fn cmd_run(args: &[String]) -> Result<(), String> {
     let mut target: Option<String> = None;
     let mut harts: Option<usize> = None;
-    let mut opt_level: u8 = 2;
+    let mut opt_level: u8 = 3;
     let mut max_cycles: u64 = 5_000_000;
     let mut difftest = false;
     let mut decode_cache = true;
+    let mut pipeline_mode = "dual".to_string();
     let mut flamegraph_out: Option<String> = None;
+    let mut roofline_out: Option<String> = None;
     let mut perfetto_out: Option<String> = None;
     let mut kanata_out: Option<String> = None;
 
@@ -105,15 +110,23 @@ fn cmd_run(args: &[String]) -> Result<(), String> {
             }
             "--opt" => {
                 i += 1;
-                let v = args.get(i).ok_or("--opt requires 0, 1, or 2")?;
+                let v = args.get(i).ok_or("--opt requires 0, 1, 2, or 3")?;
                 opt_level = v
                     .parse::<u8>()
                     .map_err(|_| format!("Invalid --opt '{v}'"))?
-                    .min(2);
+                    .min(3);
             }
             "-O0" => opt_level = 0,
             "-O1" => opt_level = 1,
             "-O2" => opt_level = 2,
+            "-O3" => opt_level = 3,
+            "--pipeline" => {
+                i += 1;
+                pipeline_mode = args
+                    .get(i)
+                    .ok_or("--pipeline requires 5stage, dual, or ooo")?
+                    .to_ascii_lowercase();
+            }
             "--max-cycles" => {
                 i += 1;
                 let v = args.get(i).ok_or("--max-cycles requires a cycle count")?;
@@ -128,6 +141,14 @@ fn cmd_run(args: &[String]) -> Result<(), String> {
                 flamegraph_out = Some(
                     args.get(i)
                         .ok_or("--flamegraph requires an output SVG path")?
+                        .clone(),
+                );
+            }
+            "--roofline" => {
+                i += 1;
+                roofline_out = Some(
+                    args.get(i)
+                        .ok_or("--roofline requires an output SVG path")?
                         .clone(),
                 );
             }
@@ -162,11 +183,17 @@ fn cmd_run(args: &[String]) -> Result<(), String> {
     }
 
     let path = target.ok_or("Missing <path_or_lab> for 'simcore run'")?;
+    let issue_width = if pipeline_mode == "5stage" || pipeline_mode == "scalar" {
+        1
+    } else {
+        2
+    };
     let cfg = SessionConfig {
         num_harts: harts.unwrap_or(1),
         dram_size: DEFAULT_DRAM_SIZE,
         enable_decode_cache: decode_cache,
         enable_difftest: difftest,
+        issue_width,
         max_kanata_records: if kanata_out.is_some() { 16_384 } else { 2048 },
         ..SessionConfig::default()
     };
@@ -202,10 +229,33 @@ fn cmd_run(args: &[String]) -> Result<(), String> {
         session.machine.decode_cache.stats.hit_rate() * 100.0
     );
 
+    if pipeline_mode == "ooo" {
+        let sc = session.scalar_pipeline.stats();
+        let oo = session.ooo.stats();
+        let sp = if oo.total_cycles > 0 {
+            sc.total_cycles as f64 / oo.total_cycles as f64
+        } else {
+            1.0
+        };
+        println!(
+            "  4-Wide OoO : IPC={:.3} ({:.2}x vs 5-Stage {:.3}) | ROB=64 LSQ=16 | WAR/WAW Renamed={} | STLF Hits={}",
+            oo.ipc(),
+            sp,
+            sc.ipc(),
+            oo.war_waw_eliminated,
+            oo.stlf_hits
+        );
+    }
+
     if let Some(svg_path) = flamegraph_out {
         fs::write(&svg_path, session.export_flamegraph_svg())
             .map_err(|e| format!("Failed to write FlameGraph SVG '{svg_path}': {e}"))?;
         println!("  FlameGraph : wrote '{svg_path}'");
+    }
+    if let Some(rf_path) = roofline_out {
+        fs::write(&rf_path, session.export_roofline_svg())
+            .map_err(|e| format!("Failed to write Roofline SVG '{rf_path}': {e}"))?;
+        println!("  Roofline   : wrote '{rf_path}'");
     }
     if let Some(json_path) = perfetto_out {
         fs::write(&json_path, session.export_perfetto_json())
@@ -222,7 +272,10 @@ fn cmd_run(args: &[String]) -> Result<(), String> {
         match session.certify_difftest() {
             Ok(cert) => println!("  DiffTest   : [PASS] {}", cert.banner),
             Err(mismatch) => {
-                return Err(format!("DiffTest lockstep mismatch:\n{}", mismatch.format_report()));
+                return Err(format!(
+                    "DiffTest lockstep mismatch:\n{}",
+                    mismatch.format_report()
+                ));
             }
         }
     }
@@ -249,19 +302,22 @@ fn cmd_cc(args: &[String]) -> Result<(), String> {
     while i < args.len() {
         match args[i].as_str() {
             "-h" | "--help" => {
-                println!("USAGE: simcore cc <file.sc> [-O0|-O1|-O2] [-o <out.elf>] [--emit-asm] [--emit-ir]");
+                println!(
+                    "USAGE: simcore cc <file.sc> [-O0|-O1|-O2|-O3] [-o <out.elf>] [--emit-asm] [--emit-ir]"
+                );
                 return Ok(());
             }
             "-O0" => opt_level = 0,
             "-O1" => opt_level = 1,
             "-O2" => opt_level = 2,
+            "-O3" => opt_level = 3,
             "--opt" => {
                 i += 1;
-                let v = args.get(i).ok_or("--opt requires 0, 1, or 2")?;
+                let v = args.get(i).ok_or("--opt requires 0, 1, 2, or 3")?;
                 opt_level = v
                     .parse::<u8>()
                     .map_err(|_| format!("Invalid --opt '{v}'"))?
-                    .min(2);
+                    .min(3);
             }
             "-o" | "--output" => {
                 i += 1;
@@ -291,9 +347,15 @@ fn cmd_cc(args: &[String]) -> Result<(), String> {
         .map_err(|e| format!("SysC compile error in '{in_path}': {e}"))?;
 
     if emit_ir {
-        println!("=== TAC IR (Before Optimization: {} instrs) ===", comp.stats.ir_instrs_before);
+        println!(
+            "=== TAC IR (Before Optimization: {} instrs) ===",
+            comp.stats.ir_instrs_before
+        );
         println!("{}", comp.ir_before_opt);
-        println!("=== TAC IR (After -O{opt_level} Optimization: {} instrs) ===", comp.stats.ir_instrs_after);
+        println!(
+            "=== TAC IR (After -O{opt_level} Optimization: {} instrs) ===",
+            comp.stats.ir_instrs_after
+        );
         println!("{}", comp.ir_after_opt);
     }
 
@@ -302,14 +364,17 @@ fn cmd_cc(args: &[String]) -> Result<(), String> {
     }
 
     let prog = assemble(&comp.assembly)
-        .map_err(|e| format!("Failed to assemble generated RV64 assembly: {e}"))?;
+        .map_err(|e| format!("Failed to assemble generated RV64/RVA23 assembly: {e}"))?;
 
     if let Some(out_path) = output {
         let lower = out_path.to_ascii_lowercase();
         if lower.ends_with(".s") || lower.ends_with(".asm") {
             fs::write(&out_path, &comp.assembly)
                 .map_err(|e| format!("Failed to write assembly '{out_path}': {e}"))?;
-            println!("[simcore cc] Wrote RV64 assembly ({} lines) -> {out_path}", comp.stats.asm_lines);
+            println!(
+                "[simcore cc] Wrote RV64/RVA23 assembly ({} lines) -> {out_path}",
+                comp.stats.asm_lines
+            );
         } else {
             fs::write(&out_path, &prog.elf_bytes)
                 .map_err(|e| format!("Failed to write ELF64 '{out_path}': {e}"))?;
@@ -421,7 +486,10 @@ fn cmd_disasm(args: &[String]) -> Result<(), String> {
             disasm_byte_slice(seg.vaddr, &seg.data, &sym_by_addr);
         }
     } else {
-        println!("# Raw Binary Disassembly of '{}' (base = 0x{:08x})", in_path, DRAM_BASE);
+        println!(
+            "# Raw Binary Disassembly of '{}' (base = 0x{:08x})",
+            in_path, DRAM_BASE
+        );
         let empty = BTreeMap::new();
         disasm_byte_slice(DRAM_BASE, &bytes, &empty);
     }
@@ -441,7 +509,11 @@ fn disasm_byte_slice(base_pc: u64, data: &[u8], sym_by_addr: &BTreeMap<u64, Vec<
         if (lo16 & 0b11) != 0b11 {
             match decode(&data[off..off + 2]) {
                 Ok(dec) => {
-                    println!("  {pc:08x}:  {:04x}          {}", lo16, disassemble(pc, &dec));
+                    println!(
+                        "  {pc:08x}:  {:04x}          {}",
+                        lo16,
+                        disassemble(pc, &dec)
+                    );
                 }
                 Err(_) => {
                     println!("  {pc:08x}:  {:04x}          .half 0x{lo16:04x}", lo16);
@@ -452,7 +524,11 @@ fn disasm_byte_slice(base_pc: u64, data: &[u8], sym_by_addr: &BTreeMap<u64, Vec<
             let word = u32::from_le_bytes([data[off], data[off + 1], data[off + 2], data[off + 3]]);
             match decode(&data[off..off + 4]) {
                 Ok(dec) => {
-                    println!("  {pc:08x}:  {:08x}      {}", word, disassemble(pc, &dec));
+                    println!(
+                        "  {pc:08x}:  {:08x}      {}",
+                        word,
+                        disassemble(pc, &dec)
+                    );
                 }
                 Err(_) => {
                     println!("  {pc:08x}:  {:08x}      .word 0x{word:08x}", word);
@@ -489,17 +565,17 @@ fn cmd_lab(args: &[String]) -> Result<(), String> {
     }
 
     if list_only || (!verify_all && lab_query.is_none()) {
-        println!("SimCore Built-in 8-Stage Progressive OS, Architecture & Compiler Labs:");
-        println!("----------------------------------------------------------------------------------------");
+        println!("SimCore Built-in 10-Stage Progressive OS, Architecture, RVA23 & Compiler Labs:");
+        println!("------------------------------------------------------------------------------------------");
         println!(
-            " {:<3} {:<24} {:<6} {:<8} {:<22} {}",
+            " {:<3} {:<26} {:<6} {:<8} {:<22} {}",
             "#", "LAB ID", "HARTS", "LANG", "CATEGORY", "TITLE"
         );
-        println!("----------------------------------------------------------------------------------------");
+        println!("------------------------------------------------------------------------------------------");
         for lab in all_builtin_labs() {
             let lang = if lab.is_sysc { "SysC" } else { "RV64.S" };
             println!(
-                " {:<3} {:<24} {:<6} {:<8} {:<22} {}",
+                " {:<3} {:<26} {:<6} {:<8} {:<22} {}",
                 lab.number, lab.id, lab.required_harts, lang, lab.category, lab.title
             );
         }
@@ -509,13 +585,13 @@ fn cmd_lab(args: &[String]) -> Result<(), String> {
     if verify_all {
         let labs = all_builtin_labs();
         let mode_label = if difftest {
-            "End-to-End + Lockstep DiffTest (DUT DecodeCache == Golden Ref)"
+            "End-to-End + Lockstep DiffTest (DUT SoftTLB+Superloop == Golden Ref)"
         } else {
             "End-to-End Functional & UART Verification"
         };
-        println!("========================================================================================");
-        println!("  SimCore 8-Lab Automated Verification Suite — {mode_label}");
-        println!("========================================================================================");
+        println!("==========================================================================================");
+        println!("  SimCore 10-Lab Automated Verification Suite — {mode_label}");
+        println!("==========================================================================================");
 
         let mut passed_count = 0usize;
         let mut total_cycles = 0u64;
@@ -533,24 +609,24 @@ fn cmd_lab(args: &[String]) -> Result<(), String> {
                 passed_count += 1;
                 if let Some(dt_v) = rep.difftest_verified {
                     println!(
-                        "  [PASS] Lab {} ({:<22}) | {:>6} cyc | {:>6} instret | DiffTest: {} instrs OK",
+                        "  [PASS] Lab {:>2} ({:<24}) | {:>6} cyc | {:>6} instret | DiffTest: {} instrs OK",
                         rep.number, rep.id, rep.cycles, rep.instret, dt_v
                     );
                 } else {
                     println!(
-                        "  [PASS] Lab {} ({:<22}) | {:>6} cyc | {:>6} instret | {}",
+                        "  [PASS] Lab {:>2} ({:<24}) | {:>6} cyc | {:>6} instret | {}",
                         rep.number, rep.id, rep.cycles, rep.instret, spec.expected_uart
                     );
                 }
             } else {
                 println!(
-                    "  [FAIL] Lab {} ({:<22}) | {}",
+                    "  [FAIL] Lab {:>2} ({:<24}) | {}",
                     rep.number, rep.id, rep.detail
                 );
             }
         }
 
-        println!("----------------------------------------------------------------------------------------");
+        println!("------------------------------------------------------------------------------------------");
         if difftest {
             println!(
                 "  Summary: {passed_count}/{} Labs PASSED | Total Cycles: {total_cycles} | Total Instret: {total_instret} | Lockstep Verified: {total_difftest} commits",
@@ -562,7 +638,7 @@ fn cmd_lab(args: &[String]) -> Result<(), String> {
                 labs.len()
             );
         }
-        println!("========================================================================================");
+        println!("==========================================================================================");
 
         if passed_count != labs.len() {
             return Err(format!(
@@ -685,9 +761,79 @@ fn cmd_gdb(args: &[String]) -> Result<(), String> {
         ..SessionConfig::default()
     };
     let mut session = SimSession::new(cfg);
-    let desc = session.load_path(&path_or_lab, 2, None)?;
+    let desc = session.load_path(&path_or_lab, 3, None)?;
     let bind = explicit_addr.unwrap_or_else(|| format!("127.0.0.1:{port}"));
     run_gdb_server_blocking(session, &bind, &desc)
+}
+
+fn cmd_tui(args: &[String]) -> Result<(), String> {
+    let mut target: Option<String> = None;
+    let mut cmds: Option<String> = None;
+    let mut harts: Option<usize> = None;
+    let mut difftest = true;
+
+    let mut i = 0;
+    while i < args.len() {
+        match args[i].as_str() {
+            "-h" | "--help" => {
+                println!(
+                    "USAGE: simcore tui [<path_or_lab>] [--cmds \"s 5; b 2; pt; q\"] [--harts N] [--difftest|--no-difftest]"
+                );
+                return Ok(());
+            }
+            "--cmds" | "-c" => {
+                i += 1;
+                cmds = Some(
+                    args.get(i)
+                        .ok_or("--cmds requires a semicolon-separated command string")?
+                        .clone(),
+                );
+            }
+            "--harts" => {
+                i += 1;
+                let v = args.get(i).ok_or("--harts requires a number")?;
+                harts = Some(
+                    v.parse::<usize>()
+                        .map_err(|_| format!("Invalid --harts '{v}'"))?
+                        .clamp(1, 8),
+                );
+            }
+            "--difftest" => difftest = true,
+            "--no-difftest" => difftest = false,
+            flag if flag.starts_with('-') => {
+                return Err(format!("Unknown flag '{flag}' for 'simcore tui'"));
+            }
+            pos => {
+                if target.is_none() {
+                    target = Some(pos.to_string());
+                } else {
+                    return Err(format!("Unexpected positional argument '{pos}'"));
+                }
+            }
+        }
+        i += 1;
+    }
+
+    let path_or_lab = target.unwrap_or_else(|| "lab10_cow_demand_paging".to_string());
+    let cfg = SessionConfig {
+        num_harts: harts.unwrap_or(4),
+        dram_size: DEFAULT_DRAM_SIZE,
+        enable_decode_cache: true,
+        enable_difftest: difftest,
+        max_snapshots: 256,
+        snapshot_interval: 64,
+        ..SessionConfig::default()
+    };
+    let mut session = SimSession::new(cfg);
+    let desc = session.load_path(&path_or_lab, 3, harts)?;
+
+    if let Some(batch_cmds) = cmds {
+        let transcript = run_tui_batch(&mut session, &desc, &batch_cmds);
+        print!("{transcript}");
+        Ok(())
+    } else {
+        run_tui_interactive(&mut session, &desc)
+    }
 }
 
 fn cmd_serve(args: &[String]) -> Result<(), String> {

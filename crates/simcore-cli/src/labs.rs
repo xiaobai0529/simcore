@@ -1,20 +1,21 @@
-//! Unified Eight-Stage Progressive OS, Architecture & Compiler Labs Catalog (`labs.rs`).
+//! Unified Ten-Stage Progressive OS, Architecture, RVA23 & Compiler Labs Catalog (`labs.rs`).
 //!
-//! Combines `labs/lab1..lab7` (RV64IMAC assembly microkernels from [`simcore_asm::builtin_asm_labs`])
-//! with `labs/lab8_sysc_shell` (the high-level `SysC` optimizing compiler diagnostic kernel shell),
-//! enabling zero-external-file execution, automated grading, and `DiffTest` lockstep certification.
+//! Combines `labs/lab1..lab7`, `labs/lab9_rva23_sstc`, and `labs/lab10_cow_demand_paging`
+//! (RV64IMAC + RVA23 assembly microkernels from [`simcore_asm::builtin_asm_labs`]) with
+//! `labs/lab8_sysc_shell` (the high-level `SysC` optimizing compiler diagnostic kernel shell),
+//! sorted in strict curriculum order (`1..=10`) for automated grading and `DiffTest` certification.
 
 use simcore_asm::{builtin_asm_labs, LabSpec};
 
 /// Compile-time embedded source of `labs/lab8_sysc_shell/kernel.sc`.
 pub const LAB8_SYSC_SOURCE: &str = include_str!("../../../labs/lab8_sysc_shell/kernel.sc");
 
-/// Unified specification for any of the 8 built-in SimCore teaching labs (`lab1`..`lab8`).
+/// Unified specification for any of the 10 built-in SimCore teaching labs (`lab1`..`lab10`).
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct UnifiedLabSpec {
-    /// Unique lab identifier (e.g. `"lab1_hello_uart"` .. `"lab8_sysc_shell"`).
+    /// Unique lab identifier (e.g. `"lab1_hello_uart"` .. `"lab10_cow_demand_paging"`).
     pub id: &'static str,
-    /// Sequential lab number (`1..=8`).
+    /// Sequential lab number (`1..=10`).
     pub number: u8,
     /// Display title.
     pub title: &'static str,
@@ -24,7 +25,7 @@ pub struct UnifiedLabSpec {
     pub description: &'static str,
     /// Repository-relative source path.
     pub path: &'static str,
-    /// Embedded source text (`.S` for Labs 1–7, `.sc` for Lab 8).
+    /// Embedded source text (`.S` for Labs 1–7 & 9–10, `.sc` for Lab 8).
     pub source: &'static str,
     /// Substring required in NS16550A UART TX output to pass automated verification.
     pub expected_uart: &'static str,
@@ -61,7 +62,7 @@ pub fn lab8_sysc_spec() -> UnifiedLabSpec {
         number: 8,
         title: "Lab 8: SysC 优化编译器内核诊断终端与交叉编译剖析",
         category: "编译技术 / 内核诊断",
-        description: "使用内置 SysC 优化编译器将高级系统源码 kernel.sc 编译为 RV64IMAC 汇编与机器码，从 0x80000000 裸机启动，完成硬件 CSR 探针、结构体日志表、指针缩放内存自检与校验和计算，通过 NS16550A 串口完整输出通关横幅并正常停机（exit_code = 0）。",
+        description: "使用内置 SysC 优化编译器将高级系统源码 kernel.sc 编译为 RV64 汇编与机器码，从 0x80000000 裸机启动，完成硬件 CSR 探针、结构体日志表、指针缩放内存自检与校验和计算，通过 NS16550A 串口完整输出通关横幅并正常停机（exit_code = 0）。",
         path: "labs/lab8_sysc_shell/kernel.sc",
         source: LAB8_SYSC_SOURCE,
         expected_uart: "[PASS] Lab8: SysC Optimizing Compiler Kernel Shell & Diagnostics Verified!",
@@ -71,17 +72,19 @@ pub fn lab8_sysc_spec() -> UnifiedLabSpec {
     }
 }
 
-/// Returns all **8 Built-in Labs** (`lab1_hello_uart` through `lab8_sysc_shell`) in curriculum order.
+/// Returns all **10 Built-in Labs** (`lab1_hello_uart` through `lab10_cow_demand_paging`)
+/// sorted strictly by `lab.number` (`1..=10`).
 pub fn all_builtin_labs() -> Vec<UnifiedLabSpec> {
     let mut labs: Vec<UnifiedLabSpec> = builtin_asm_labs()
         .into_iter()
         .map(UnifiedLabSpec::from)
         .collect();
     labs.push(lab8_sysc_spec());
+    labs.sort_by_key(|l| l.number);
     labs
 }
 
-/// Looks up a built-in lab by exact ID (`"lab8_sysc_shell"`), prefix (`"lab8"`), or number (`"8"`).
+/// Looks up a built-in lab by exact ID (`"lab10_cow_demand_paging"`), unambiguous prefix (`"lab1"` vs `"lab10"`), or number (`"1"`..`"10"`).
 pub fn find_lab(query: &str) -> Option<UnifiedLabSpec> {
     let q = query.trim();
     if q.is_empty() {
@@ -112,9 +115,9 @@ pub fn find_lab(query: &str) -> Option<UnifiedLabSpec> {
 /// Quantitative verification outcome for a single built-in lab run.
 #[derive(Debug, Clone)]
 pub struct LabVerificationReport {
-    /// Lab identifier (`lab1_hello_uart` .. `lab8_sysc_shell`).
+    /// Lab identifier (`lab1_hello_uart` .. `lab10_cow_demand_paging`).
     pub id: String,
-    /// Lab number (`1..=8`).
+    /// Lab number (`1..=10`).
     pub number: u8,
     /// Display title.
     pub title: String,

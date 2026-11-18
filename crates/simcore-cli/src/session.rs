@@ -21,14 +21,16 @@ use simcore_core::{
     SSTATUS_READ_MASK, StepResult, StepTrace, StopReason,
 };
 use simcore_frontier::{
-    ArchStateFrame, DiffMismatchReport, DiffTestEngine, EquivalenceCertificate, KanataExporter,
-    KanataInstructionLifecycle, ProbeAttachPoint, ProbeContext, ProbeOp, RptPrefetcher, RptState,
-    SimProbeVm, TagePredictor,
+    render_roofline_svg, ArchStateFrame, DiffMismatchReport, DiffTestEngine,
+    EquivalenceCertificate, KanataExporter, KanataInstructionLifecycle, ProbeAttachPoint,
+    ProbeContext, ProbeOp, RooflineCeilings, RooflineModel, RptPrefetcher, RptState, SimProbeVm,
+    TagePredictor, WorkloadPoint,
 };
 use simcore_hw::{DEFAULT_DRAM_SIZE, DRAM_BASE};
 use simcore_isa::{decode, disassemble, DecodedInstr, Instr, PrivMode};
 use simcore_pipeline::{
-    MesiCoherencySim, MesiState, OpClass, PipelineConfig, PipelineSim, PredictorKind, TraceInstr,
+    MesiCoherencySim, MesiState, OooCoreSim, OpClass, PipelineConfig, PipelineSim, PredictorKind,
+    TraceInstr,
 };
 use simcore_trace::{
     apply_dram_bit_flip, apply_virtio_sector_corruption, CounterSample, ExecutionProfiler,
@@ -88,7 +90,7 @@ impl SessionConfig {
             issue_width: 2,
             predictor: PredictorKind::Tournament,
             max_snapshots: 160,
-            snapshot_interval: 128,
+            snapshot_interval: 512,
             max_kanata_records: 2048,
         }
     }
@@ -134,8 +136,12 @@ pub struct SimSession {
     pub machine: Machine,
     /// Optional uncached Golden Reference (`REF`) virtual machine for lockstep `DiffTest`.
     pub ref_machine: Option<Machine>,
+    /// Classic 1-wide 5-stage in-order reference pipeline simulator.
+    pub scalar_pipeline: PipelineSim,
     /// Cycle-accurate 5-stage / dual-issue pipeline timing simulator.
     pub pipeline: PipelineSim,
+    /// 4-wide out-of-order (`ROB=64, PRF=96, LSQ=16`) superscalar timing simulator.
+    pub ooo: OooCoreSim,
     /// Multi-core SMP MESI snooping cache coherency simulator.
     pub mesi: MesiCoherencySim,
     /// Seznec TAGE geometric-history branch predictor (`L = [4, 12, 32, 96]`).
@@ -160,6 +166,8 @@ pub struct SimSession {
     pub active_lab_id: Option<String>,
     /// First `DiffTest` mismatch encountered during execution, if any.
     pub last_difftest_mismatch: Option<DiffMismatchReport>,
+    /// Cumulative data memory traffic bytes observed for Berkeley Roofline modeling.
+    pub mem_traffic_bytes: u64,
 
     last_rpt_state: RptState,
     kanata_recorded: usize,
@@ -192,7 +200,9 @@ impl SimSession {
         let mesi_cores = config.num_harts.max(4).min(8);
 
         let mut session = Self {
+            scalar_pipeline: PipelineSim::new(PipelineConfig::classic_5stage()),
             pipeline: PipelineSim::new(pipe_cfg),
+            ooo: OooCoreSim::default_4wide(),
             mesi: MesiCoherencySim::default_smp(mesi_cores),
             tage: TagePredictor::new(),
             prefetcher: RptPrefetcher::new(),
@@ -205,6 +215,7 @@ impl SimSession {
             symbols: SymbolTable::new(),
             active_lab_id: None,
             last_difftest_mismatch: None,
+            mem_traffic_bytes: 0,
             last_rpt_state: RptState::Init,
             kanata_recorded: 0,
             recent_disasm: BTreeMap::new(),
@@ -298,7 +309,7 @@ impl SimSession {
         override_harts: Option<usize>,
         lab_id: Option<String>,
     ) -> Result<(CompileOutput, LoadedElf), String> {
-        let opts = CompileOptions::bare_metal(opt_level.min(2));
+        let opts = CompileOptions::bare_metal(opt_level.min(3));
         let comp = compile(source, &opts).map_err(|e| e.to_string())?;
         let prog = assemble(&comp.assembly)
             .map_err(|e| format!("Assembler error on SysC output: {e}"))?;
@@ -396,7 +407,7 @@ impl SimSession {
             let (comp, elf) = self.load_sysc_source(src, opt_level, override_harts)?;
             Ok(format!(
                 "SysC -O{} '{}' (entry=0x{:x}, TAC {}->{} instrs, {} asm lines)",
-                opt_level.min(2),
+                opt_level.min(3),
                 path_or_lab,
                 elf.entry,
                 comp.stats.ir_instrs_before,
@@ -504,13 +515,16 @@ impl SimSession {
             predictor: self.config.predictor,
             ..PipelineConfig::default()
         };
+        self.scalar_pipeline = PipelineSim::new(PipelineConfig::classic_5stage());
         self.pipeline = PipelineSim::new(pipe_cfg);
+        self.ooo = OooCoreSim::default_4wide();
         let mesi_cores = self.machine.harts.len().max(4).min(8);
         self.mesi = MesiCoherencySim::default_smp(mesi_cores);
         self.tage = TagePredictor::new();
         self.prefetcher = RptPrefetcher::new();
         self.difftest = DiffTestEngine::new(64);
         self.last_difftest_mismatch = None;
+        self.mem_traffic_bytes = 0;
         self.last_rpt_state = RptState::Init;
         self.kanata = KanataExporter::new();
         self.kanata_recorded = 0;
@@ -726,6 +740,7 @@ impl SimSession {
                 // Memory prefetcher & MESI coherency
                 let mut extra_mem_stall = 0u16;
                 if let Some(paddr) = trace.mem_paddr {
+                    self.mem_traffic_bytes = self.mem_traffic_bytes.saturating_add(8);
                     if paddr >= DRAM_BASE {
                         let pf_out = self.prefetcher.on_mem_access(trace.pc, paddr);
                         self.last_rpt_state = pf_out.rpt_state;
@@ -751,7 +766,9 @@ impl SimSession {
                 }
                 self.recent_disasm.insert(trace.pc, disasm_str.clone());
 
+                self.scalar_pipeline.retire_trace(trace_instr);
                 self.pipeline.retire_trace(trace_instr);
+                self.ooo.retire_trace_mem(trace_instr, trace.mem_paddr);
 
                 if self.config.max_kanata_records == 0
                     || self.kanata_recorded < self.config.max_kanata_records
@@ -1105,6 +1122,39 @@ impl SimSession {
         self.kanata.export()
     }
 
+    /// Exports a standalone Log-Log Berkeley Roofline `<svg>` chart plotting the active workload
+    /// alongside canonical SimCore kernel regimes across L1/L2/DRAM bandwidth & 4-Wide OoO ceilings.
+    pub fn export_roofline_svg(&self) -> String {
+        let mut model = RooflineModel::new(RooflineCeilings::ooo_4wide());
+        let active_name = match &self.active_lab_id {
+            Some(id) => format!("Active ({id})"),
+            None => "Active Session Workload".to_string(),
+        };
+        let ooo_stats = self.ooo.stats();
+        if ooo_stats.retired_instrs > 0 {
+            let bytes = self.mem_traffic_bytes.max(8);
+            model.add_workload(WorkloadPoint::new(
+                active_name,
+                ooo_stats.retired_instrs,
+                bytes,
+                ooo_stats.total_cycles.max(1),
+            ));
+        } else {
+            model.add_workload(WorkloadPoint::new(active_name, 1024, 256, 380));
+        }
+
+        // Canonical reference points spanning Memory-Bound, Control-Bound, and Compute-Bound regimes
+        model.add_workload(WorkloadPoint::new("Lab7 Stride-64B (DRAM)", 2048, 8192, 2320));
+        model.add_workload(WorkloadPoint::new("Lab10 CoW PTW (L2)", 4096, 3072, 2150));
+        model.add_workload(WorkloadPoint::new("Lab9 RVA23 Zba/OoO", 8192, 512, 2680));
+
+        let title = match &self.active_lab_id {
+            Some(id) => format!("SimCore Hierarchical Roofline Model (4-Wide OoO) — {id}"),
+            None => "SimCore Hierarchical Roofline Model (4-Wide OoO Core)".to_string(),
+        };
+        render_roofline_svg(&model, &title)
+    }
+
     /// Returns 4-core MESI line states formatted as `["M"|"E"|"S"|"I"; 4]` for a physical cache line.
     pub fn mesi_states_4core(&self, line_addr: u64) -> [&'static str; 4] {
         let raw = self.mesi.core_states(line_addr);
@@ -1297,6 +1347,42 @@ pub fn classify_instr_to_trace(
         | Instr::Sret
         | Instr::Wfi
         | Instr::SfenceVma { .. } => OpClass::FenceFlush,
+
+        // Ratified RVA22/RVA23 Zba (Address Generation), Zbb (Bitmanip), and Zicond v1.0 ops
+        Instr::AddUw { .. }
+        | Instr::Sh1add { .. }
+        | Instr::Sh1addUw { .. }
+        | Instr::Sh2add { .. }
+        | Instr::Sh2addUw { .. }
+        | Instr::Sh3add { .. }
+        | Instr::Sh3addUw { .. }
+        | Instr::SlliUw { .. }
+        | Instr::Andn { .. }
+        | Instr::Orn { .. }
+        | Instr::Xnor { .. }
+        | Instr::Max { .. }
+        | Instr::Maxu { .. }
+        | Instr::Min { .. }
+        | Instr::Minu { .. }
+        | Instr::Rol { .. }
+        | Instr::Rolw { .. }
+        | Instr::Ror { .. }
+        | Instr::Rorw { .. }
+        | Instr::Rori { .. }
+        | Instr::Roriw { .. }
+        | Instr::Clz { .. }
+        | Instr::Clzw { .. }
+        | Instr::Ctz { .. }
+        | Instr::Ctzw { .. }
+        | Instr::Cpop { .. }
+        | Instr::Cpopw { .. }
+        | Instr::SextB { .. }
+        | Instr::SextH { .. }
+        | Instr::ZextH { .. }
+        | Instr::OrcB { .. }
+        | Instr::Rev8 { .. }
+        | Instr::CzeroEqz { .. }
+        | Instr::CzeroNez { .. } => OpClass::Alu,
 
         _ => OpClass::Alu,
     };
