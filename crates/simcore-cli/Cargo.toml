@@ -1,0 +1,24 @@
+[package]
+name = "simcore-cli"
+version = "0.1.0"
+edition = "2021"
+license = "MulanPSL-2.0 OR Apache-2.0"
+description = "Unified CLI, Co-Simulation Session Engine, GDB RSP Server, Benchmark Suite & Studio HTTP Server for SimCore"
+
+[lib]
+name = "simcore_cli"
+path = "src/lib.rs"
+
+[[bin]]
+name = "simcore"
+path = "src/main.rs"
+
+[dependencies]
+simcore-isa = { path = "../simcore-isa" }
+simcore-hw = { path = "../simcore-hw" }
+simcore-asm = { path = "../simcore-asm" }
+simcore-core = { path = "../simcore-core" }
+simcore-pipeline = { path = "../simcore-pipeline" }
+simcore-compiler = { path = "../simcore-compiler" }
+simcore-trace = { path = "../simcore-trace" }
+simcore-frontier = { path = "../simcore-frontier" }
