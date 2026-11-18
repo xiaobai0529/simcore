@@ -1,0 +1,601 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="dark">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>复旦大学 SimCore · RISC-V 全系统教学模拟器</title>
+  <link rel="stylesheet" href="style.css" />
+</head>
+<body>
+  <!-- Top Control Cockpit Bar -->
+  <header class="topbar">
+    <div class="brand-group">
+      <div class="brand-logo" aria-hidden="true">
+        <svg viewBox="0 0 32 32" width="28" height="28" fill="none">
+          <rect x="6" y="6" width="20" height="20" rx="4" stroke="currentColor" stroke-width="2" />
+          <rect x="11" y="11" width="10" height="10" rx="2" fill="currentColor" opacity="0.22" stroke="currentColor" stroke-width="1.5" />
+          <path d="M11 2v4M16 2v4M21 2v4M11 26v4M16 26v4M21 26v4M2 11h4M2 16h4M2 21h4M26 11h4M26 16h4M26 21h4" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" />
+        </svg>
+      </div>
+      <div class="brand-text">
+        <div class="brand-title-row">
+          <h1 class="brand-title">复旦大学 SimCore · RISC-V 全系统教学模拟器</h1>
+          <span id="connBadge" class="conn-pill offline" title="后端引擎连接状态">
+            <span class="conn-dot"></span>
+            <span id="connText">正在连接引擎…</span>
+          </span>
+          <button id="btnReconnect" class="icon-btn subtle" title="重新检测并连接 SimCore 后端引擎" aria-label="重连后端">
+            ↻
+          </button>
+        </div>
+        <div class="brand-subtitle">
+          RV64IMAC · Zicsr · Sv39 虚存 · CLINT/PLIC/UART0/VirtIO · OpenEuler 教学剖析工作台
+        </div>
+      </div>
+    </div>
+
+    <div class="controls-group">
+      <div class="lab-selector-wrap">
+        <label for="labSelect" class="ctrl-label">教学实验</label>
+        <select id="labSelect" class="lab-select" aria-label="选择操作系统教学实验">
+          <option value="lab1_hello_uart">Lab 1: 裸机启动与 UART 串口驱动</option>
+        </select>
+        <button id="btnToggleLabInfo" class="btn btn-ghost btn-sm" title="展开/收起当前实验教学指引">
+          实验导读
+        </button>
+      </div>
+
+      <div class="exec-divider" aria-hidden="true"></div>
+
+      <div class="exec-buttons" role="group" aria-label="模拟器执行控制">
+        <button id="btnStep1" class="btn btn-primary" title="单步执行 1 条指令 (快捷键: F10)">
+          <span class="btn-icon">▸</span> 单步
+        </button>
+        <button id="btnStep10" class="btn btn-secondary" title="连续步进 10 条指令">
+          步进×10
+        </button>
+        <button id="btnStep100" class="btn btn-secondary" title="连续步进 100 条指令">
+          步进×100
+        </button>
+        <button id="btnRun" class="btn btn-accent" title="全速连续运行 (最多 50,000 步或遇到断点/停机)">
+          <span class="btn-icon">▸▸</span> 连续运行
+        </button>
+        <button id="btnAutoPlay" class="btn btn-secondary" title="按设定速率可视化自动步进演示">
+          <span id="autoPlayIcon">▶</span> <span id="autoPlayLabel">自动步进</span>
+        </button>
+        <div class="speed-control" title="调节自动步进动画速率">
+          <label for="speedSlider" class="speed-label">速率</label>
+          <input id="speedSlider" type="range" min="1" max="30" value="8" />
+          <span id="speedValue" class="speed-val">8 Hz</span>
+        </div>
+        <button id="btnReset" class="btn btn-danger-outline" title="复位 CPU、外设与当前实验状态">
+          ↺ 复位
+        </button>
+      </div>
+    </div>
+
+    <div class="telemetry-group">
+      <div class="stat-chip" title="当前程序计数器 (Program Counter)">
+        <span class="stat-k">PC</span>
+        <span id="topPc" class="stat-v mono">0x80000000</span>
+      </div>
+      <div class="stat-chip" title="当前 RISC-V 处理器特权级">
+        <span class="stat-k">特权级</span>
+        <span id="topPriv" class="priv-badge priv-m">M-Mode</span>
+      </div>
+      <div class="stat-chip" title="总时钟周期与退休指令计数">
+        <span class="stat-k">周期/指令</span>
+        <span class="stat-v mono"><span id="topCycles">0</span> / <span id="topInstret">0</span></span>
+      </div>
+      <div class="stat-chip" title="处理器运行状态">
+        <span id="topRunState" class="run-pill ready">就绪</span>
+      </div>
+      <button id="btnThemeToggle" class="btn btn-ghost btn-icon-only" title="切换暗色 / 亮色主题" aria-label="切换主题">
+        <span id="themeIcon">☀</span>
+      </button>
+    </div>
+  </header>
+
+  <!-- Collapsible Lab Guide Strip -->
+  <section id="labGuideBar" class="lab-guide-bar">
+    <div class="lab-guide-main">
+      <span id="labCategoryBadge" class="lab-cat-badge">设备驱动</span>
+      <strong id="labGuideTitle" class="lab-guide-title">Lab 1: 裸机启动与 UART 串口驱动</strong>
+      <span id="labGuideDesc" class="lab-guide-desc">加载中…</span>
+    </div>
+    <div class="lab-guide-actions">
+      <button id="btnOpenAsmFromGuide" class="btn btn-xs btn-ghost">查看/编辑汇编源码</button>
+      <button id="btnCloseLabGuide" class="icon-btn subtle" title="收起实验导读" aria-label="收起导读">✕</button>
+    </div>
+  </section>
+
+  <!-- Three-Column Developer & OS Teaching Workbench -->
+  <main class="workbench">
+    <!-- ==================== LEFT PANE: Disassembly & Live Assembler ==================== -->
+    <section class="pane pane-left" aria-label="反汇编与在线汇编器">
+      <div class="pane-tabs" role="tablist">
+        <button class="pane-tab active" role="tab" aria-selected="true" data-pane="left" data-target="tabDisasm">
+          反汇编与断点调试
+          <span id="bpCountBadge" class="tab-badge hidden">0</span>
+        </button>
+        <button class="pane-tab" role="tab" aria-selected="false" data-pane="left" data-target="tabAsmEditor">
+          在线 RISC-V 汇编编辑器
+        </button>
+      </div>
+
+      <!-- Left Tab 1: Disassembly & Breakpoints -->
+      <div id="tabDisasm" class="tab-panel active" role="tabpanel">
+        <div class="panel-toolbar">
+          <div class="toolbar-left">
+            <button id="btnJumpPc" class="btn btn-xs btn-secondary" title="滚动定位至当前 PC 所在指令行">
+              ⌖ 定位 PC
+            </button>
+            <span class="toolbar-hint">点击行首槽位切换硬件断点 <span class="bp-dot-sample">●</span></span>
+          </div>
+          <div class="toolbar-right">
+            <input id="disasmFilter" type="text" class="input-xs mono" placeholder="过滤地址/助记符…" aria-label="过滤反汇编" />
+            <button id="btnClearBps" class="btn btn-xs btn-ghost" title="清除所有断点">清空断点</button>
+          </div>
+        </div>
+
+        <div class="disasm-header mono">
+          <span class="col-bp" title="断点">BP</span>
+          <span class="col-addr">地址 (PC)</span>
+          <span class="col-raw">机器码</span>
+          <span class="col-inst">RV64IMAC 反汇编指令</span>
+        </div>
+
+        <div id="disasmList" class="disasm-list mono" role="region" aria-label="反汇编指令列表">
+          <!-- Populated dynamically -->
+        </div>
+      </div>
+
+      <!-- Left Tab 2: Live RISC-V Assembly Editor -->
+      <div id="tabAsmEditor" class="tab-panel" role="tabpanel">
+        <div class="panel-toolbar asm-toolbar">
+          <div class="toolbar-left">
+            <select id="asmTemplateSelect" class="select-xs" aria-label="选择汇编模板">
+              <option value="current_lab">当前实验源码</option>
+              <option value="hello_uart">模板: UART0 串口输出</option>
+              <option value="alu_branch">模板: 64位算术与循环累加</option>
+              <option value="csr_trap">模板: CSR 读写与 ecall 自陷</option>
+            </select>
+            <span id="asmStats" class="toolbar-meta mono">0 行</span>
+          </div>
+          <div class="toolbar-right">
+            <button id="btnAssembleLoad" class="btn btn-xs btn-primary" title="双遍汇编源码并加载至物理内存 0x80000000 (Ctrl+Enter)">
+              ⚡ 汇编并加载到 0x80000000
+            </button>
+          </div>
+        </div>
+
+        <div id="asmBanner" class="asm-banner hidden" role="alert"></div>
+
+        <div class="asm-editor-wrap">
+          <div id="asmLineNums" class="asm-line-nums mono" aria-hidden="true">1</div>
+          <textarea
+            id="asmEditor"
+            class="asm-textarea mono"
+            spellcheck="false"
+            autocomplete="off"
+            autocapitalize="off"
+            aria-label="RISC-V 64位汇编源码编辑器"
+            placeholder="# 在此编写 RV64IMAC / Zicsr 汇编代码，点击上方「汇编并加载到 0x80000000」即时运行…"
+          ></textarea>
+        </div>
+
+        <div class="asm-footer">
+          <span>支持伪指令 (<code>li</code>, <code>la</code>, <code>mv</code>, <code>j</code>, <code>ret</code>, <code>call</code>)、标签跳转、<code>.asciz</code>/<code>.word</code> 数据段与特权指令 (<code>csrrw</code>, <code>ecall</code>, <code>mret</code>, <code>sret</code>, <code>sfence.vma</code>)</span>
+          <span class="mono">快捷键: Ctrl+Enter</span>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== CENTER PANE: Sv39 MMU, Memory Hex, Trap Timeline ==================== -->
+    <section class="pane pane-center" aria-label="虚存页表、物理内存与异常追踪">
+      <div class="pane-tabs" role="tablist">
+        <button class="pane-tab active" role="tab" aria-selected="true" data-pane="center" data-target="tabSv39">
+          Sv39 页表与虚存可视化
+        </button>
+        <button class="pane-tab" role="tab" aria-selected="false" data-pane="center" data-target="tabMemory">
+          物理内存 Hex 视图
+        </button>
+        <button class="pane-tab" role="tab" aria-selected="false" data-pane="center" data-target="tabTraps">
+          Trap/中断生命周期追踪
+          <span id="trapCountBadge" class="tab-badge">0</span>
+        </button>
+      </div>
+
+      <!-- Center Tab 1: Sv39 Virtual Memory & Page Table Visualizer -->
+      <div id="tabSv39" class="tab-panel active" role="tabpanel">
+        <div class="sv39-scroll">
+          <!-- SATP Control Status Summary -->
+          <div class="satp-strip">
+            <div class="satp-item">
+              <span class="satp-k">CSR satp</span>
+              <span id="sv39SatpVal" class="satp-v mono">0x0000000000000000</span>
+            </div>
+            <div class="satp-item">
+              <span class="satp-k">分页模式</span>
+              <span id="sv39ModeBadge" class="mode-pill bare">Bare (直连物理地址)</span>
+            </div>
+            <div class="satp-item">
+              <span class="satp-k">根页表 PPN / PA</span>
+              <span id="sv39RootPpn" class="satp-v mono">0x00000 (PA 0x00000000)</span>
+            </div>
+            <button id="btnRefreshPt" class="btn btn-xs btn-ghost" title="立即重新读取页表状态">↻ 刷新页表</button>
+          </div>
+
+          <!-- Interactive 64-bit VA Bit-Breakdown Calculator -->
+          <div class="card sv39-calc-card">
+            <div class="card-header">
+              <span class="card-title">Sv39 64位虚拟地址位域拆解与地址转换计算器</span>
+              <span id="vaCanonicalBadge" class="canon-badge ok">✓ Canonical 规范地址</span>
+            </div>
+
+            <div class="va-input-row">
+              <label for="vaInput" class="va-label">虚拟地址 VA</label>
+              <input id="vaInput" type="text" class="input-sm mono va-input" value="0x80000000" aria-label="输入64位虚拟地址" />
+              <div class="quick-pills">
+                <button class="chip-btn" data-va-source="pc">当前 PC</button>
+                <button class="chip-btn" data-va-source="sp">当前 SP</button>
+                <button class="chip-btn" data-va-val="0x80000000">内核 0x80000000</button>
+                <button class="chip-btn" data-va-val="0xffffffff80000000">高半核 VA</button>
+                <button class="chip-btn" data-va-val="0x10000000">UART MMIO</button>
+                <button class="chip-btn" data-va-val="0x00400000">用户空间</button>
+              </div>
+            </div>
+
+            <!-- Bit-Breakdown Diagram -->
+            <div class="bit-grid" aria-label="Sv39 虚拟地址位段拆解">
+              <div class="bit-box sign-ext">
+                <div class="bit-range">Bits [63:39] · 25b</div>
+                <div class="bit-name">符号扩展位 (Sign Ext)</div>
+                <div id="bitsSignHex" class="bit-hex mono">0x0000000</div>
+                <div id="bitsSignNote" class="bit-sub">等于 Bit 38 (0)</div>
+              </div>
+              <div class="bit-box vpn2">
+                <div class="bit-range">Bits [38:30] · 9b</div>
+                <div class="bit-name">VPN[2] (L2 1GiB 索引)</div>
+                <div id="bitsVpn2Hex" class="bit-hex mono">0x002 (#2)</div>
+                <div id="bitsVpn2Bin" class="bit-bin mono">000000010</div>
+              </div>
+              <div class="bit-box vpn1">
+                <div class="bit-range">Bits [29:21] · 9b</div>
+                <div class="bit-name">VPN[1] (L1 2MiB 索引)</div>
+                <div id="bitsVpn1Hex" class="bit-hex mono">0x000 (#0)</div>
+                <div id="bitsVpn1Bin" class="bit-bin mono">000000000</div>
+              </div>
+              <div class="bit-box vpn0">
+                <div class="bit-range">Bits [20:12] · 9b</div>
+                <div class="bit-name">VPN[0] (L0 4KiB 索引)</div>
+                <div id="bitsVpn0Hex" class="bit-hex mono">0x000 (#0)</div>
+                <div id="bitsVpn0Bin" class="bit-bin mono">000000000</div>
+              </div>
+              <div class="bit-box offset">
+                <div class="bit-range">Bits [11:0] · 12b</div>
+                <div class="bit-name">Page Offset (页内偏移)</div>
+                <div id="bitsOffsetHex" class="bit-hex mono">0x000 (+0)</div>
+                <div id="bitsOffsetBin" class="bit-bin mono">000000000000</div>
+              </div>
+            </div>
+
+            <!-- Page Walk & Translated PA Pipeline -->
+            <div id="ptWalkPipeline" class="pt-walk-pipeline">
+              <!-- Populated dynamically with Root -> L2 -> L1 -> L0 -> PA diagram -->
+            </div>
+
+            <!-- PTE Flags Breakdown + Jump to Memory -->
+            <div class="pte-flags-bar">
+              <div class="pte-flags-left">
+                <span class="pte-flags-label">匹配叶页表项 PTE 标志位:</span>
+                <div id="pteFlagsMatrix" class="pte-flags-matrix">
+                  <!-- D A G U X W R V pills -->
+                </div>
+              </div>
+              <button id="btnInspectTranslatedPa" class="btn btn-xs btn-secondary">
+                在物理内存中查看该 PA ▸
+              </button>
+            </div>
+          </div>
+
+          <!-- Mapped Pages Table -->
+          <div class="card sv39-table-card">
+            <div class="card-header">
+              <span class="card-title">当前活跃页表映射表 (Page Table Walk Mappings)</span>
+              <span id="ptMappingCount" class="card-meta">0 条映射</span>
+            </div>
+            <div class="table-wrap">
+              <table class="data-table mono-cells">
+                <thead>
+                  <tr>
+                    <th>虚拟地址起点 (VA)</th>
+                    <th>物理地址起点 (PA)</th>
+                    <th>页粒度 / 层级</th>
+                    <th>权限位 (DAGUXWRV)</th>
+                    <th>语义区域</th>
+                    <th>操作</th>
+                  </tr>
+                </thead>
+                <tbody id="ptMappingsBody">
+                  <!-- Populated dynamically -->
+                </tbody>
+              </table>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Center Tab 2: Physical Memory Hex + ASCII Inspector -->
+      <div id="tabMemory" class="tab-panel" role="tabpanel">
+        <div class="panel-toolbar mem-toolbar">
+          <div class="toolbar-left">
+            <label for="memAddrInput" class="ctrl-label-xs">基址</label>
+            <input id="memAddrInput" type="text" class="input-xs mono mem-addr-input" value="0x80000000" aria-label="物理内存起始地址" />
+            <select id="memLenSelect" class="select-xs" aria-label="读取字节长度">
+              <option value="128">128 Bytes</option>
+              <option value="256" selected>256 Bytes</option>
+              <option value="512">512 Bytes</option>
+            </select>
+            <button id="btnReadMem" class="btn btn-xs btn-primary">读取</button>
+            <button id="btnMemPrev" class="btn btn-xs btn-ghost" title="向上翻一页">◀</button>
+            <button id="btnMemNext" class="btn btn-xs btn-ghost" title="向下翻一页">▶</button>
+          </div>
+          <div class="toolbar-right quick-pills">
+            <button class="chip-btn mem-jump" data-addr="0x80000000">0x80000000 DRAM</button>
+            <button class="chip-btn mem-jump" data-addr="0x10000000">0x10000000 UART</button>
+            <button class="chip-btn mem-jump" data-source="sp">Stack (sp)</button>
+            <button class="chip-btn mem-jump" data-source="pc">PC (pc)</button>
+            <button class="chip-btn mem-jump" data-addr="0x02000000">CLINT</button>
+            <button class="chip-btn mem-jump" data-addr="0x10001000">VirtIO</button>
+          </div>
+        </div>
+
+        <div class="hex-header mono">
+          <span class="hex-col-addr">物理地址 (PA)</span>
+          <span class="hex-col-bytes">00 01 02 03 04 05 06 07  08 09 0A 0B 0C 0D 0E 0F</span>
+          <span class="hex-col-ascii">ASCII 视图</span>
+        </div>
+
+        <div id="hexDumpBody" class="hex-dump-body mono" role="region" aria-label="物理内存十六进制转储">
+          <!-- Populated dynamically -->
+        </div>
+
+        <div id="hexInspectorFooter" class="hex-footer mono">
+          悬停任意字节可检视物理地址、二进制与小端序 32-bit Word 数值 · <span class="legend-pc">■ 当前 PC</span> <span class="legend-sp">■ 当前 SP</span>
+        </div>
+      </div>
+
+      <!-- Center Tab 3: Trap / Interrupt / Syscall Lifecycle -->
+      <div id="tabTraps" class="tab-panel" role="tabpanel">
+        <div class="trap-lifecycle-card">
+          <div class="lifecycle-title">RISC-V 特权级异常 / 中断硬件响应流水线</div>
+          <div id="trapPipelineStages" class="lifecycle-stages">
+            <div class="lc-stage">
+              <span class="lc-num">1</span>
+              <span class="lc-name">事件触发</span>
+              <span id="lcTriggerText" class="lc-sub">ecall / IRQ / PageFault</span>
+            </div>
+            <span class="lc-arrow">→</span>
+            <div class="lc-stage">
+              <span class="lc-num">2</span>
+              <span class="lc-name">保存断点</span>
+              <span id="lcEpcText" class="lc-sub mono">xEPC &lt;= PC</span>
+            </div>
+            <span class="lc-arrow">→</span>
+            <div class="lc-stage">
+              <span class="lc-num">3</span>
+              <span class="lc-name">记录原因</span>
+              <span id="lcCauseText" class="lc-sub mono">xCAUSE / xTVAL</span>
+            </div>
+            <span class="lc-arrow">→</span>
+            <div class="lc-stage">
+              <span class="lc-num">4</span>
+              <span class="lc-name">特权跃迁</span>
+              <span id="lcPrivText" class="lc-sub">切换至 M/S 态 &amp; 跳转 xTVEC</span>
+            </div>
+            <span class="lc-arrow">→</span>
+            <div class="lc-stage">
+              <span class="lc-num">5</span>
+              <span class="lc-name">恢复返回</span>
+              <span class="lc-sub mono">mret / sret</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="panel-toolbar">
+          <div class="toolbar-left quick-pills" id="trapFilterGroup">
+            <button class="chip-btn active" data-trap-filter="all">全部事件</button>
+            <button class="chip-btn" data-trap-filter="Exception">同步异常 (Exception)</button>
+            <button class="chip-btn" data-trap-filter="Interrupt">异步中断 (Interrupt)</button>
+            <button class="chip-btn" data-trap-filter="EnvCall">系统调用 (ecall)</button>
+          </div>
+          <div class="toolbar-right">
+            <span id="trapSummaryText" class="toolbar-meta">共捕获 0 次陷入事件</span>
+          </div>
+        </div>
+
+        <div class="trap-table-wrap">
+          <table class="data-table mono-cells">
+            <thead>
+              <tr>
+                <th>#</th>
+                <th>Cycle</th>
+                <th>类型 (Kind)</th>
+                <th>原因 (Cause &amp; 教学释义)</th>
+                <th>EPC (触发地址)</th>
+                <th>TVAL (附加值)</th>
+                <th>目标态</th>
+              </tr>
+            </thead>
+            <tbody id="trapTableBody">
+              <!-- Populated dynamically -->
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+
+    <!-- ==================== RIGHT PANE: GPR/CSR, UART0 Terminal, Cache/TLB & Priv Profiler ==================== -->
+    <section class="pane pane-right" aria-label="寄存器组、UART终端与性能剖析">
+      <!-- Right Card 1: 32 GPRs + Privileged CSRs -->
+      <div class="right-section reg-section">
+        <div class="section-header">
+          <div class="section-title-wrap">
+            <h2 class="section-title">寄存器组 (32 GPR + 特权 CSR)</h2>
+            <span id="changedRegBadge" class="diff-pill hidden">本步变更 0</span>
+          </div>
+          <div class="reg-controls">
+            <div class="seg-group" id="regViewTabs" role="tablist" aria-label="寄存器视图筛选">
+              <button class="seg-btn active" data-reg-view="all">全部</button>
+              <button class="seg-btn" data-reg-view="gpr">GPR(32)</button>
+              <button class="seg-btn" data-reg-view="csr">特权CSR</button>
+            </div>
+            <button id="btnRegFormat" class="btn btn-xs btn-ghost mono" title="切换十六进制 / 十进制显示">HEX</button>
+            <label class="chk-xs" title="仅显示非零寄存器">
+              <input id="chkNonZero" type="checkbox" /> 非零
+            </label>
+          </div>
+        </div>
+
+        <div class="reg-scroll-body">
+          <div id="gprContainer" class="gpr-block">
+            <div class="sub-divider">通用整数寄存器 (x0/zero – x31/t6) · 点击地址值可送入内存/虚存检视</div>
+            <div id="gprGrid" class="gpr-grid mono">
+              <!-- 32 GPR items -->
+            </div>
+          </div>
+
+          <div id="csrContainer" class="csr-block">
+            <div class="sub-divider">关键特权级控制状态寄存器 (Privileged CSRs)</div>
+            <div id="csrList" class="csr-list mono">
+              <!-- Key CSRs -->
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right Card 2: Interactive UART0 16550A Serial Terminal -->
+      <div class="right-section uart-section">
+        <div class="section-header">
+          <div class="section-title-wrap">
+            <h2 class="section-title">UART0 · 16550A 串口终端</h2>
+            <span class="addr-tag mono">@0x10000000</span>
+          </div>
+          <div class="uart-controls">
+            <button id="btnUartColor" class="btn btn-xs btn-ghost" title="切换终端荧光屏配色 (翠绿 / 琥珀)">
+              荧光: <span id="uartColorLabel">翠绿</span>
+            </button>
+            <button id="btnUartClear" class="btn btn-xs btn-ghost" title="清空本地屏幕显示缓存">清屏</button>
+          </div>
+        </div>
+
+        <pre id="uartScreen" class="uart-screen phosphor-green mono" aria-live="polite"><span id="uartText"></span><span class="uart-cursor">█</span></pre>
+
+        <div class="uart-input-bar">
+          <span class="uart-prompt mono">simos$</span>
+          <input
+            id="uartInput"
+            type="text"
+            class="uart-input mono"
+            placeholder="输入命令发送至 UART RX FIFO (回车发送)…"
+            aria-label="发送串口输入数据到客户操作系统"
+          />
+          <button id="btnUartSend" class="btn btn-xs btn-primary">发送</button>
+          <div class="uart-quick-cmds">
+            <button class="chip-btn uart-cmd" data-cmd="help">help</button>
+            <button class="chip-btn uart-cmd" data-cmd="ps">ps</button>
+            <button class="chip-btn uart-cmd" data-cmd="mem">mem</button>
+          </div>
+        </div>
+      </div>
+
+      <!-- Right Card 3: Cache / TLB Hit-Rate & M/S/U Privilege Cycle Distribution -->
+      <div class="right-section prof-section">
+        <div class="section-header">
+          <h2 class="section-title">微架构剖析 · Cache/TLB 与特权级分布</h2>
+          <span id="ipcBadge" class="addr-tag mono">IPC 0.00</span>
+        </div>
+
+        <div class="prof-grid">
+          <!-- Left half: Cache & TLB Hit Bars -->
+          <div class="cache-bars">
+            <div class="metric-row">
+              <div class="metric-top">
+                <span class="metric-name">L1-I 指令缓存</span>
+                <span id="l1iStat" class="metric-val mono">0.0% (0/0)</span>
+              </div>
+              <div class="progress-track"><div id="l1iBar" class="progress-fill c-cyan" style="width: 0%"></div></div>
+            </div>
+
+            <div class="metric-row">
+              <div class="metric-top">
+                <span class="metric-name">L1-D 数据缓存</span>
+                <span id="l1dStat" class="metric-val mono">0.0% (0/0)</span>
+              </div>
+              <div class="progress-track"><div id="l1dBar" class="progress-fill c-blue" style="width: 0%"></div></div>
+            </div>
+
+            <div class="metric-row">
+              <div class="metric-top">
+                <span class="metric-name">L2 统一缓存</span>
+                <span id="l2Stat" class="metric-val mono">0.0% (0/0)</span>
+              </div>
+              <div class="progress-track"><div id="l2Bar" class="progress-fill c-violet" style="width: 0%"></div></div>
+            </div>
+
+            <div class="metric-row">
+              <div class="metric-top">
+                <span class="metric-name">Sv39 TLB 快表</span>
+                <span id="tlbStat" class="metric-val mono">0.0% (0/0)</span>
+              </div>
+              <div class="progress-track"><div id="tlbBar" class="progress-fill c-emerald" style="width: 0%"></div></div>
+            </div>
+          </div>
+
+          <!-- Right half: M / S / U Privilege Cycle Ring & Breakdown -->
+          <div class="priv-dist-box">
+            <div class="ring-wrap">
+              <svg class="priv-ring-svg" viewBox="0 0 84 84" width="76" height="76" aria-label="特权级周期占比环图">
+                <circle class="ring-bg" cx="42" cy="42" r="32" fill="none" stroke-width="10" />
+                <circle id="ringSegM" class="ring-seg seg-m" cx="42" cy="42" r="32" fill="none" stroke-width="10" stroke-dasharray="0 201.06" stroke-dashoffset="0" />
+                <circle id="ringSegS" class="ring-seg seg-s" cx="42" cy="42" r="32" fill="none" stroke-width="10" stroke-dasharray="0 201.06" stroke-dashoffset="0" />
+                <circle id="ringSegU" class="ring-seg seg-u" cx="42" cy="42" r="32" fill="none" stroke-width="10" stroke-dasharray="0 201.06" stroke-dashoffset="0" />
+              </svg>
+              <div class="ring-center-label">
+                <span class="ring-caption">M/S/U</span>
+                <strong id="ringTotalCycles" class="mono">0</strong>
+              </div>
+            </div>
+
+            <div class="priv-legend">
+              <div class="priv-leg-row">
+                <span class="leg-dot m"></span>
+                <span class="leg-label">M 机器态</span>
+                <span id="privMPct" class="leg-val mono">0% (0)</span>
+              </div>
+              <div class="priv-leg-row">
+                <span class="leg-dot s"></span>
+                <span class="leg-label">S 监管态</span>
+                <span id="privSPct" class="leg-val mono">0% (0)</span>
+              </div>
+              <div class="priv-leg-row">
+                <span class="leg-dot u"></span>
+                <span class="leg-label">U 用户态</span>
+                <span id="privUPct" class="leg-val mono">0% (0)</span>
+              </div>
+              <div class="priv-stacked-bar" title="M / S / U 周期比例条">
+                <div id="barSegM" class="sbar m" style="width: 34%"></div>
+                <div id="barSegS" class="sbar s" style="width: 33%"></div>
+                <div id="barSegU" class="sbar u" style="width: 33%"></div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <script src="app.js"></script>
+</body>
+</html>
