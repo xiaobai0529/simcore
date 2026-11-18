@@ -2262,7 +2262,20 @@ code {
   border: 1px solid var(--border-subtle);
 }
 
-/* FlameGraph SVG Inline Preview */
+/* 3-Way Microarchitecture Shootout (Scalar vs Dual-Issue vs 4-Wide OoO) */
+.shootout-bars {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+  margin-bottom: 9px;
+}
+.ooo-kpi-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+
+/* FlameGraph & Berkeley Roofline SVG Inline Preview */
 .flame-svg-viewport {
   background: var(--bg-input);
   border: 1px solid var(--border-subtle);
@@ -2301,6 +2314,9 @@ code {
   }
   .mesi-summary-grid {
     grid-template-columns: repeat(3, 1fr);
+  }
+  .ooo-kpi-grid {
+    grid-template-columns: repeat(2, 1fr);
   }
 }
 

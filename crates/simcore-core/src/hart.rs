@@ -132,22 +132,22 @@ impl HartState {
     }
 
     /// Reads general-purpose register `idx` (`x0` always returns `0`).
-    #[inline]
+    #[inline(always)]
     pub const fn read_gpr(&self, idx: u8) -> u64 {
-        if idx == 0 || idx >= 32 {
+        if idx == 0 {
             0
         } else {
-            self.gpr[idx as usize]
+            self.gpr[(idx as usize) & 31]
         }
     }
 
     /// Writes `val` to general-purpose register `idx` (writes to `x0` are discarded).
-    #[inline]
+    #[inline(always)]
     pub fn write_gpr(&mut self, idx: u8, val: u64) {
-        if idx != 0 && (idx as usize) < 32 {
-            self.gpr[idx as usize] = val;
+        let r = (idx as usize) & 31;
+        if r != 0 {
+            self.gpr[r] = val;
         }
-        self.gpr[0] = 0;
     }
 
     /// Configures and starts this hart via SimSBI HSM `sbi_hart_start`.

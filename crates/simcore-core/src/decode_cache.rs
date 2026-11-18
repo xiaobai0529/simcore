@@ -1,8 +1,9 @@
-//! Direct-Mapped Basic-Block Decode Cache & SoftTLB Coherency Tracker (`decode_cache.rs`).
+//! Direct-Mapped Basic-Block Decode Cache, Macro-Op Fusion & SoftTLB Coherency (`decode_cache.rs`).
 //!
-//! Accelerates instruction fetch & decode by caching pre-decoded [`DecodedInstr`] basic blocks
-//! (up to [`MAX_BLOCK_INSTRS`] = `16` instructions bounded within a single 4 KiB physical page
-//! and ending at any control-flow / CSR / system terminator).
+//! Accelerates instruction fetch, decode, and execution by caching pre-decoded [`DecodedInstr`]
+//! basic blocks (up to [`MAX_BLOCK_INSTRS`] = `16` instructions bounded within a single 4 KiB
+//! physical page and ending at any control-flow / CSR / system terminator) alongside pre-fused
+//! [`FusedOp`] macro-instructions (`li`, `la`, scaled `slli+add`, and loop `addi+bnez/beqz`).
 //!
 //! Coherency across `DecodeCache`, per-hart `uITLB`/`uDTLB`, and [`CacheProfiler`](simcore_hw::CacheProfiler)
 //! is guaranteed via:
@@ -25,6 +26,66 @@ pub const DEFAULT_DECODE_CACHE_SLOTS: usize = 2048;
 
 /// Number of physical 4 KiB page buckets tracked for fine-grained self-modifying code & PTW invalidation.
 pub(crate) const PAGE_EPOCH_BUCKETS: usize = 1024;
+
+/// Pre-fused macro-operation inside a [`DecodedBlock`], preserving exact RV64 architectural
+/// `instret`, `cycles`, `pc`, and `gpr` semantics while reducing interpreter dispatch overhead.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FusedOp {
+    /// Unfused canonical RV64 instruction (`1` guest instruction).
+    Single(DecodedInstr),
+    /// Fused `lui rd, hi` + `addi/addiw rd, rd, lo` (`rd != 0`, `2` guest instructions).
+    LiConst {
+        /// Destination register (`1..31`).
+        rd: u8,
+        /// Pre-evaluated 64-bit constant written to `rd`.
+        val: u64,
+        /// Byte length of the leading `lui` (`2` or `4`).
+        len1: u8,
+        /// Byte length of the trailing `addi`/`addiw` (`2` or `4`).
+        len2: u8,
+    },
+    /// Fused `auipc rd, hi` + `addi rd, rd, lo` (`rd != 0`, `2` guest instructions).
+    AuipcAddi {
+        /// Destination register (`1..31`).
+        rd: u8,
+        /// Pre-summed PC-relative offset `hi + lo`.
+        delta: u64,
+        /// Byte length of the leading `auipc` (`4`).
+        len1: u8,
+        /// Byte length of the trailing `addi` (`2` or `4`).
+        len2: u8,
+    },
+    /// Fused `slli rd, rs1, shamt` + `add rd, rd, rs2` (`rd != 0 && rd != rs2`, `2` guest instructions).
+    ShiftLeftAdd {
+        /// Destination register (`1..31`).
+        rd: u8,
+        /// Shifted source register.
+        rs1: u8,
+        /// Added base register (`!= rd`).
+        rs2: u8,
+        /// Shift amount (`0..64`).
+        shamt: u8,
+        /// Byte length of the leading `slli` (`2` or `4`).
+        len1: u8,
+        /// Byte length of the trailing `add` (`2` or `4`).
+        len2: u8,
+    },
+    /// Fused `addi rd, rd, imm` + `bne/beq rd, zero, offset` (`rd != 0`, `2` guest instructions).
+    AddiBranchZero {
+        /// Induction register (`1..31`).
+        rd: u8,
+        /// Signed immediate added to `rd`.
+        imm: i64,
+        /// Signed byte offset relative to the branch instruction (`cur_pc + len1`).
+        branch_offset: i64,
+        /// `true` for `bnez` (`!= 0`), `false` for `beqz` (`== 0`).
+        is_bne: bool,
+        /// Byte length of the leading `addi` (`2` or `4`).
+        len1: u8,
+        /// Byte length of the trailing branch (`2` or `4`).
+        len2: u8,
+    },
+}
 
 /// Hit, miss, and invalidation statistics for the Basic-Block Decode Cache.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
@@ -65,12 +126,18 @@ pub struct DecodedBlock {
     pub page_epoch: u64,
     /// `l1i_gen` value at which all cache lines spanned by `instrs[0..len]` were verified resident in L1-I.
     pub verified_l1i_gen: u64,
-    /// Number of valid instructions in `instrs` (`1..=MAX_BLOCK_INSTRS`).
+    /// Number of valid canonical instructions in `instrs` (`1..=MAX_BLOCK_INSTRS`).
     pub len: u8,
+    /// Number of valid entries in `fused` (`1..=len`).
+    pub fused_len: u8,
+    /// Number of fused 2-into-1 macro-op pairs inside `fused`.
+    pub fused_pairs: u8,
     /// Total byte span of `instrs[0..len]` (`2..=64`).
     pub total_bytes: u8,
-    /// Pre-decoded canonical RV64IMAC instructions.
+    /// Pre-decoded canonical RV64IMAC+B+Zicond instructions.
     pub instrs: [DecodedInstr; MAX_BLOCK_INSTRS],
+    /// Pre-fused macro-operation stream used by the coupled fast-path superloop.
+    pub fused: [FusedOp; MAX_BLOCK_INSTRS],
 }
 
 impl Default for DecodedBlock {
@@ -91,10 +158,152 @@ impl Default for DecodedBlock {
             page_epoch: 0,
             verified_l1i_gen: 0,
             len: 0,
+            fused_len: 0,
+            fused_pairs: 0,
             total_bytes: 0,
             instrs: [dummy; MAX_BLOCK_INSTRS],
+            fused: [FusedOp::Single(dummy); MAX_BLOCK_INSTRS],
         }
     }
+}
+
+fn compile_macro_fusions(block: &mut DecodedBlock) -> u8 {
+    let len = block.len as usize;
+    let mut i = 0usize;
+    let mut f_idx = 0usize;
+    let mut pairs = 0u8;
+
+    while i < len {
+        let d0 = block.instrs[i];
+        if i + 1 < len {
+            let d1 = block.instrs[i + 1];
+            let fused_pair = match (d0.op, d1.op) {
+                (
+                    Instr::Lui { rd: r1, imm: hi },
+                    Instr::Addi {
+                        rd: r2,
+                        rs1: s1,
+                        imm: lo,
+                    },
+                ) if r1 != 0 && r1 == r2 && r1 == s1 => Some(FusedOp::LiConst {
+                    rd: r1,
+                    val: (hi as u64).wrapping_add(lo as u64),
+                    len1: d0.len,
+                    len2: d1.len,
+                }),
+                (
+                    Instr::Lui { rd: r1, imm: hi },
+                    Instr::Addiw {
+                        rd: r2,
+                        rs1: s1,
+                        imm: lo,
+                    },
+                ) if r1 != 0 && r1 == r2 && r1 == s1 => Some(FusedOp::LiConst {
+                    rd: r1,
+                    val: ((hi as u32).wrapping_add(lo as u32) as i32 as i64) as u64,
+                    len1: d0.len,
+                    len2: d1.len,
+                }),
+                (
+                    Instr::Auipc { rd: r1, imm: hi },
+                    Instr::Addi {
+                        rd: r2,
+                        rs1: s1,
+                        imm: lo,
+                    },
+                ) if r1 != 0 && r1 == r2 && r1 == s1 => Some(FusedOp::AuipcAddi {
+                    rd: r1,
+                    delta: (hi as u64).wrapping_add(lo as u64),
+                    len1: d0.len,
+                    len2: d1.len,
+                }),
+                (
+                    Instr::Slli {
+                        rd: r1,
+                        rs1: s1,
+                        shamt,
+                    },
+                    Instr::Add {
+                        rd: r2,
+                        rs1: a1,
+                        rs2: a2,
+                    },
+                ) if r1 != 0
+                    && r1 == r2
+                    && ((a1 == r1 && a2 != r1) || (a2 == r1 && a1 != r1)) =>
+                {
+                    let addend = if a1 == r1 { a2 } else { a1 };
+                    Some(FusedOp::ShiftLeftAdd {
+                        rd: r1,
+                        rs1: s1,
+                        rs2: addend,
+                        shamt: shamt & 0x3F,
+                        len1: d0.len,
+                        len2: d1.len,
+                    })
+                }
+                (
+                    Instr::Addi {
+                        rd: r1,
+                        rs1: s1,
+                        imm,
+                    },
+                    Instr::Bne {
+                        rs1: b1,
+                        rs2: b2,
+                        offset,
+                    },
+                ) if r1 != 0 && r1 == s1 && ((b1 == r1 && b2 == 0) || (b2 == r1 && b1 == 0)) => {
+                    Some(FusedOp::AddiBranchZero {
+                        rd: r1,
+                        imm,
+                        branch_offset: offset,
+                        is_bne: true,
+                        len1: d0.len,
+                        len2: d1.len,
+                    })
+                }
+                (
+                    Instr::Addi {
+                        rd: r1,
+                        rs1: s1,
+                        imm,
+                    },
+                    Instr::Beq {
+                        rs1: b1,
+                        rs2: b2,
+                        offset,
+                    },
+                ) if r1 != 0 && r1 == s1 && ((b1 == r1 && b2 == 0) || (b2 == r1 && b1 == 0)) => {
+                    Some(FusedOp::AddiBranchZero {
+                        rd: r1,
+                        imm,
+                        branch_offset: offset,
+                        is_bne: false,
+                        len1: d0.len,
+                        len2: d1.len,
+                    })
+                }
+                _ => None,
+            };
+
+            if let Some(fop) = fused_pair {
+                block.fused[f_idx] = fop;
+                f_idx += 1;
+                pairs += 1;
+                i += 2;
+                continue;
+            }
+        }
+
+        block.fused[f_idx] = FusedOp::Single(d0);
+        f_idx += 1;
+        i += 1;
+    }
+
+    block.fused_len = f_idx as u8;
+    block.fused_pairs = pairs;
+    pairs
 }
 
 /// Direct-mapped Basic-Block Decode Cache and fast-path coherency tracker.
@@ -102,7 +311,7 @@ impl Default for DecodedBlock {
 pub struct DecodeCache {
     enabled: bool,
     slot_mask: usize,
-    slots: Vec<DecodedBlock>,
+    pub(crate) slots: Vec<DecodedBlock>,
     fetch_epoch: u64,
     page_epochs: Vec<u64>,
     page_has_code: Vec<bool>,
@@ -113,6 +322,8 @@ pub struct DecodeCache {
     pub(crate) mru_l1d_line: u64,
     pub(crate) mru_l1d_dirty: bool,
     pub(crate) mru_l1d_gen: u64,
+    fused_pairs_built: u64,
+    pub(crate) fused_pairs_executed: u64,
     /// Cumulative telemetry counters.
     pub stats: DecodeCacheStats,
 }
@@ -140,6 +351,8 @@ impl DecodeCache {
             mru_l1d_line: u64::MAX,
             mru_l1d_dirty: false,
             mru_l1d_gen: 0,
+            fused_pairs_built: 0,
+            fused_pairs_executed: 0,
             stats: DecodeCacheStats::default(),
         }
     }
@@ -156,6 +369,18 @@ impl DecodeCache {
             self.enabled = enabled;
             self.invalidate_all();
         }
+    }
+
+    /// Returns the total number of fused 2-instruction macro-ops constructed across built blocks.
+    #[inline]
+    pub const fn fused_pairs_built(&self) -> u64 {
+        self.fused_pairs_built
+    }
+
+    /// Returns the total number of fused 2-instruction macro-ops retired via the fast-path superloop.
+    #[inline]
+    pub const fn fused_pairs_executed(&self) -> u64 {
+        self.fused_pairs_executed
     }
 
     /// Returns the current global `fetch_epoch`.
@@ -259,6 +484,8 @@ impl DecodeCache {
         self.page_has_code.fill(false);
         self.pt_pages.fill(false);
         self.sync_host_boundary();
+        self.fused_pairs_built = 0;
+        self.fused_pairs_executed = 0;
         self.stats = DecodeCacheStats::default();
     }
 
@@ -316,6 +543,8 @@ impl DecodeCache {
             page_epoch: p_epoch,
             verified_l1i_gen: 0,
             len: 0,
+            fused_len: 0,
+            fused_pairs: 0,
             total_bytes: 0,
             ..DecodedBlock::default()
         };
@@ -367,6 +596,8 @@ impl DecodeCache {
             }
         }
 
+        let pairs = compile_macro_fusions(&mut block);
+        self.fused_pairs_built = self.fused_pairs_built.wrapping_add(pairs as u64);
         self.page_has_code[bucket] = true;
         self.slots[slot_idx] = block;
         self.stats.blocks_built += 1;
@@ -405,41 +636,67 @@ impl DecodeCache {
         Ok((slot_idx, built.instrs[0], built.len, g_epoch, p_epoch))
     }
 
-    /// Fast block lookup/build for coupled basic-block burst execution in `Machine::run_steps`.
-    ///
-    /// Note: Does NOT pre-increment `hits` for instruction `0` so the caller can batch-account
-    /// exact retired instruction counts (`hits += retired` on hit; `misses += 1, hits += retired - 1` on miss).
+    /// Zero-copy block lookup by reference for the coupled superloop (`None` on miss).
+    #[inline(always)]
+    pub(crate) fn lookup_block_slot(&self, paddr: u64) -> Option<usize> {
+        let slot_idx = self.slot_index(paddr);
+        let bucket = ((paddr >> 12) as usize) & (PAGE_EPOCH_BUCKETS - 1);
+        let b = &self.slots[slot_idx];
+        if b.valid
+            && b.start_paddr == paddr
+            && b.global_epoch == self.fetch_epoch
+            && b.page_epoch == self.page_epochs[bucket]
+            && b.len > 0
+        {
+            Some(slot_idx)
+        } else {
+            None
+        }
+    }
+
+    /// Ensures the block at `paddr` is built in its slot (`returns (slot_idx, was_hit)`).
     #[inline]
-    pub(crate) fn get_or_build_block_burst(
+    pub(crate) fn ensure_block_slot(
         &mut self,
         dram: &Dram,
         paddr: u64,
-    ) -> Result<(usize, DecodedBlock, bool /* was_hit */), Exception> {
+    ) -> Result<(usize, bool), Exception> {
+        if let Some(slot_idx) = self.lookup_block_slot(paddr) {
+            return Ok((slot_idx, true));
+        }
         let slot_idx = self.slot_index(paddr);
         let bucket = ((paddr >> 12) as usize) & (PAGE_EPOCH_BUCKETS - 1);
         let p_epoch = self.page_epochs[bucket];
         let g_epoch = self.fetch_epoch;
-
-        let existing = &self.slots[slot_idx];
-        if existing.valid
-            && existing.start_paddr == paddr
-            && existing.global_epoch == g_epoch
-            && existing.page_epoch == p_epoch
-            && existing.len > 0
-        {
-            return Ok((slot_idx, *existing, true));
-        }
-
         self.build_block_into_slot(dram, paddr, slot_idx, bucket, g_epoch, p_epoch)?;
-        Ok((slot_idx, self.slots[slot_idx], false))
+        Ok((slot_idx, false))
     }
 
     /// Marks `slot_idx`'s block as verified resident in `L1-I` for generation `gen_val`.
     #[inline]
-    pub(crate) fn mark_block_l1i_verified(&mut self, slot_idx: usize, start_paddr: u64, gen_val: u64) {
+    pub(crate) fn mark_block_l1i_verified(
+        &mut self,
+        slot_idx: usize,
+        start_paddr: u64,
+        gen_val: u64,
+    ) {
         if let Some(b) = self.slots.get_mut(slot_idx) {
             if b.valid && b.start_paddr == start_paddr {
                 b.verified_l1i_gen = gen_val;
+            }
+        }
+    }
+
+    /// Rolls back a newly-built block slot if instruction `0` bailed out before retiring,
+    /// allowing `step_hart_once` -> `fetch_or_build` to account the miss cleanly.
+    #[inline]
+    pub(crate) fn discard_unretired_new_slot(&mut self, slot_idx: usize) {
+        if let Some(b) = self.slots.get_mut(slot_idx) {
+            if b.valid {
+                let pairs = b.fused_pairs as u64;
+                b.valid = false;
+                self.fused_pairs_built = self.fused_pairs_built.saturating_sub(pairs);
+                self.stats.blocks_built = self.stats.blocks_built.saturating_sub(1);
             }
         }
     }

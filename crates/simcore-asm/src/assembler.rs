@@ -2366,7 +2366,7 @@ fn encode_instruction_bytes(
                 };
                 vec![instr]
             }
-            "slli" | "srli" | "srai" => {
+            "slli" | "srli" | "srai" | "slli.uw" | "rori" => {
                 req_arity(mnemonic, ops, 3, line, col)?;
                 let rd = req_reg(&ops[0], line, col)?;
                 let rs1 = req_reg(&ops[1], line, col)?;
@@ -2383,11 +2383,13 @@ fn encode_instruction_bytes(
                     "slli" => Instr::Slli { rd, rs1, shamt },
                     "srli" => Instr::Srli { rd, rs1, shamt },
                     "srai" => Instr::Srai { rd, rs1, shamt },
+                    "slli.uw" => Instr::SlliUw { rd, rs1, shamt },
+                    "rori" => Instr::Rori { rd, rs1, shamt },
                     _ => unreachable!(),
                 };
                 vec![instr]
             }
-            "slliw" | "srliw" | "sraiw" => {
+            "slliw" | "srliw" | "sraiw" | "roriw" => {
                 req_arity(mnemonic, ops, 3, line, col)?;
                 let rd = req_reg(&ops[0], line, col)?;
                 let rs1 = req_reg(&ops[1], line, col)?;
@@ -2404,13 +2406,39 @@ fn encode_instruction_bytes(
                     "slliw" => Instr::Slliw { rd, rs1, shamt },
                     "srliw" => Instr::Srliw { rd, rs1, shamt },
                     "sraiw" => Instr::Sraiw { rd, rs1, shamt },
+                    "roriw" => Instr::Roriw { rd, rs1, shamt },
+                    _ => unreachable!(),
+                };
+                vec![instr]
+            }
+            "clz" | "clzw" | "ctz" | "ctzw" | "cpop" | "cpopw" | "sext.b" | "sext.h"
+            | "zext.h" | "orc.b" | "rev8" | "zext.w" => {
+                req_arity(mnemonic, ops, 2, line, col)?;
+                let rd = req_reg(&ops[0], line, col)?;
+                let rs1 = req_reg(&ops[1], line, col)?;
+                let instr = match mnemonic {
+                    "clz" => Instr::Clz { rd, rs1 },
+                    "clzw" => Instr::Clzw { rd, rs1 },
+                    "ctz" => Instr::Ctz { rd, rs1 },
+                    "ctzw" => Instr::Ctzw { rd, rs1 },
+                    "cpop" => Instr::Cpop { rd, rs1 },
+                    "cpopw" => Instr::Cpopw { rd, rs1 },
+                    "sext.b" => Instr::SextB { rd, rs1 },
+                    "sext.h" => Instr::SextH { rd, rs1 },
+                    "zext.h" => Instr::ZextH { rd, rs1 },
+                    "orc.b" => Instr::OrcB { rd, rs1 },
+                    "rev8" => Instr::Rev8 { rd, rs1 },
+                    "zext.w" => Instr::AddUw { rd, rs1, rs2: 0 },
                     _ => unreachable!(),
                 };
                 vec![instr]
             }
             "add" | "sub" | "sll" | "slt" | "sltu" | "xor" | "srl" | "sra" | "or" | "and"
             | "addw" | "subw" | "sllw" | "srlw" | "sraw" | "mul" | "mulh" | "mulhsu" | "mulhu"
-            | "div" | "divu" | "rem" | "remu" | "mulw" | "divw" | "divuw" | "remw" | "remuw" => {
+            | "div" | "divu" | "rem" | "remu" | "mulw" | "divw" | "divuw" | "remw" | "remuw"
+            | "add.uw" | "sh1add" | "sh1add.uw" | "sh2add" | "sh2add.uw" | "sh3add"
+            | "sh3add.uw" | "andn" | "orn" | "xnor" | "max" | "maxu" | "min" | "minu"
+            | "rol" | "rolw" | "ror" | "rorw" | "czero.eqz" | "czero.nez" => {
                 req_arity(mnemonic, ops, 3, line, col)?;
                 let rd = req_reg(&ops[0], line, col)?;
                 let rs1 = req_reg(&ops[1], line, col)?;
@@ -2444,6 +2472,26 @@ fn encode_instruction_bytes(
                     "divuw" => Instr::Divuw { rd, rs1, rs2 },
                     "remw" => Instr::Remw { rd, rs1, rs2 },
                     "remuw" => Instr::Remuw { rd, rs1, rs2 },
+                    "add.uw" => Instr::AddUw { rd, rs1, rs2 },
+                    "sh1add" => Instr::Sh1add { rd, rs1, rs2 },
+                    "sh1add.uw" => Instr::Sh1addUw { rd, rs1, rs2 },
+                    "sh2add" => Instr::Sh2add { rd, rs1, rs2 },
+                    "sh2add.uw" => Instr::Sh2addUw { rd, rs1, rs2 },
+                    "sh3add" => Instr::Sh3add { rd, rs1, rs2 },
+                    "sh3add.uw" => Instr::Sh3addUw { rd, rs1, rs2 },
+                    "andn" => Instr::Andn { rd, rs1, rs2 },
+                    "orn" => Instr::Orn { rd, rs1, rs2 },
+                    "xnor" => Instr::Xnor { rd, rs1, rs2 },
+                    "max" => Instr::Max { rd, rs1, rs2 },
+                    "maxu" => Instr::Maxu { rd, rs1, rs2 },
+                    "min" => Instr::Min { rd, rs1, rs2 },
+                    "minu" => Instr::Minu { rd, rs1, rs2 },
+                    "rol" => Instr::Rol { rd, rs1, rs2 },
+                    "rolw" => Instr::Rolw { rd, rs1, rs2 },
+                    "ror" => Instr::Ror { rd, rs1, rs2 },
+                    "rorw" => Instr::Rorw { rd, rs1, rs2 },
+                    "czero.eqz" => Instr::CzeroEqz { rd, rs1, rs2 },
+                    "czero.nez" => Instr::CzeroNez { rd, rs1, rs2 },
                     _ => unreachable!(),
                 };
                 vec![instr]

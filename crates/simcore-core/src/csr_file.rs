@@ -4,7 +4,7 @@
 //! `mie`/`sie` + `mip`/`sip` views, WARL field sanitization, counter access control, and
 //! live hardware interrupt line (`IrqState`) composition.
 
-use simcore_hw::IrqState;
+use simcore_hw::{IrqState, PmpUnit};
 use simcore_isa::{
     csr_name, Exception, PrivMode, CSR_CYCLE, CSR_INSTRET, CSR_MARCHID, CSR_MCAUSE,
     CSR_MCOUNTEREN, CSR_MCYCLE, CSR_MEDELEG, CSR_MENVCFG, CSR_MEPC, CSR_MHARTID, CSR_MIDELEG,
@@ -74,6 +74,9 @@ pub const DEFAULT_SMODE_MEDELEG: u64 = 0x0000_b1ff;
 /// Default `mideleg` value programmed when booting directly into S-mode via `SimSBI`.
 pub const DEFAULT_SMODE_MIDELEG: u64 = S_INT_MASK;
 
+/// `menvcfg` Bit 63: Supervisor Timer Counter Enable (`STCE`, `Sstc` extension).
+pub const MENVCFG_STCE: u64 = 1u64 << 63;
+
 /// Complete per-hart RV64 Privileged CSR bank.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CsrFile {
@@ -131,6 +134,8 @@ pub struct CsrFile {
     pub pmpcfg2: u64,
     /// Physical Memory Protection Addresses `0..16` (`0x3B0..=0x3BF`).
     pub pmpaddr: [u64; 16],
+    /// Fast cached flag indicating whether any PMP entry is active (`PmpUnit::is_any_enabled`).
+    pub pmp_active: bool,
 
     /// Per-hart Machine Cycle Counter (`0xB00` / `0xC00`).
     pub mcycle: u64,
@@ -157,7 +162,7 @@ impl CsrFile {
             mie: 0,
             mtvec: 0,
             mcounteren: 0x7,
-            menvcfg: 0,
+            menvcfg: MENVCFG_STCE,
             mscratch: 0,
             mepc: 0,
             mcause: 0,
@@ -176,6 +181,7 @@ impl CsrFile {
             pmpcfg0: 0,
             pmpcfg2: 0,
             pmpaddr: [0; 16],
+            pmp_active: false,
             mcycle: 0,
             minstret: 0,
             mhartid: hart_id as u64,
@@ -256,10 +262,14 @@ impl CsrFile {
         if hw_irq.seip {
             mip |= MIE_SEIE;
         }
-        if clint_mtime >= self.stimecmp {
+        if ((self.menvcfg & MENVCFG_STCE) != 0 || self.sbi_timer_armed)
+            && clint_mtime >= self.stimecmp
+        {
             mip |= MIE_STIE;
         } else if enable_sbi
-            && (self.sbi_timer_armed || self.mtvec == 0)
+            && !self.sbi_timer_armed
+            && self.stimecmp == u64::MAX
+            && self.mtvec == 0
             && (self.mie & MIE_MTIE) == 0
             && hw_irq.mtip
         {
@@ -268,7 +278,7 @@ impl CsrFile {
         mip
     }
 
-    /// Checks CSR privilege level, read-only rules, counter-enable, and `TVM` traps.
+    /// Checks CSR privilege level, read-only rules, counter-enable, `Sstc`, and `TVM` traps.
     fn check_access(
         &self,
         csr: u16,
@@ -291,6 +301,14 @@ impl CsrFile {
 
         // TVM check: S-mode access to `satp` faults when `mstatus.TVM == 1`.
         if csr == CSR_SATP && priv_mode == PrivMode::Supervisor && (self.mstatus & STATUS_TVM) != 0
+        {
+            return Err(Exception::IllegalInstruction(raw_instr));
+        }
+
+        // Sstc check: S-mode access to `stimecmp` requires `menvcfg.STCE == 1` and `mcounteren.TM == 1`.
+        if csr == CSR_STIMECMP
+            && priv_mode == PrivMode::Supervisor
+            && ((self.menvcfg & MENVCFG_STCE) == 0 || (self.mcounteren & 0b10) == 0)
         {
             return Err(Exception::IllegalInstruction(raw_instr));
         }
@@ -447,10 +465,37 @@ impl CsrFile {
                 }
             }
 
-            CSR_PMPCFG0 => self.pmpcfg0 = val,
-            CSR_PMPCFG2 => self.pmpcfg2 = val,
+            CSR_PMPCFG0 => {
+                let mut unit = PmpUnit {
+                    pmpcfg0: self.pmpcfg0,
+                    pmpcfg2: self.pmpcfg2,
+                    pmpaddr: self.pmpaddr,
+                };
+                unit.write_pmpcfg0(val);
+                self.pmpcfg0 = unit.pmpcfg0;
+                self.pmp_active = PmpUnit::is_any_enabled(self.pmpcfg0, self.pmpcfg2);
+                satp_changed = true;
+            }
+            CSR_PMPCFG2 => {
+                let mut unit = PmpUnit {
+                    pmpcfg0: self.pmpcfg0,
+                    pmpcfg2: self.pmpcfg2,
+                    pmpaddr: self.pmpaddr,
+                };
+                unit.write_pmpcfg2(val);
+                self.pmpcfg2 = unit.pmpcfg2;
+                self.pmp_active = PmpUnit::is_any_enabled(self.pmpcfg0, self.pmpcfg2);
+                satp_changed = true;
+            }
             addr if (CSR_PMPADDR0..CSR_PMPADDR0 + 16).contains(&addr) => {
-                self.pmpaddr[(addr - CSR_PMPADDR0) as usize] = val & ((1u64 << 54) - 1);
+                let mut unit = PmpUnit {
+                    pmpcfg0: self.pmpcfg0,
+                    pmpcfg2: self.pmpcfg2,
+                    pmpaddr: self.pmpaddr,
+                };
+                unit.write_pmpaddr((addr - CSR_PMPADDR0) as usize, val);
+                self.pmpaddr = unit.pmpaddr;
+                satp_changed = true;
             }
 
             CSR_MCYCLE => self.mcycle = val,
@@ -529,22 +574,25 @@ impl CsrFile {
             (CSR_MCYCLE, self.mcycle),
             (CSR_MINSTRET, self.minstret),
         ];
+        for (i, &addr_val) in self.pmpaddr.iter().enumerate() {
+            if addr_val != 0 {
+                v.push((CSR_PMPADDR0 + i as u16, addr_val));
+            }
+        }
         if self.pmpcfg0 != 0 {
             v.push((CSR_PMPCFG0, self.pmpcfg0));
         }
         if self.pmpcfg2 != 0 {
             v.push((CSR_PMPCFG2, self.pmpcfg2));
         }
-        for (i, &addr_val) in self.pmpaddr.iter().enumerate() {
-            if addr_val != 0 {
-                v.push((CSR_PMPADDR0 + i as u16, addr_val));
-            }
-        }
         v
     }
 
-    /// Restores CSR values from a `(csr_addr, value)` slice.
+    /// Restores CSR values from a `(csr_addr, value)` slice (including locked or omitted PMP CSRs).
     pub fn restore_sparse_blob(&mut self, blob: &[(u16, u64)]) {
+        self.pmpcfg0 = 0;
+        self.pmpcfg2 = 0;
+        self.pmpaddr = [0; 16];
         for &(csr, val) in blob {
             match csr {
                 CSR_MIP => self.mip_sw = val & S_INT_MASK,
@@ -552,10 +600,20 @@ impl CsrFile {
                     self.stimecmp = val;
                     self.sbi_timer_armed = val != u64::MAX;
                 }
+                CSR_PMPCFG0 => {
+                    self.pmpcfg0 = val & 0x9F9F_9F9F_9F9F_9F9F;
+                }
+                CSR_PMPCFG2 => {
+                    self.pmpcfg2 = val & 0x9F9F_9F9F_9F9F_9F9F;
+                }
+                addr if (CSR_PMPADDR0..CSR_PMPADDR0 + 16).contains(&addr) => {
+                    self.pmpaddr[(addr - CSR_PMPADDR0) as usize] = val;
+                }
                 _ => {
                     let _ = self.write_unchecked(csr, val, 0);
                 }
             }
         }
+        self.pmp_active = PmpUnit::is_any_enabled(self.pmpcfg0, self.pmpcfg2);
     }
 }

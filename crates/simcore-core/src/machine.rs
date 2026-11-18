@@ -12,7 +12,7 @@ use crate::hart::HartState;
 use crate::mmu::{inspect_sv39_page_table, peek_translate_vaddr, PageTableReport};
 use crate::sbi::MachineExit;
 use simcore_hw::{
-    build_virt_dtb_smp, CacheProfiler, Clint, Plic, SystemBus, Uart16550, VirtioBlk,
+    build_virt_dtb_smp, CacheProfiler, Clint, GoldfishRtc, Plic, SystemBus, Uart16550, VirtioBlk,
     DEFAULT_DRAM_SIZE, DRAM_BASE, MAX_HARTS,
 };
 use simcore_isa::{decode, disassemble, DecodedInstr, Instr, PrivMode};
@@ -271,6 +271,8 @@ pub struct CoreStateSnapshot {
     pub plic: Plic,
     /// NS16550A UART serial console state.
     pub uart: Uart16550,
+    /// Goldfish Real-Time Clock MMIO peripheral state.
+    pub rtc: GoldfishRtc,
     /// VirtIO-MMIO block controller state.
     pub virtio_blk: VirtioBlk,
     /// L1-I / L1-D / L2 / TLB cache hierarchy state.
@@ -666,6 +668,7 @@ impl Machine {
                         } = try_exec_cached_block(
                             hid,
                             rem,
+                            self.config.enable_sbi,
                             &mut self.harts,
                             &mut self.bus,
                             &mut self.decode_cache,
@@ -673,6 +676,9 @@ impl Machine {
                             self.cycles = self.cycles.wrapping_add(count);
                             self.total_instret = self.total_instret.wrapping_add(count);
                             self.bus.clint.tick(count);
+                            if self.bus.rtc.alarm_running() {
+                                let _ = self.bus.sync_irqs();
+                            }
                             if num_harts > 1 {
                                 self.rr_cursor = ((self.rr_cursor as u64 + count)
                                     % (num_harts as u64))
@@ -726,6 +732,9 @@ impl Machine {
 
             self.rr_cursor = (self.rr_cursor + 1) % num_harts;
             self.bus.clint.tick(1);
+            if self.bus.rtc.alarm_running() {
+                let _ = self.bus.sync_irqs();
+            }
             self.cycles = self.cycles.wrapping_add(1);
             cycles_done += 1;
 
@@ -930,6 +939,7 @@ impl Machine {
             clint: self.bus.clint.clone(),
             plic: self.bus.plic.clone(),
             uart: self.bus.uart.clone(),
+            rtc: self.bus.rtc.clone(),
             virtio_blk: self.bus.virtio_blk.clone(),
             cache: self.bus.cache.clone(),
             dram_bytes: Some(self.bus.dram.as_slice().to_vec()),
@@ -949,6 +959,7 @@ impl Machine {
             clint: self.bus.clint.clone(),
             plic: self.bus.plic.clone(),
             uart: self.bus.uart.clone(),
+            rtc: self.bus.rtc.clone(),
             virtio_blk: self.bus.virtio_blk.clone(),
             cache: self.bus.cache.clone(),
             dram_bytes: None,
@@ -970,6 +981,7 @@ impl Machine {
         self.bus.clint = snap.clint.clone();
         self.bus.plic = snap.plic.clone();
         self.bus.uart = snap.uart.clone();
+        self.bus.rtc = snap.rtc.clone();
         self.bus.virtio_blk = snap.virtio_blk.clone();
         self.bus.cache = snap.cache.clone();
         if let Some(ref dram) = snap.dram_bytes {

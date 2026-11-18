@@ -12,7 +12,10 @@
 //! - Side-effect-free [`inspect_sv39_page_table`] coalescing mapped virtual address regions for
 //!   Web Studio (`GET /api/pagetable`) and CLI `inspect`.
 
-use simcore_hw::{Dram, SystemBus, DRAM_BASE};
+use simcore_hw::{
+    check_pmp_access, decode_pmp_range, extract_pmp_cfg, BusAccessKind, Dram, PmpUnit, SystemBus,
+    DRAM_BASE, PMP_L, PMP_NUM_ENTRIES, PMP_R, PMP_W, PMP_X, PRIV_MACHINE,
+};
 use simcore_isa::{
     Exception, PrivMode, SATP_MODE_BARE, SATP_MODE_SHIFT, SATP_MODE_SV39, SATP_PPN_MASK,
     STATUS_MPP_MASK, STATUS_MPP_SHIFT, STATUS_MPRV, STATUS_MXR, STATUS_SUM,
@@ -164,12 +167,61 @@ pub fn translate_vaddr(
         mstatus,
         satp,
         None,
+        None,
     )
     .map(|(pa, _)| pa)
 }
 
-/// Internal translation helper returning `(paddr, was_tlb_miss)` and optionally marking touched
-/// physical page-table buckets in `pt_buckets` (`len == 1024`) for automatic `SoftTlb` coherency.
+/// Returns `true` if PMP is inactive (`pmpcfg0 == 0 && pmpcfg2 == 0`) or if the entire 4 KiB
+/// physical page `[ppage .. ppage + 4096)` is uniformly permitted by PMP for `(priv_mode_u8, kind)`
+/// so `SoftTlb` (`uITLB`/`uDTLB`) may safely cache the page without losing sub-page PMP precision.
+pub fn pmp_allows_full_4k_page(
+    pmpcfg0: u64,
+    pmpcfg2: u64,
+    pmpaddr: &[u64; PMP_NUM_ENTRIES],
+    ppage: u64,
+    priv_mode_u8: u8,
+    kind: BusAccessKind,
+) -> bool {
+    if !PmpUnit::is_any_enabled(pmpcfg0, pmpcfg2) {
+        return true;
+    }
+    let page_start = (ppage & !0xFFF) as u128;
+    let page_end = page_start + 4096;
+
+    for idx in 0..PMP_NUM_ENTRIES {
+        let cfg = extract_pmp_cfg(pmpcfg0, pmpcfg2, idx);
+        let Some((_, region_start, region_end)) = decode_pmp_range(idx, cfg, pmpaddr) else {
+            continue;
+        };
+        if page_end <= region_start || page_start >= region_end {
+            continue;
+        }
+        // If a PMP boundary cuts inside this 4 KiB page, disallow whole-page SoftTLB caching
+        // so byte/word-exact `check_pmp_access` runs on every access in this page.
+        if page_start < region_start || page_end > region_end {
+            return false;
+        }
+        let locked = (cfg & PMP_L) != 0;
+        if priv_mode_u8 == PRIV_MACHINE && !locked {
+            return true;
+        }
+        if (cfg & PMP_R) == 0 && (cfg & PMP_W) != 0 {
+            return false;
+        }
+        return match kind {
+            BusAccessKind::Fetch => (cfg & PMP_X) != 0,
+            BusAccessKind::Load => (cfg & PMP_R) != 0,
+            BusAccessKind::Store => (cfg & PMP_W) != 0,
+        };
+    }
+
+    priv_mode_u8 == PRIV_MACHINE
+}
+
+/// Internal translation helper returning `(paddr, was_tlb_miss)`, enforcing optional active PMP
+/// on implicit S-mode page-table walks and optionally marking touched physical page-table buckets.
+#[allow(clippy::too_many_arguments)]
 pub(crate) fn translate_vaddr_with_pt_track(
     bus: &mut SystemBus,
     vaddr: u64,
@@ -178,6 +230,7 @@ pub(crate) fn translate_vaddr_with_pt_track(
     mstatus: u64,
     satp: u64,
     mut pt_buckets: Option<&mut [bool]>,
+    pmp_regs: Option<(u64, u64, &[u64; PMP_NUM_ENTRIES])>,
 ) -> Result<(u64, bool), Exception> {
     let mode = satp >> SATP_MODE_SHIFT;
     if effective_priv == PrivMode::Machine || mode == SATP_MODE_BARE {
@@ -203,6 +256,12 @@ pub(crate) fn translate_vaddr_with_pt_track(
     let mut table_pa = root_ppn << 12;
     for level in (0..=2usize).rev() {
         let pte_pa = table_pa + vpn[level] * 8;
+        if let Some((cfg0, cfg2, addrs)) = pmp_regs {
+            // Implicit Sv39 PTW reads execute with S-mode physical privilege (1).
+            if !check_pmp_access(cfg0, cfg2, addrs, pte_pa, 8, 1, BusAccessKind::Load) {
+                return Err(access_kind.access_fault());
+            }
+        }
         if let Some(ref mut buckets) = pt_buckets {
             let b = ((pte_pa >> 12) as usize) & (buckets.len() - 1);
             buckets[b] = true;
@@ -277,10 +336,15 @@ pub(crate) fn translate_vaddr_with_pt_track(
             return Err(access_kind.page_fault());
         }
 
-        // 4. Hardware atomic A / D bit update
+        // 4. Hardware atomic A / D bit update (subject to PMP Store check when active)
         let need_a = !a;
         let need_d = access_kind == MmuAccessKind::Store && !d;
         if need_a || need_d {
+            if let Some((cfg0, cfg2, addrs)) = pmp_regs {
+                if !check_pmp_access(cfg0, cfg2, addrs, pte_pa, 8, 1, BusAccessKind::Store) {
+                    return Err(access_kind.access_fault());
+                }
+            }
             let mut updated_pte = pte | PTE_A;
             if access_kind == MmuAccessKind::Store {
                 updated_pte |= PTE_D;

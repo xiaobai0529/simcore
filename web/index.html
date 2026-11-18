@@ -223,17 +223,19 @@
           <div class="toolbar-left">
             <select id="syscTemplateSelect" class="select-xs" aria-label="选择 SysC 示例程序">
               <option value="uart_packet">示例: 结构体封包与 UART 驱动</option>
+              <option value="rva23_opt">示例: RVA23 Zba/Zbb/Zicond 与 CSE (-O3)</option>
               <option value="strength_opt">示例: 强度削减与常量折叠对比</option>
               <option value="csr_probe">示例: CSR 内建函数与内核校验</option>
             </select>
             <div class="seg-group" id="syscOptGroup" role="group" aria-label="编译优化等级">
-              <button class="seg-btn" data-opt="0">-O0</button>
-              <button class="seg-btn" data-opt="1">-O1</button>
-              <button class="seg-btn active" data-opt="2">-O2</button>
+              <button class="seg-btn" data-opt="0" value="0">-O0</button>
+              <button class="seg-btn" data-opt="1" value="1">-O1</button>
+              <button class="seg-btn" data-opt="2" value="2">-O2</button>
+              <button class="seg-btn active" data-opt="3" value="3" title="RVA23 Zba/Zbb/Zicond + CSE 最高级优化">-O3</button>
             </div>
           </div>
           <div class="toolbar-right">
-            <button id="btnCompileSysC" class="btn btn-xs btn-primary" title="编译 SysC 源码为优化 TAC IR 与 RV64 汇编并加载至模拟器">
+            <button id="btnCompileSysC" class="btn btn-xs btn-primary" title="编译 SysC 源码为优化 TAC IR 与 RV64/RVA23 汇编并加载至模拟器">
               ⚙ 编译 SysC 并加载
             </button>
           </div>
@@ -291,7 +293,7 @@
           微架构流水线 &amp; 前沿剖析
         </button>
         <button class="pane-tab" role="tab" aria-selected="false" data-pane="center" data-target="tabFlamegraph">
-          火焰图 &amp; 轨迹导出
+          火焰图 &amp; Roofline 导出
         </button>
         <button class="pane-tab" role="tab" aria-selected="false" data-pane="center" data-target="tabMemory">
           物理内存 Hex
@@ -422,6 +424,47 @@
             <button id="btnRefreshMicroarch" class="btn btn-xs btn-ghost" title="刷新微架构与前沿剖析遥测">↻ 刷新剖析</button>
           </div>
 
+          <!-- 3-Way Microarchitecture Shootout Card (5-Stage vs 2-Wide vs 4-Wide OoO) -->
+          <div class="card shootout-card">
+            <div class="card-header">
+              <span class="card-title">三代微架构同负载性能对决 (5-Stage Scalar vs 2-Wide Superscalar vs 4-Wide OoO)</span>
+              <span id="oooSpeedupBadge" class="canon-badge ok mono">4-Wide OoO 加速比 2.88x vs 5-Stage</span>
+            </div>
+
+            <div class="shootout-bars">
+              <div class="metric-row">
+                <div class="metric-top">
+                  <span class="metric-name">1-Wide 经典五级顺序流水 (5-Stage Scalar In-Order)</span>
+                  <span id="shootoutScalarIpc" class="metric-val mono">0.84 IPC (1.00x)</span>
+                </div>
+                <div class="progress-track"><div id="shootoutScalarBar" class="progress-fill c-blue" style="width: 28%"></div></div>
+              </div>
+
+              <div class="metric-row">
+                <div class="metric-top">
+                  <span class="metric-name">2-Wide 超标量双发射顺序核 (Dual-Issue In-Order)</span>
+                  <span id="shootoutDualIpc" class="metric-val mono">1.38 IPC (1.64x)</span>
+                </div>
+                <div class="progress-track"><div id="shootoutDualBar" class="progress-fill c-cyan" style="width: 46%"></div></div>
+              </div>
+
+              <div class="metric-row">
+                <div class="metric-top">
+                  <span class="metric-name">4-Wide 乱序超标量核心 (Out-of-Order · RAT+ROB=64+LSQ=16)</span>
+                  <span id="shootoutOooIpc" class="metric-val mono c-emerald-txt">2.42 IPC (2.88x)</span>
+                </div>
+                <div class="progress-track"><div id="shootoutOooBar" class="progress-fill c-emerald" style="width: 81%"></div></div>
+              </div>
+            </div>
+
+            <div class="ooo-kpi-grid mono">
+              <div class="mesi-chip"><span class="kpi-k">4-Wide OoO IPC</span><strong id="oooIpcVal" class="c-emerald-txt">2.42</strong></div>
+              <div class="mesi-chip"><span class="kpi-k">ROB / LSQ 深度</span><strong id="oooRobSize">64 / 16</strong></div>
+              <div class="mesi-chip"><span class="kpi-k">RAT 消除 WAR/WAW</span><strong id="oooWarWaw">34 次</strong></div>
+              <div class="mesi-chip"><span class="kpi-k">LSQ STLF 1周期转发</span><strong id="oooStlfHits">19 次</strong></div>
+            </div>
+          </div>
+
           <!-- 5-Stage / Dual-Issue Pipeline Cycle Waterfall -->
           <div class="card">
             <div class="card-header">
@@ -528,34 +571,51 @@
         </div>
       </div>
 
-      <!-- Center Tab 3: FlameGraph SVG & Industry Trace Exporters -->
+      <!-- Center Tab 3: FlameGraph SVG, Berkeley Roofline & Industry Trace Exporters -->
       <div id="tabFlamegraph" class="tab-panel" role="tabpanel">
         <div class="panel-toolbar">
           <div class="toolbar-left">
-            <button id="btnRefreshFlame" class="btn btn-xs btn-secondary">↻ 重新生成火焰图</button>
-            <span class="toolbar-hint">基于非侵入式 Shadow Call Stack 与特权级符号采样</span>
+            <div class="seg-group" id="flameSubViewGroup" role="tablist" aria-label="性能图表切换">
+              <button class="seg-btn active" data-subview="both">双图同屏</button>
+              <button class="seg-btn" data-subview="flame">仅火焰图</button>
+              <button class="seg-btn" data-subview="roofline">仅 Roofline</button>
+            </div>
+            <button id="btnRefreshFlame" class="btn btn-xs btn-secondary">↻ 刷新图表</button>
           </div>
           <div class="toolbar-right">
             <button id="btnDlFlameSvg" class="btn btn-xs btn-primary" title="导出独立可交互 SVG 火焰图">
               ⬇ FlameGraph (.svg)
             </button>
+            <button id="btnDlRooflineSvg" class="btn btn-xs btn-secondary" title="导出 Berkeley Log-Log Roofline 算力/带宽天花板模型 SVG">
+              ⬇ Roofline (.svg)
+            </button>
             <button id="btnDlPerfetto" class="btn btn-xs btn-accent" title="导出 Chrome / Perfetto trace_event 标准轨迹 JSON">
-              ⬇ Perfetto Trace (.json)
+              ⬇ Perfetto (.json)
             </button>
             <button id="btnDlKanata" class="btn btn-xs btn-secondary" title="导出 Konata 超标量流水线可视化器 Kanata v0004 日志">
-              ⬇ Konata Pipeline (.kanata)
+              ⬇ Konata (.kanata)
             </button>
           </div>
         </div>
 
         <div class="sv39-scroll">
-          <div class="card flame-card">
+          <div id="flameCard" class="card flame-card">
             <div class="card-header">
               <span class="card-title">实时调用栈火焰图预览 (Interactive Execution FlameGraph)</span>
               <span id="flameMetaBadge" class="card-meta mono">GET /api/export/flamegraph.svg</span>
             </div>
             <div id="flameSvgViewport" class="flame-svg-viewport" role="img" aria-label="CPU 执行周期火焰图">
-              <!-- Live inline SVG rendered here -->
+              <!-- Live inline FlameGraph SVG rendered here -->
+            </div>
+          </div>
+
+          <div id="rooflineCard" class="card roofline-card">
+            <div class="card-header">
+              <span class="card-title">Berkeley Log-Log Roofline 算力与多级存储带宽瓶颈模型</span>
+              <span id="rooflineMetaBadge" class="card-meta mono">GET /api/export/roofline.svg</span>
+            </div>
+            <div id="rooflineSvgViewport" class="flame-svg-viewport" role="img" aria-label="Berkeley Log-Log Roofline 模型图">
+              <!-- Live inline Roofline SVG rendered here -->
             </div>
           </div>
 
@@ -603,6 +663,7 @@
             <button class="chip-btn mem-jump" data-source="sp">Stack (sp)</button>
             <button class="chip-btn mem-jump" data-source="pc">PC (pc)</button>
             <button class="chip-btn mem-jump" data-addr="0x02000000">CLINT</button>
+            <button class="chip-btn mem-jump" data-addr="0x00101000">RTC</button>
             <button class="chip-btn mem-jump" data-addr="0x10001000">VirtIO</button>
           </div>
         </div>

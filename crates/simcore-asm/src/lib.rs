@@ -908,11 +908,116 @@ mod tests {
     #[test]
     fn test_builtin_asm_labs_catalog() {
         let labs = builtin_asm_labs();
-        assert_eq!(labs.len(), 7);
-        for (idx, lab) in labs.iter().enumerate() {
-            assert_eq!(lab.number as usize, idx + 1);
-        }
+        assert_eq!(labs.len(), 9);
+        let nums: Vec<u8> = labs.iter().map(|l| l.number).collect();
+        assert_eq!(nums, vec![1, 2, 3, 4, 5, 6, 7, 9, 10]);
+        assert_eq!(find_builtin_lab("lab1").unwrap().id, "lab1_hello_uart");
+        assert_eq!(
+            find_builtin_lab("lab10").unwrap().id,
+            "lab10_cow_demand_paging"
+        );
         assert_eq!(find_builtin_lab("lab6").unwrap().required_harts, 2);
+    }
+
+    #[test]
+    fn test_rva23_zba_zbb_zicond_and_sstc_all_34_instructions() {
+        let src = r#"
+            .text
+        _start:
+            # Zba (8 instructions)
+            add.uw    a0, a1, a2
+            sh1add    a0, a1, a2
+            sh1add.uw a0, a1, a2
+            sh2add    a0, a1, a2
+            sh2add.uw a0, a1, a2
+            sh3add    a0, a1, a2
+            sh3add.uw a0, a1, a2
+            slli.uw   a0, a1, 15
+
+            # Zbb (24 instructions)
+            andn      s0, s1, s2
+            orn       s0, s1, s2
+            xnor      s0, s1, s2
+            max       s0, s1, s2
+            maxu      s0, s1, s2
+            min       s0, s1, s2
+            minu      s0, s1, s2
+            rol       s0, s1, s2
+            rolw      s0, s1, s2
+            ror       s0, s1, s2
+            rorw      s0, s1, s2
+            rori      s0, s1, 47
+            roriw     s0, s1, 19
+            clz       t0, t1
+            clzw      t0, t1
+            ctz       t0, t1
+            ctzw      t0, t1
+            cpop      t0, t1
+            cpopw     t0, t1
+            sext.b    t0, t1
+            sext.h    t0, t1
+            zext.h    t0, t1
+            orc.b     t0, t1
+            rev8      t0, t1
+
+            # Zicond (2 instructions)
+            czero.eqz a3, a4, a5
+            czero.nez a3, a4, a5
+
+            # Sstc CSRs (stimecmp = 0x14d, menvcfg = 0x30a) + zext.w pseudo
+            csrw      stimecmp, a0
+            csrr      a1, stimecmp
+            csrs      menvcfg, a2
+            zext.w    a6, a7
+        "#;
+        let prog = assemble(src).unwrap();
+        let ops = decode_text_instrs(&prog);
+        assert_eq!(ops.len(), 38);
+        assert_eq!(ops[0], Instr::AddUw { rd: 10, rs1: 11, rs2: 12 });
+        assert_eq!(ops[3], Instr::Sh2add { rd: 10, rs1: 11, rs2: 12 });
+        assert_eq!(ops[7], Instr::SlliUw { rd: 10, rs1: 11, shamt: 15 });
+        assert_eq!(ops[8], Instr::Andn { rd: 8, rs1: 9, rs2: 18 });
+        assert_eq!(ops[19], Instr::Rori { rd: 8, rs1: 9, shamt: 47 });
+        assert_eq!(ops[20], Instr::Roriw { rd: 8, rs1: 9, shamt: 19 });
+        assert_eq!(ops[29], Instr::ZextH { rd: 5, rs1: 6 });
+        assert_eq!(ops[30], Instr::OrcB { rd: 5, rs1: 6 });
+        assert_eq!(ops[31], Instr::Rev8 { rd: 5, rs1: 6 });
+        assert_eq!(ops[32], Instr::CzeroEqz { rd: 13, rs1: 14, rs2: 15 });
+        assert_eq!(ops[33], Instr::CzeroNez { rd: 13, rs1: 14, rs2: 15 });
+        assert_eq!(ops[34], Instr::Csrrw { rd: 0, rs1: 10, csr: 0x14D });
+        assert_eq!(ops[35], Instr::Csrrs { rd: 11, rs1: 0, csr: 0x14D });
+        assert_eq!(ops[36], Instr::Csrrs { rd: 0, rs1: 12, csr: 0x30A });
+        assert_eq!(ops[37], Instr::AddUw { rd: 16, rs1: 17, rs2: 0 });
+
+        // Verify disassemble -> assemble roundtrip for all 38 instructions!
+        let mut disasm_lines = vec![".text".to_string()];
+        let text = prog.text_bytes();
+        for chunk in text.chunks_exact(4) {
+            let dec = decode(chunk).unwrap();
+            disasm_lines.push(disassemble(DEFAULT_BASE_ADDR, &dec));
+        }
+        let reassembled = assemble(&disasm_lines.join("\n")).unwrap();
+        assert_eq!(reassembled.text_bytes(), text);
+    }
+
+    #[test]
+    fn test_lab9_rva23_sstc_assembles_and_validates() {
+        verify_lab("lab9_rva23_sstc");
+    }
+
+    #[test]
+    fn test_lab10_cow_demand_paging_assembles_and_validates() {
+        verify_lab("lab10_cow_demand_paging");
+        let prog = find_builtin_lab("lab10_cow_demand_paging")
+            .unwrap()
+            .assemble()
+            .unwrap();
+        let u_code = prog.symbol_addr("user_code_page").unwrap();
+        assert_eq!(
+            u_code & 0xFFF,
+            0,
+            "Lab 10 user_code_page must be 4096-byte page aligned, got {u_code:#x}"
+        );
     }
 
     #[test]

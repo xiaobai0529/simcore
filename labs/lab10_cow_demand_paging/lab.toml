@@ -1,0 +1,14 @@
+id = "lab10_cow_demand_paging"
+number = 10
+title = "Lab 10: Sv39 按需调页与写时复制 (CoW) 缺页异常恢复"
+category = "操作系统内核 / 高级虚存管理"
+entry = "0x80000000"
+required_harts = 1
+max_cycles = 180000
+expected_uart = "[PASS] Lab10: Sv39 Demand Paging & Copy-on-Write Page Fault Recovery Verified!"
+pass_condition = "U 态访问 V=0 惰性堆页触发 LoadPageFault(13) 动态分配匿名零页并恢复执行；随后写只读共享 CoW 页触发 StorePageFault(15) 分配拷贝私有 4KiB 物理页并升级可写权限，验证私有页更新成功且父物理页保持只读完好。"
+learning_goals = [
+    "掌握现代操作系统惰性内存分配 (Lazy / Demand Paging) 捕获 LoadPageFault (scause=13) 并透明重启指令的完整闭环",
+    "掌握 fork() 核心优化技术写时复制 (Copy-on-Write, CoW)：利用 PTE RSW 软件位区分非法写与 CoW 共享只读页",
+    "掌握 StorePageFault (scause=15) 下分配新物理帧、4KiB 页拷贝、更新叶 PTE、精确 sfence.vma 刷新 TLB 及物理隔离验证",
+]

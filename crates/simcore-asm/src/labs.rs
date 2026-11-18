@@ -1,8 +1,8 @@
-//! 内置七阶操作系统与计算机体系结构教学实验目录模块 / Built-in OS & Architecture Labs Catalog
+//! 内置九阶操作系统与计算机体系结构汇编教学实验目录模块 / Built-in OS & Architecture Labs Catalog
 //!
-//! 将仓库 `labs/lab1_hello_uart` 至 `labs/lab7_branch_locality` 的全部教学微内核汇编源码（`kernel.S`）
-//! 及自动评测元数据在编译期嵌入二进制中，供 `simcore-cli`（`simcore grade`、`simcore serve` `/api/labs`）
-//! 在任意工作目录下零外部文件依赖直接加载与自动评分。
+//! 将仓库 `labs/lab1_hello_uart` 至 `labs/lab7_branch_locality` 以及高阶扩展实验 `labs/lab9_rva23_sstc`、
+//! `labs/lab10_cow_demand_paging` 的全部教学微内核汇编源码（`kernel.S`）及自动评测元数据在编译期嵌入二进制中，
+//! 供 `simcore-cli`（`simcore lab`、`simcore serve` `/api/labs`）在任意工作目录下零外部文件依赖直接加载与自动评分。
 
 use crate::assembler::{assemble, AsmError, AssembledProgram};
 
@@ -11,7 +11,7 @@ use crate::assembler::{assemble, AsmError, AssembledProgram};
 pub struct LabSpec {
     /// 实验唯一标识符（与 `labs/<id>/` 目录名一致）
     pub id: &'static str,
-    /// 实验序号（`1..=7`）
+    /// 实验序号（`1..=7`, `9`, `10`；第 8 阶为 SysC 高级语言实验 `lab8_sysc_shell`）
     pub number: u8,
     /// 实验展示标题
     pub title: &'static str,
@@ -23,7 +23,7 @@ pub struct LabSpec {
     pub path: &'static str,
     /// 编译期内嵌的 `kernel.S` 完整汇编源码
     pub source: &'static str,
-    /// 自动评测器（`simcore grade`）判定通关所需的 UART 输出子串
+    /// 自动评测器判定通关所需的 UART 输出子串
     pub expected_uart: &'static str,
     /// 实验运行所需的最小硬件线程（Hart）数（Lab 6 SMP 为 `2`，其余为 `1`）
     pub required_harts: usize,
@@ -38,7 +38,7 @@ impl LabSpec {
     }
 }
 
-/// 返回按课程进阶顺序排列的全部 7 个内置 RISC-V 操作系统与体系结构汇编教学实验。
+/// 返回按课程进阶顺序排列的全部 9 个内置 RISC-V 操作系统与体系结构汇编教学实验（`lab1..lab7, lab9, lab10`）。
 pub fn builtin_asm_labs() -> Vec<LabSpec> {
     vec![
         LabSpec {
@@ -125,16 +125,41 @@ pub fn builtin_asm_labs() -> Vec<LabSpec> {
             required_harts: 1,
             max_cycles: 200_000,
         },
+        LabSpec {
+            id: "lab9_rva23_sstc",
+            number: 9,
+            title: "Lab 9: RVA23 位操作/条件选择扩展与 Sstc 零陷入定时器",
+            category: "现代 ISA 扩展 / RVA23 & Sstc",
+            description: "验证 RVA23 Zba(sh2add/sh3add/add.uw)、Zbb(rev8/orc.b/cpop/clz) 与 Zicond(czero.eqz/czero.nez)，并在开启 menvcfg.STCE 后由 S 态直写 stimecmp 处理 3 次时钟中断（零 M 态陷入）。",
+            path: "labs/lab9_rva23_sstc/kernel.S",
+            source: include_str!("../../../labs/lab9_rva23_sstc/kernel.S"),
+            expected_uart: "[PASS] Lab9: RVA23 Zba/Zbb/Zicond & Sstc Zero-Trap Timer Verified!",
+            required_harts: 1,
+            max_cycles: 120_000,
+        },
+        LabSpec {
+            id: "lab10_cow_demand_paging",
+            number: 10,
+            title: "Lab 10: Sv39 按需调页与写时复制 (CoW) 缺页异常恢复",
+            category: "操作系统内核 / 高级虚存管理",
+            description: "U 态访问未映射堆页触发 LoadPageFault(13) 动态分配匿名零页，写共享只读 CoW 页触发 StorePageFault(15) 分配拷贝 4KiB 私有帧并验证父页完好无损。",
+            path: "labs/lab10_cow_demand_paging/kernel.S",
+            source: include_str!("../../../labs/lab10_cow_demand_paging/kernel.S"),
+            expected_uart: "[PASS] Lab10: Sv39 Demand Paging & Copy-on-Write Page Fault Recovery Verified!",
+            required_harts: 1,
+            max_cycles: 180_000,
+        },
     ]
 }
 
-/// 按实验 ID（如 `"lab1_hello_uart"` 或简写 `"lab1"`）查找内置教学实验。
+/// 按实验 ID（如 `"lab1_hello_uart"`、`"lab10_cow_demand_paging"` 或简写 `"lab1"` / `"lab10"`）查找内置汇编教学实验。
 pub fn find_builtin_lab(id_or_prefix: &str) -> Option<LabSpec> {
     let q = id_or_prefix.trim();
     let labs = builtin_asm_labs();
     if let Some(exact) = labs.iter().find(|l| l.id == q) {
         return Some(exact.clone());
     }
+    let prefix_with_sep = format!("{q}_");
     labs.into_iter()
-        .find(|l| l.id.starts_with(q) && q.starts_with("lab"))
+        .find(|l| l.id.starts_with(&prefix_with_sep) && q.starts_with("lab"))
 }

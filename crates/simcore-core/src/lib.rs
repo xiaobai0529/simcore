@@ -1,20 +1,23 @@
-//! # `simcore-core` — Multi-Hart SMP RV64GC/IMAC Full-System CPU, Sv39 MMU, SimSBI & Decode Cache
+//! # `simcore-core` — Multi-Hart SMP RV64GC/RVA23 Full-System CPU, Sv39 MMU, PMP, Sstc & Superloop
 //!
 //! `simcore-core` is the execution heart of **SimCore**, built in **100% safe, zero-external-dependency
 //! Rust (`#![forbid(unsafe_code)]`)** atop [`simcore_isa`] and [`simcore_hw`]:
 //! - **1..=8 SMP Harts ([`HartState`], [`CsrFile`])**: Full M/S/U privilege model, shared
-//!   `mstatus`/`sstatus` & `mie`/`sie` + live hardware `mip`/`sip`, Direct & Vectored `mtvec`/`stvec`,
+//!   `mstatus`/`sstatus` & `mie`/`sie` + live hardware `mip`/`sip`, `Sstc` (`stimecmp` / `menvcfg.STCE`),
+//!   16-entry Hardware `PMP` (`pmpcfg0`/`pmpcfg2`/`pmpaddr0..15`), Direct & Vectored `mtvec`/`stvec`,
 //!   `WFI` sleep/wakeup, per-privilege cycle accounting, and `LR/SC` reservation tracking.
 //! - **Sv39 Hardware MMU & Non-Intrusive OS Introspector ([`mmu`])**: Canonical 39-bit VA check,
 //!   3-level PTW (`1 GiB` / `2 MiB` / `4 KiB`), misaligned superpage detection, `U`/`SUM`/`MXR`/`MPRV`,
-//!   hardware `A`/`D` bit updates, `TlbProfiler` integration, and side-effect-free [`Machine::inspect_sv39_mappings`].
-//! - **Spec-Accurate Execution & SMP Atomics ([`exec`])**: RV64I + RV64M + RV64A (cross-hart `LR/SC`
-//!   invalidation + all 18 `AMO` ops) + RVC (`IALIGN=16`, cross-page parcel fetch) + Zicsr + Zifencei +
+//!   hardware `A`/`D` bit updates, PMP enforcement on PTW & data/fetch, `TlbProfiler` integration,
+//!   and side-effect-free [`Machine::inspect_sv39_mappings`].
+//! - **Spec-Accurate RV64IMAC + RVA22/RVA23 Execution ([`exec`])**: RV64I + RV64M + RV64A + RVC +
+//!   all 34 ratified `Zba`/`Zbb`/`Zicond` instructions + Zicsr + Zifencei + `GoldfishRtc` (`0x0010_1000`) +
 //!   `SiFive Test` Finisher MMIO (`0x0010_0000`).
 //! - **Built-in `SimSBI` v0.2/v1.0 Firmware ([`sbi`])**: Legacy `0x00..0x08`, Base `0x10`,
 //!   `TIME`, `sPI` IPI, `RFENCE`, `HSM` SMP boot (`hart_start`/`stop`/`get_status`), and `SRST`.
-//! - **Basic-Block Decode Cache ([`decode_cache`])**: Direct-mapped 16-instruction block cache with
-//!   `O(1)` epoch & per-page self-modifying-code invalidation.
+//! - **Basic-Block Decode Cache & Macro-Op Fusion ([`decode_cache`])**: Direct-mapped 16-instruction
+//!   block cache with pre-fused [`FusedOp`] macro-instructions, multi-block register-resident superloop,
+//!   and `O(1)` epoch & per-page self-modifying-code invalidation.
 //! - **Telemetry, Breakpoints & Time-Travel Hooks ([`machine`])**: [`StepTrace`], [`TrapRecord`],
 //!   [`DisasmLine`], `BTreeSet` PC breakpoints, `boot_with_dtb`, and [`CoreStateSnapshot`].
 //!
@@ -52,16 +55,17 @@ pub mod mmu;
 pub mod sbi;
 
 pub use csr_file::{
-    CsrFile, ALL_INT_MASK, DEFAULT_SMODE_MEDELEG, DEFAULT_SMODE_MIDELEG, MISA_RV64IMACSU,
-    MSTATUS_WRITABLE_MASK, MSTATUS_XLEN_FIXED, SIMCORE_MARCHID, SIMCORE_MIMPID, SSTATUS_READ_MASK,
-    SSTATUS_WRITABLE_MASK, STATUS_FS_MASK, STATUS_SD_BIT, S_INT_MASK,
+    CsrFile, ALL_INT_MASK, DEFAULT_SMODE_MEDELEG, DEFAULT_SMODE_MIDELEG, MENVCFG_STCE,
+    MISA_RV64IMACSU, MSTATUS_WRITABLE_MASK, MSTATUS_XLEN_FIXED, SIMCORE_MARCHID, SIMCORE_MIMPID,
+    SSTATUS_READ_MASK, SSTATUS_WRITABLE_MASK, STATUS_FS_MASK, STATUS_SD_BIT, S_INT_MASK,
 };
 pub use decode_cache::{
-    DecodeCache, DecodeCacheStats, DecodedBlock, DEFAULT_DECODE_CACHE_SLOTS, MAX_BLOCK_INSTRS,
+    DecodeCache, DecodeCacheStats, DecodedBlock, FusedOp, DEFAULT_DECODE_CACHE_SLOTS,
+    MAX_BLOCK_INSTRS,
 };
 pub use exec::{
-    step_hart_once, HartStepOutcome, SIFIVE_TEST_BASE, SIFIVE_TEST_FAIL, SIFIVE_TEST_PASS,
-    SIFIVE_TEST_RESET, SIFIVE_TEST_SIZE,
+    eval_rva23_op, step_hart_once, HartStepOutcome, SIFIVE_TEST_BASE, SIFIVE_TEST_FAIL,
+    SIFIVE_TEST_PASS, SIFIVE_TEST_RESET, SIFIVE_TEST_SIZE,
 };
 pub use hart::{BlockCursor, HartState, SoftTlbEntry};
 pub use machine::{
@@ -70,8 +74,8 @@ pub use machine::{
 };
 pub use mmu::{
     effective_data_priv, format_pte_flags, inspect_sv39_page_table, is_canonical_sv39,
-    peek_translate_vaddr, translate_vaddr, MmuAccessKind, PageTableMapping, PageTableReport, PTE_A,
-    PTE_D, PTE_G, PTE_R, PTE_U, PTE_V, PTE_W, PTE_X,
+    peek_translate_vaddr, pmp_allows_full_4k_page, translate_vaddr, MmuAccessKind,
+    PageTableMapping, PageTableReport, PTE_A, PTE_D, PTE_G, PTE_R, PTE_U, PTE_V, PTE_W, PTE_X,
 };
 pub use sbi::{
     handle_sbi_ecall, is_modern_sbi_eid, is_supported_sbi_eid, MachineExit, SbiOutcome,
@@ -86,15 +90,19 @@ pub use sbi::{
 mod tests {
     use super::*;
     use simcore_hw::{
-        validate_fdt, BusAccessKind, CLINT_BASE, CLINT_MTIMECMP_OFFSET, DRAM_BASE, PLIC_BASE,
-        PLIC_SENABLE_OFFSET, SECTOR_SIZE, UART0_BASE, UART0_IRQ, VIRTIO0_BASE, VIRTIO_DMA_CMD,
-        VIRTIO_DMA_PADDR_HIGH, VIRTIO_DMA_PADDR_LOW, VIRTIO_DMA_SECTOR_LOW,
+        validate_fdt, BusAccessKind, CLINT_BASE, CLINT_MTIMECMP_OFFSET, DRAM_BASE,
+        NS_PER_MTIME_TICK, PLIC_BASE, PLIC_SCLAIM_OFFSET, PLIC_SENABLE_OFFSET,
+        PLIC_STHRESHOLD_OFFSET, PMP_L, PMP_R, PMP_W, PMP_X, RTC_ALARM_HIGH, RTC_ALARM_LOW,
+        RTC_BASE, RTC_CLEAR_INTERRUPT, RTC_IRQ, RTC_IRQ_ENABLED, RTC_TIME_HIGH, RTC_TIME_LOW,
+        SECTOR_SIZE, UART0_BASE, UART0_IRQ, VIRTIO0_BASE, VIRTIO_DMA_CMD, VIRTIO_DMA_PADDR_HIGH,
+        VIRTIO_DMA_PADDR_LOW, VIRTIO_DMA_SECTOR_LOW,
     };
     use simcore_isa::{
         encode_u32, Exception, Instr, Interrupt, PrivMode, CSR_CYCLE, CSR_MCAUSE, CSR_MCOUNTEREN,
-        CSR_MEDELEG, CSR_MEPC, CSR_MHARTID, CSR_MIE, CSR_MISA, CSR_MSTATUS, CSR_MTVEC, CSR_SATP,
-        CSR_SCAUSE, CSR_SCOUNTEREN, CSR_SEPC, CSR_SIE, CSR_SSTATUS, CSR_STVEC, CSR_TIME, MIE_MTIE,
-        MIE_SEIE, MIE_SSIE, MIE_STIE, SATP_MODE_SHIFT, SATP_MODE_SV39, STATUS_MIE, STATUS_MPP_MASK,
+        CSR_MEDELEG, CSR_MENVCFG, CSR_MEPC, CSR_MHARTID, CSR_MIE, CSR_MISA, CSR_MSTATUS,
+        CSR_MTVEC, CSR_PMPADDR0, CSR_PMPCFG0, CSR_SATP, CSR_SCAUSE, CSR_SCOUNTEREN, CSR_SEPC,
+        CSR_SIE, CSR_SIP, CSR_SSTATUS, CSR_STIMECMP, CSR_STVEC, CSR_TIME, MIE_MTIE, MIE_SEIE,
+        MIE_SSIE, MIE_STIE, SATP_MODE_SHIFT, SATP_MODE_SV39, STATUS_MIE, STATUS_MPP_MASK,
         STATUS_MPP_SHIFT, STATUS_MPRV, STATUS_MXR, STATUS_SIE, STATUS_SUM, STATUS_TSR, STATUS_TVM,
         STATUS_TW, TRAP_INTERRUPT_BIT,
     };
@@ -2857,5 +2865,1030 @@ mod tests {
         assert_eq!(m_ref.bus.cache.l1i.stats, m_dut.bus.cache.l1i.stats);
         assert_eq!(m_ref.bus.cache.l1d.stats, m_dut.bus.cache.l1d.stats);
         assert_eq!(m_ref.bus.cache.l2.stats, m_dut.bus.cache.l2.stats);
+    }
+
+    // ========================================================================
+    // 11. Wave 4B: RVA22/RVA23 (`Zba`+`Zbb`+`Zicond`), `Sstc`, `PMP`, `RTC` & Fusion
+    // ========================================================================
+
+    #[test]
+    fn test_rva23_zba_zbb_zicond_all_34_instructions_and_lockstep() {
+        // Store output of each of the 34 ratified RVA22/RVA23 instructions into `out[0..38]`
+        // across 8 loop iterations so both uncached `step_hart_once` AND cached `try_exec_cached_block`
+        // superloop execute every single variant!
+        let out_base = DRAM_BASE + 0x8000;
+        let mut instrs = Vec::new();
+
+        // Loop counter s0 (x8) = 8; s1 (x9) = out_base
+        // Source test vectors:
+        // x11 (a1) = 0xDEAD_BEEF_8000_0005  (upper 32 non-zero, bit 31 set, negative i64!)
+        // x12 (a2) = 0x0000_0001_0000_0010  (positive base)
+        // x13 (a3) = 0                      (zero for clz/ctz/czero)
+        // x14 (a4) = 0x0080_0001_0000_FF81  (for orc.b, sext.b, sext.h, zext.h)
+        // x15 (a5) = 0x0102_0304_0506_0708  (for rev8, rol, ror)
+        // x16 (a6) = 0xFFFF_FFFF_0000_0000  (low 32 bits == 0 for clzw/ctzw/cpopw!)
+        // x17 (a7) = 4                      (shift/rotate amount)
+        let loop_start_idx = instrs.len();
+
+        let mut emit_check = |slot: usize, op: Instr| {
+            instrs.push(op);
+            instrs.push(Instr::Sd {
+                rs1: 9,
+                rs2: 10,
+                offset: (slot * 8) as i64,
+            });
+        };
+
+        // ---- Zba (8) ----
+        emit_check(0, Instr::AddUw { rd: 10, rs1: 11, rs2: 12 });
+        emit_check(1, Instr::Sh1add { rd: 10, rs1: 11, rs2: 12 });
+        emit_check(2, Instr::Sh1addUw { rd: 10, rs1: 11, rs2: 12 });
+        emit_check(3, Instr::Sh2add { rd: 10, rs1: 11, rs2: 12 });
+        emit_check(4, Instr::Sh2addUw { rd: 10, rs1: 11, rs2: 12 });
+        emit_check(5, Instr::Sh3add { rd: 10, rs1: 11, rs2: 12 });
+        emit_check(6, Instr::Sh3addUw { rd: 10, rs1: 11, rs2: 12 });
+        emit_check(7, Instr::SlliUw { rd: 10, rs1: 11, shamt: 5 });
+
+        // ---- Zbb (24) ----
+        emit_check(8, Instr::Andn { rd: 10, rs1: 11, rs2: 12 });
+        emit_check(9, Instr::Orn { rd: 10, rs1: 11, rs2: 12 });
+        emit_check(10, Instr::Xnor { rd: 10, rs1: 11, rs2: 12 });
+        emit_check(11, Instr::Clz { rd: 10, rs1: 13 }); // clz(0) == 64
+        emit_check(12, Instr::Clz { rd: 10, rs1: 14 }); // clz(0x0080...) == 8
+        emit_check(13, Instr::Clzw { rd: 10, rs1: 16 }); // clzw(low32=0) == 32
+        emit_check(14, Instr::Ctz { rd: 10, rs1: 13 }); // ctz(0) == 64
+        emit_check(15, Instr::Ctz { rd: 10, rs1: 12 }); // ctz(0x1_0000_0010) == 4
+        emit_check(16, Instr::Ctzw { rd: 10, rs1: 16 }); // ctzw(low32=0) == 32
+        emit_check(17, Instr::Cpop { rd: 10, rs1: 12 }); // cpop(2 bits) == 2
+        emit_check(18, Instr::Cpopw { rd: 10, rs1: 16 }); // cpopw(low32=0) == 0
+        emit_check(19, Instr::Max { rd: 10, rs1: 11, rs2: 12 }); // signed: a1 < 0 < a2 -> a2
+        emit_check(20, Instr::Maxu { rd: 10, rs1: 11, rs2: 12 }); // unsigned: a1 > a2 -> a1
+        emit_check(21, Instr::Min { rd: 10, rs1: 11, rs2: 12 }); // signed: a1
+        emit_check(22, Instr::Minu { rd: 10, rs1: 11, rs2: 12 }); // unsigned: a2
+        emit_check(23, Instr::SextB { rd: 10, rs1: 14 }); // low byte 0x81 -> -127
+        emit_check(24, Instr::SextH { rd: 10, rs1: 14 }); // low half 0xFF81 -> -127
+        emit_check(25, Instr::ZextH { rd: 10, rs1: 14 }); // low half 0xFF81 -> 0x0000_FF81
+        emit_check(26, Instr::Rol { rd: 10, rs1: 15, rs2: 17 });
+        emit_check(27, Instr::Rolw { rd: 10, rs1: 15, rs2: 17 }); // 0x0506_0708 <<< 4 = 0x5060_7080; also test sign-ext in slot 28!
+        emit_check(28, Instr::Rolw { rd: 10, rs1: 14, rs2: 17 }); // 0x0000_FF81 <<< 16 via shamt? a7=4: let's also test roriw sign-ext!
+        emit_check(29, Instr::Ror { rd: 10, rs1: 15, rs2: 17 });
+        emit_check(30, Instr::Rori { rd: 10, rs1: 15, shamt: 8 });
+        emit_check(31, Instr::Roriw { rd: 10, rs1: 11, shamt: 1 }); // 0x8000_0005 >>> 1 = 0xC000_0002 -> sign-ext 0xFFFF_FFFF_C000_0002!
+        emit_check(32, Instr::Rorw { rd: 10, rs1: 11, rs2: 17 }); // 0x8000_0005 >>> 4 = 0x5800_0000
+        emit_check(33, Instr::OrcB { rd: 10, rs1: 14 });
+        emit_check(34, Instr::Rev8 { rd: 10, rs1: 15 });
+
+        // ---- Zicond (2, both taken and untaken cases) ----
+        emit_check(35, Instr::CzeroEqz { rd: 10, rs1: 15, rs2: 13 }); // rs2 == 0 -> 0
+        emit_check(36, Instr::CzeroEqz { rd: 10, rs1: 15, rs2: 17 }); // rs2 != 0 -> rs1
+        emit_check(37, Instr::CzeroNez { rd: 10, rs1: 15, rs2: 17 }); // rs2 != 0 -> 0
+        emit_check(38, Instr::CzeroNez { rd: 10, rs1: 15, rs2: 13 }); // rs2 == 0 -> rs1
+
+        instrs.push(Instr::Addi { rd: 8, rs1: 8, imm: -1 });
+        let branch_idx = instrs.len();
+        let back_bytes = -(((branch_idx - loop_start_idx) as i64) * 4);
+        instrs.push(Instr::Bne {
+            rs1: 8,
+            rs2: 0,
+            offset: back_bytes,
+        });
+        instrs.push(Instr::Ebreak);
+
+        let prog = assemble_words(&instrs);
+        let run_mode = |enable_dc: bool| -> Machine {
+            let mut m = Machine::new(
+                MachineConfig::default()
+                    .with_dram_size(2 * 1024 * 1024)
+                    .with_decode_cache(enable_dc),
+            );
+            m.load_flat_binary(DRAM_BASE, &prog).unwrap();
+            m.harts[0].write_gpr(8, 8);
+            m.harts[0].write_gpr(9, out_base);
+            m.harts[0].write_gpr(11, 0xDEAD_BEEF_8000_0005);
+            m.harts[0].write_gpr(12, 0x0000_0001_0000_0010);
+            m.harts[0].write_gpr(13, 0);
+            m.harts[0].write_gpr(14, 0x0080_0001_0000_FF81);
+            m.harts[0].write_gpr(15, 0x0102_0304_0506_0708);
+            m.harts[0].write_gpr(16, 0xFFFF_FFFF_0000_0000);
+            m.harts[0].write_gpr(17, 4);
+            let out = m.run_steps(5000);
+            assert!(matches!(out.reason, StopReason::Exited(MachineExit::Ebreak { .. })));
+            m
+        };
+
+        let m_ref = run_mode(false);
+        let m_dut = run_mode(true);
+
+        assert_eq!(m_ref.cycles, m_dut.cycles);
+        assert_eq!(m_ref.total_instret, m_dut.total_instret);
+        assert_eq!(m_ref.harts[0].gpr, m_dut.harts[0].gpr);
+        assert_eq!(m_ref.bus.dram.as_slice(), m_dut.bus.dram.as_slice());
+
+        let slot_val = |slot: usize| -> u64 {
+            m_dut
+                .bus
+                .dram
+                .read64((out_base - DRAM_BASE) as usize + slot * 8)
+                .unwrap()
+        };
+
+        let a1 = 0xDEAD_BEEF_8000_0005u64;
+        let a2 = 0x0000_0001_0000_0010u64;
+        let a5 = 0x0102_0304_0506_0708u64;
+
+        // Zba checks
+        assert_eq!(slot_val(0), (0x8000_0005u64).wrapping_add(a2));
+        assert_eq!(slot_val(1), (a1 << 1).wrapping_add(a2));
+        assert_eq!(slot_val(2), (0x8000_0005u64 << 1).wrapping_add(a2));
+        assert_eq!(slot_val(3), (a1 << 2).wrapping_add(a2));
+        assert_eq!(slot_val(4), (0x8000_0005u64 << 2).wrapping_add(a2));
+        assert_eq!(slot_val(5), (a1 << 3).wrapping_add(a2));
+        assert_eq!(slot_val(6), (0x8000_0005u64 << 3).wrapping_add(a2));
+        assert_eq!(slot_val(7), 0x8000_0005u64 << 5);
+
+        // Zbb checks
+        assert_eq!(slot_val(8), a1 & !a2);
+        assert_eq!(slot_val(9), a1 | !a2);
+        assert_eq!(slot_val(10), !(a1 ^ a2));
+        assert_eq!(slot_val(11), 64);
+        assert_eq!(slot_val(12), 8);
+        assert_eq!(slot_val(13), 32);
+        assert_eq!(slot_val(14), 64);
+        assert_eq!(slot_val(15), 4);
+        assert_eq!(slot_val(16), 32);
+        assert_eq!(slot_val(17), 2);
+        assert_eq!(slot_val(18), 0);
+        assert_eq!(slot_val(19), a2);
+        assert_eq!(slot_val(20), a1);
+        assert_eq!(slot_val(21), a1);
+        assert_eq!(slot_val(22), a2);
+        assert_eq!(slot_val(23), (-127i64) as u64);
+        assert_eq!(slot_val(24), (-127i64) as u64);
+        assert_eq!(slot_val(25), 0x0000_FF81);
+        assert_eq!(slot_val(26), a5.rotate_left(4));
+        assert_eq!(slot_val(27), 0x5060_7080);
+        assert_eq!(slot_val(28), 0x000F_F810);
+        assert_eq!(slot_val(29), a5.rotate_right(4));
+        assert_eq!(slot_val(30), a5.rotate_right(8));
+        assert_eq!(slot_val(31), 0xFFFF_FFFF_C000_0002);
+        assert_eq!(slot_val(32), 0x5800_0000);
+        assert_eq!(slot_val(33), 0x00FF_00FF_0000_FFFF);
+        assert_eq!(slot_val(34), 0x0807_0605_0403_0201);
+
+        // Zicond checks
+        assert_eq!(slot_val(35), 0);
+        assert_eq!(slot_val(36), a5);
+        assert_eq!(slot_val(37), 0);
+        assert_eq!(slot_val(38), a5);
+    }
+
+    #[test]
+    fn test_sstc_stimecmp_zero_trap_supervisor_timer_and_menvcfg_gate() {
+        // 1. Verify `menvcfg.STCE == 0` gates S-mode access to `stimecmp` (`IllegalInstruction`).
+        let mut m_gate = boot_program(&[
+            // M-mode: `auipc t0, 0` at `0x8000_0000` -> `t0 = 0x0000_0000_8000_0000`!
+            Instr::Auipc { rd: 5, imm: 0 },
+            Instr::Csrrw {
+                rd: 0,
+                rs1: 0,
+                csr: CSR_MENVCFG,
+            },
+            Instr::Addi {
+                rd: 6,
+                rs1: 5,
+                imm: 0x100,
+            },
+            Instr::Csrrw {
+                rd: 0,
+                rs1: 6,
+                csr: CSR_MTVEC,
+            },
+            Instr::Addi {
+                rd: 6,
+                rs1: 5,
+                imm: 0x40,
+            },
+            Instr::Csrrw {
+                rd: 0,
+                rs1: 6,
+                csr: CSR_MEPC,
+            },
+            Instr::Addi {
+                rd: 7,
+                rs1: 0,
+                imm: 1,
+            },
+            Instr::Slli {
+                rd: 7,
+                rs1: 7,
+                shamt: STATUS_MPP_SHIFT as u8,
+            },
+            Instr::Csrrs {
+                rd: 0,
+                rs1: 7,
+                csr: CSR_MSTATUS,
+            },
+            Instr::Mret,
+        ]);
+        let s_fault_prog = assemble_words(&[
+            Instr::Csrrw {
+                rd: 0,
+                rs1: 0,
+                csr: CSR_STIMECMP,
+            },
+            Instr::Ebreak,
+        ]);
+        let m_handler = assemble_words(&[
+            Instr::Csrrs {
+                rd: 10,
+                rs1: 0,
+                csr: CSR_MCAUSE,
+            },
+            Instr::Ebreak,
+        ]);
+        m_gate
+            .load_flat_binary(DRAM_BASE + 0x40, &s_fault_prog)
+            .unwrap();
+        m_gate
+            .load_flat_binary(DRAM_BASE + 0x100, &m_handler)
+            .unwrap();
+        m_gate.config.halt_on_ebreak = true;
+        let gate_out = m_gate.run_steps(50);
+        assert_eq!(
+            gate_out.reason,
+            StopReason::Exited(MachineExit::Ebreak {
+                hart_id: 0,
+                exit_code: 2 // IllegalInstruction
+            })
+        );
+
+        // 2. Verify `menvcfg.STCE == 1` (default on reset): S-mode programs `stimecmp` directly
+        //    with ZERO M-mode SBI `ecall`s, takes `SupervisorTimer`, and clears `STIP` immediately
+        //    upon writing `stimecmp = -1` (`u64::MAX`) — in lockstep across `decode_cache = false/true`!
+        let s_entry = assemble_words(&[
+            // stvec = DRAM_BASE + 0x200 (`auipc t0, 0` at `DRAM_BASE` -> `0x0000_0000_8000_0000`)
+            Instr::Auipc { rd: 5, imm: 0 },
+            Instr::Addi {
+                rd: 5,
+                rs1: 5,
+                imm: 0x200,
+            },
+            Instr::Csrrw {
+                rd: 0,
+                rs1: 5,
+                csr: CSR_STVEC,
+            },
+            // Program `stimecmp = 30` directly from S-mode!
+            Instr::Addi {
+                rd: 6,
+                rs1: 0,
+                imm: 30,
+            },
+            Instr::Csrrw {
+                rd: 0,
+                rs1: 6,
+                csr: CSR_STIMECMP,
+            },
+            // Enable `sie.STIE` (bit 5) and `sstatus.SIE` (bit 1)
+            Instr::Addi {
+                rd: 6,
+                rs1: 0,
+                imm: MIE_STIE as i64,
+            },
+            Instr::Csrrs {
+                rd: 0,
+                rs1: 6,
+                csr: CSR_SIE,
+            },
+            Instr::Csrrsi {
+                rd: 0,
+                zimm: STATUS_SIE as u8,
+                csr: CSR_SSTATUS,
+            },
+            // Spin until trap handler sets `a0 (x10) != 0`
+            Instr::Beq {
+                rs1: 10,
+                rs2: 0,
+                offset: 0,
+            },
+            // Read `sip` into `a1 (x11)` to confirm `STIP` cleared without an `ecall`!
+            Instr::Csrrs {
+                rd: 11,
+                rs1: 0,
+                csr: CSR_SIP,
+            },
+            Instr::Ebreak,
+        ]);
+
+        let s_timer_handler = assemble_words(&[
+            Instr::Csrrs {
+                rd: 12,
+                rs1: 0,
+                csr: CSR_SCAUSE,
+            },
+            // Write `stimecmp = u64::MAX` (-1) directly to clear `STIP`
+            Instr::Addi {
+                rd: 7,
+                rs1: 0,
+                imm: -1,
+            },
+            Instr::Csrrw {
+                rd: 0,
+                rs1: 7,
+                csr: CSR_STIMECMP,
+            },
+            Instr::Addi {
+                rd: 10,
+                rs1: 0,
+                imm: 77,
+            },
+            Instr::Sret,
+        ]);
+
+        let run_sstc = |enable_dc: bool| -> Machine {
+            let mut m = Machine::new(
+                MachineConfig::default()
+                    .with_boot_mode(PrivMode::Supervisor)
+                    .with_decode_cache(enable_dc)
+                    .with_halt_on_ebreak(true),
+            );
+            assert_eq!(m.harts[0].csrs.menvcfg & MENVCFG_STCE, MENVCFG_STCE);
+            m.load_flat_binary(DRAM_BASE, &s_entry).unwrap();
+            m.load_flat_binary(DRAM_BASE + 0x200, &s_timer_handler)
+                .unwrap();
+            let out = m.run_steps(200);
+            assert_eq!(
+                out.reason,
+                StopReason::Exited(MachineExit::Ebreak {
+                    hart_id: 0,
+                    exit_code: 77
+                })
+            );
+            m
+        };
+
+        let m_u = run_sstc(false);
+        let m_c = run_sstc(true);
+
+        assert_eq!(m_u.cycles, m_c.cycles);
+        assert_eq!(m_u.total_instret, m_c.total_instret);
+        assert_eq!(m_u.harts[0].gpr, m_c.harts[0].gpr);
+        assert_eq!(
+            m_c.harts[0].read_gpr(12),
+            TRAP_INTERRUPT_BIT | Interrupt::SupervisorTimer.code()
+        );
+        assert_eq!(m_c.harts[0].read_gpr(11) & MIE_STIE, 0);
+    }
+
+    #[test]
+    fn test_hardware_pmp_tor_napot_lock_and_smode_access_faults() {
+        // Configure PMP in M-mode:
+        // - Entry 0: OFF (`pmpaddr0 = 0x8000_0000 >> 2`) -> base for Entry 1 TOR
+        // - Entry 1: TOR `[0x8000_0000 .. 0x8000_2000)` (`pmpaddr1 = 0x8000_2000 >> 2`), `R | X` (S-mode code)
+        // - Entry 2: NAPOT 4 KiB at `0x8001_0000` (`R | W`, `X = 0`, S-mode data)
+        // - `0x8002_0000` is uncovered -> M-mode allowed (`L=0`), S-mode faults!
+        let run_pmp_suite = |enable_dc: bool| -> Machine {
+            let mut m = Machine::new(
+                MachineConfig::default()
+                    .with_dram_size(2 * 1024 * 1024)
+                    .with_decode_cache(enable_dc)
+                    .with_halt_on_ebreak(true),
+            );
+
+            // Pre-configure CSRs in M-mode, verify M-mode bypasses unlocked PMP, then drop to S-mode!
+            const PMP_MODE_TOR: u8 = 0b01 << 3;
+            const PMP_MODE_NAPOT: u8 = 0b11 << 3;
+            let pmpaddr0 = DRAM_BASE >> 2;
+            let pmpaddr1 = (DRAM_BASE + 0x2000) >> 2;
+            let pmpaddr2 = ((DRAM_BASE + 0x1_0000) >> 2) | ((4096 / 8) - 1);
+            let cfg0: u64 = (0u64) // Entry 0: OFF
+                | (((PMP_MODE_TOR | PMP_R | PMP_X) as u64) << 8) // Entry 1: TOR R|X
+                | (((PMP_MODE_NAPOT | PMP_R | PMP_W) as u64) << 16); // Entry 2: NAPOT R|W
+
+            let m_boot = assemble_words(&[
+                // Write pmpaddr0, pmpaddr1, pmpaddr2, pmpcfg0 via M-mode CSR ops
+                Instr::Csrrw {
+                    rd: 0,
+                    rs1: 20,
+                    csr: CSR_PMPADDR0,
+                },
+                Instr::Csrrw {
+                    rd: 0,
+                    rs1: 21,
+                    csr: CSR_PMPADDR0 + 1,
+                },
+                Instr::Csrrw {
+                    rd: 0,
+                    rs1: 22,
+                    csr: CSR_PMPADDR0 + 2,
+                },
+                Instr::Csrrw {
+                    rd: 0,
+                    rs1: 23,
+                    csr: CSR_PMPCFG0,
+                },
+                // M-mode store/load to uncovered `0x8002_0000` succeeds (`L=0`)!
+                Instr::Sd {
+                    rs1: 24,
+                    rs2: 25,
+                    offset: 0,
+                },
+                Instr::Ld {
+                    rd: 26,
+                    rs1: 24,
+                    offset: 0,
+                },
+                // Delegate Load/Store/Instruction Access Faults (bits 1, 5, 7) to S-mode `stvec = 0x8000_1000`
+                Instr::Addi {
+                    rd: 5,
+                    rs1: 0,
+                    imm: (1 << 1) | (1 << 5) | (1 << 7),
+                },
+                Instr::Csrrw {
+                    rd: 0,
+                    rs1: 5,
+                    csr: CSR_MEDELEG,
+                },
+                Instr::Csrrw {
+                    rd: 0,
+                    rs1: 27,
+                    csr: CSR_STVEC,
+                },
+                Instr::Csrrw {
+                    rd: 0,
+                    rs1: 28,
+                    csr: CSR_MEPC,
+                },
+                Instr::Addi {
+                    rd: 6,
+                    rs1: 0,
+                    imm: 1,
+                },
+                Instr::Slli {
+                    rd: 6,
+                    rs1: 6,
+                    shamt: STATUS_MPP_SHIFT as u8,
+                },
+                Instr::Csrrs {
+                    rd: 0,
+                    rs1: 6,
+                    csr: CSR_MSTATUS,
+                },
+                Instr::Mret,
+            ]);
+
+            // S-mode test body at `0x8000_0400`:
+            // 1. Permitted store+load at `0x8001_0000` (Entry 2 NAPOT R|W)
+            // 2. Forbidden load at `0x8002_0000` -> LoadAccessFault (5)
+            // 3. Forbidden store at `0x8000_0800` (Entry 1 TOR R|X, W=0) -> StoreAccessFault (7)
+            // 4. Forbidden `jalr` to `0x8001_0000` (Entry 2 R|W, X=0) -> InstructionAccessFault (1)
+            let s_body = assemble_words(&[
+                Instr::Sd {
+                    rs1: 29,
+                    rs2: 25,
+                    offset: 0,
+                },
+                Instr::Ld {
+                    rd: 11,
+                    rs1: 29,
+                    offset: 0,
+                },
+                Instr::Ld {
+                    rd: 12,
+                    rs1: 24,
+                    offset: 0,
+                }, // faults: LoadAccessFault
+                Instr::Sd {
+                    rs1: 30,
+                    rs2: 25,
+                    offset: 0,
+                }, // faults: StoreAccessFault
+                Instr::Jalr {
+                    rd: 1,
+                    rs1: 29,
+                    offset: 0,
+                }, // faults: InstructionAccessFault (handler sees scause==1 and sets sepc = ra!)
+                Instr::Addi {
+                    rd: 10,
+                    rs1: 15,
+                    imm: 0,
+                },
+                Instr::Ebreak,
+            ]);
+
+            // S-mode trap handler at `0x8000_1000`:
+            // Accumulates `(scause << (trap_count * 8))` into `x15`, increments `trap_count (x16)`.
+            // If `scause == 1` (`InstructionAccessFault`), resumes at `ra (x1)`; else skips `sepc + 4`!
+            let s_handler = assemble_words(&[
+                Instr::Csrrs {
+                    rd: 6,
+                    rs1: 0,
+                    csr: CSR_SCAUSE,
+                },
+                Instr::Slli {
+                    rd: 7,
+                    rs1: 16,
+                    shamt: 3,
+                },
+                Instr::Sll {
+                    rd: 7,
+                    rs1: 6,
+                    rs2: 7,
+                },
+                Instr::Or {
+                    rd: 15,
+                    rs1: 15,
+                    rs2: 7,
+                },
+                Instr::Addi {
+                    rd: 16,
+                    rs1: 16,
+                    imm: 1,
+                },
+                Instr::Addi {
+                    rd: 7,
+                    rs1: 0,
+                    imm: 1,
+                },
+                Instr::Beq {
+                    rs1: 6,
+                    rs2: 7,
+                    offset: 20,
+                },
+                // Load/Store fault: sepc += 4
+                Instr::Csrrs {
+                    rd: 7,
+                    rs1: 0,
+                    csr: CSR_SEPC,
+                },
+                Instr::Addi {
+                    rd: 7,
+                    rs1: 7,
+                    imm: 4,
+                },
+                Instr::Csrrw {
+                    rd: 0,
+                    rs1: 7,
+                    csr: CSR_SEPC,
+                },
+                Instr::Sret,
+                // InstructionAccessFault: sepc = ra (x1)
+                Instr::Csrrw {
+                    rd: 0,
+                    rs1: 1,
+                    csr: CSR_SEPC,
+                },
+                Instr::Sret,
+            ]);
+
+            m.load_flat_binary(DRAM_BASE, &m_boot).unwrap();
+            m.load_flat_binary(DRAM_BASE + 0x400, &s_body).unwrap();
+            m.load_flat_binary(DRAM_BASE + 0x1000, &s_handler).unwrap();
+
+            m.harts[0].write_gpr(20, pmpaddr0);
+            m.harts[0].write_gpr(21, pmpaddr1);
+            m.harts[0].write_gpr(22, pmpaddr2);
+            m.harts[0].write_gpr(23, cfg0);
+            m.harts[0].write_gpr(24, DRAM_BASE + 0x2_0000);
+            m.harts[0].write_gpr(25, 0xCAFE_BABE_1234_5678);
+            m.harts[0].write_gpr(27, DRAM_BASE + 0x1000);
+            m.harts[0].write_gpr(28, DRAM_BASE + 0x400);
+            m.harts[0].write_gpr(29, DRAM_BASE + 0x1_0000);
+            m.harts[0].write_gpr(30, DRAM_BASE + 0x800);
+
+            let out = m.run_steps(200);
+            assert!(matches!(out.reason, StopReason::Exited(MachineExit::Ebreak { .. })));
+            m
+        };
+
+        let m_u = run_pmp_suite(false);
+        let m_c = run_pmp_suite(true);
+        assert_eq!(m_u.harts[0].gpr, m_c.harts[0].gpr);
+        assert_eq!(m_c.harts[0].read_gpr(26), 0xCAFE_BABE_1234_5678);
+        assert_eq!(m_c.harts[0].read_gpr(11), 0xCAFE_BABE_1234_5678);
+        assert_eq!(m_c.harts[0].read_gpr(16), 3);
+        // Causes in order: byte 0 = 5 (LoadAccessFault), byte 1 = 7 (StoreAccessFault), byte 2 = 1 (InstructionAccessFault)
+        assert_eq!(m_c.harts[0].read_gpr(10), 0x0001_0705);
+
+        // Also verify `PMP_L` (`L=1`) locks CSR writes and enforces permissions EVEN in M-mode!
+        let mut m_lock = boot_program(&[
+            // Entry 0: Locked Read-Only NAPOT 4 KiB at `0x8001_0000` (`PMP_L | PMP_A_NAPOT | PMP_R`)
+            // Entry 1: Unlocked RWX TOR covering `[0x8000_0000 .. 0x8002_0000)`? Wait: Entry 0 has higher priority!
+            Instr::Csrrw {
+                rd: 0,
+                rs1: 20,
+                csr: CSR_PMPADDR0,
+            },
+            Instr::Csrrw {
+                rd: 0,
+                rs1: 21,
+                csr: CSR_PMPCFG0,
+            },
+            // Attempt to overwrite locked `pmpcfg0` with `0` -> must be ignored!
+            Instr::Csrrw {
+                rd: 0,
+                rs1: 0,
+                csr: CSR_PMPCFG0,
+            },
+            Instr::Csrrs {
+                rd: 11,
+                rs1: 0,
+                csr: CSR_PMPCFG0,
+            },
+            // Attempt M-mode store to locked read-only `0x8001_0000` -> traps to `mtvec` (`mcause == 7`)!
+            Instr::Sd {
+                rs1: 22,
+                rs2: 20,
+                offset: 0,
+            },
+            Instr::Ebreak,
+        ]);
+        let lock_handler = assemble_words(&[
+            Instr::Csrrs {
+                rd: 10,
+                rs1: 0,
+                csr: CSR_MCAUSE,
+            },
+            Instr::Ebreak,
+        ]);
+        m_lock
+            .load_flat_binary(DRAM_BASE + 0x200, &lock_handler)
+            .unwrap();
+        m_lock.config.halt_on_ebreak = true;
+        let locked_napot_addr = ((DRAM_BASE + 0x1_0000) >> 2) | ((4096 / 8) - 1);
+        let locked_cfg = (PMP_L | (0b11 << 3) | PMP_R) as u64;
+        m_lock.harts[0].csrs.mtvec = DRAM_BASE + 0x200;
+        m_lock.harts[0].write_gpr(20, locked_napot_addr);
+        m_lock.harts[0].write_gpr(21, locked_cfg);
+        m_lock.harts[0].write_gpr(22, DRAM_BASE + 0x1_0000);
+
+        let lock_out = m_lock.run_steps(50);
+        assert_eq!(
+            lock_out.reason,
+            StopReason::Exited(MachineExit::Ebreak {
+                hart_id: 0,
+                exit_code: Exception::StoreAccessFault.cause_code()
+            })
+        );
+        assert_eq!(m_lock.harts[0].read_gpr(11), locked_cfg);
+    }
+
+    #[test]
+    fn test_goldfish_rtc_mmio_time_latch_and_alarm_interrupt() {
+        let mut m = Machine::new(
+            MachineConfig::default()
+                .with_boot_mode(PrivMode::Supervisor)
+                .with_halt_on_ebreak(true),
+        );
+
+        let base_ns = 1_700_000_000_000_000_000u64;
+        m.bus.rtc.set_epoch_ns(base_ns);
+        // Configure PLIC for Goldfish RTC IRQ 11 -> Hart 0 S-mode context 1
+        m.bus
+            .write_u32(PLIC_BASE + (RTC_IRQ * 4) as u64, 1)
+            .unwrap();
+        m.bus
+            .write_u32(PLIC_BASE + PLIC_SENABLE_OFFSET, 1 << RTC_IRQ)
+            .unwrap();
+        m.bus
+            .write_u32(PLIC_BASE + PLIC_STHRESHOLD_OFFSET, 0)
+            .unwrap();
+
+        let alarm_target = base_ns + 25 * NS_PER_MTIME_TICK;
+        let prog = assemble_words(&[
+            // Read latched 64-bit time via `RTC_TIME_LOW` then `RTC_TIME_HIGH`
+            Instr::Lwu {
+                rd: 20,
+                rs1: 18,
+                offset: RTC_TIME_LOW as i64,
+            },
+            Instr::Lwu {
+                rd: 21,
+                rs1: 18,
+                offset: RTC_TIME_HIGH as i64,
+            },
+            Instr::Slli {
+                rd: 21,
+                rs1: 21,
+                shamt: 32,
+            },
+            Instr::Or {
+                rd: 20,
+                rs1: 20,
+                rs2: 21,
+            },
+            // Program `RTC_ALARM_HIGH`, `RTC_ALARM_LOW`, and `RTC_IRQ_ENABLED = 1`
+            Instr::Sw {
+                rs1: 18,
+                rs2: 22,
+                offset: RTC_ALARM_HIGH as i64,
+            },
+            Instr::Sw {
+                rs1: 18,
+                rs2: 23,
+                offset: RTC_ALARM_LOW as i64,
+            },
+            Instr::Addi {
+                rd: 6,
+                rs1: 0,
+                imm: 1,
+            },
+            Instr::Sw {
+                rs1: 18,
+                rs2: 6,
+                offset: RTC_IRQ_ENABLED as i64,
+            },
+            // Enable `sie.SEIE` and `sstatus.SIE`, then spin until IRQ handler sets `a0 = 11`
+            Instr::Csrrs {
+                rd: 0,
+                rs1: 24,
+                csr: CSR_SIE,
+            },
+            Instr::Csrrsi {
+                rd: 0,
+                zimm: STATUS_SIE as u8,
+                csr: CSR_SSTATUS,
+            },
+            Instr::Beq {
+                rs1: 10,
+                rs2: 0,
+                offset: 0,
+            },
+            Instr::Ebreak,
+        ]);
+
+        let irq_handler = assemble_words(&[
+            // Claim PLIC IRQ, clear RTC interrupt, complete PLIC IRQ, return claimed ID in `a0`
+            Instr::Lwu {
+                rd: 10,
+                rs1: 19,
+                offset: 0,
+            },
+            Instr::Addi {
+                rd: 6,
+                rs1: 0,
+                imm: 1,
+            },
+            Instr::Sw {
+                rs1: 18,
+                rs2: 6,
+                offset: RTC_CLEAR_INTERRUPT as i64,
+            },
+            Instr::Sw {
+                rs1: 19,
+                rs2: 10,
+                offset: 0,
+            },
+            Instr::Sret,
+        ]);
+
+        m.load_flat_binary(DRAM_BASE, &prog).unwrap();
+        m.load_flat_binary(DRAM_BASE + 0x200, &irq_handler).unwrap();
+        m.harts[0].csrs.stvec = DRAM_BASE + 0x200;
+        m.harts[0].write_gpr(18, RTC_BASE);
+        m.harts[0].write_gpr(19, PLIC_BASE + PLIC_SCLAIM_OFFSET);
+        m.harts[0].write_gpr(22, alarm_target >> 32);
+        m.harts[0].write_gpr(23, alarm_target & 0xFFFF_FFFF);
+        m.harts[0].write_gpr(24, MIE_SEIE);
+
+        m.run_steps(10);
+        let snap = m.export_core_snapshot();
+        assert!(snap.rtc.alarm_running());
+
+        let out1 = m.run_steps(200);
+        assert_eq!(
+            out1.reason,
+            StopReason::Exited(MachineExit::Ebreak {
+                hart_id: 0,
+                exit_code: RTC_IRQ as u64
+            })
+        );
+        assert_eq!(m.harts[0].read_gpr(20), base_ns);
+
+        // Deterministic Time-Travel restore replays the exact RTC alarm cycle!
+        m.restore_core_snapshot(&snap);
+        let out2 = m.run_steps(200);
+        assert_eq!(out1, out2);
+    }
+
+    #[test]
+    fn test_macro_op_fusion_pairs_and_superloop_equivalence() {
+        // Exercises all 4 macro-op fusion patterns (`LiConst` via `lui+addi` & `lui+addiw`,
+        // `AuipcAddi`, `ShiftLeftAdd`, `AddiBranchZero` for `bnez` & `beqz`) + sub-word loads/stores
+        // under Sv39 virtual memory across 400 loop iterations!
+        let run_fusion_bench = |enable_dc: bool| -> Machine {
+            let mut m = Machine::new(
+                MachineConfig::default()
+                    .with_boot_mode(PrivMode::Supervisor)
+                    .with_dram_size(4 * 1024 * 1024)
+                    .with_decode_cache(enable_dc)
+                    .with_halt_on_ebreak(true),
+            );
+            let root_pa = DRAM_BASE + 0x10_000;
+            let l1_pa = DRAM_BASE + 0x11_000;
+            let l0_pa = DRAM_BASE + 0x12_000;
+            let code_pa = DRAM_BASE + 0x20_000;
+            let data_pa = DRAM_BASE + 0x30_000;
+            let code_va = 0x0000_0000_4000_0000u64;
+            let data_va = 0x0000_0000_4000_1000u64;
+
+            map_sv39_4k(&mut m, root_pa, l1_pa, l0_pa, code_va, code_pa, PTE_R | PTE_X);
+            map_sv39_4k(&mut m, root_pa, l1_pa, l0_pa, data_va, data_pa, PTE_R | PTE_W);
+
+            let prog = assemble_words(&[
+                // Fusion 1 (`AuipcAddi`): x5 = code_va + 0x1000 = data_va
+                Instr::Auipc { rd: 5, imm: 0x1000 },
+                Instr::Addi {
+                    rd: 5,
+                    rs1: 5,
+                    imm: 0,
+                },
+                // Counter x11 = 400; acc x10 = 0
+                Instr::Addi {
+                    rd: 11,
+                    rs1: 0,
+                    imm: 400,
+                },
+                Instr::Addi {
+                    rd: 10,
+                    rs1: 0,
+                    imm: 0,
+                },
+                // loop (offset 0x10):
+                // Fusion 2 (`LiConst` 64-bit): x6 = 0x1234_5000 + 0x678
+                Instr::Lui {
+                    rd: 6,
+                    imm: 0x1234_5000,
+                },
+                Instr::Addi {
+                    rd: 6,
+                    rs1: 6,
+                    imm: 0x678,
+                },
+                // Fusion 3 (`LiConst` 32-bit sign-ext): x7 = -0x8000_0000 + 3
+                Instr::Lui {
+                    rd: 7,
+                    imm: -0x8000_0000,
+                },
+                Instr::Addiw {
+                    rd: 7,
+                    rs1: 7,
+                    imm: 3,
+                },
+                // Fusion 4 (`ShiftLeftAdd`): x12 = (x11 << 3) + x6
+                Instr::Slli {
+                    rd: 12,
+                    rs1: 11,
+                    shamt: 3,
+                },
+                Instr::Add {
+                    rd: 12,
+                    rs1: 12,
+                    rs2: 6,
+                },
+                // Sub-word store & signed load (`sh` + `lh` + `sb` + `lb`)
+                Instr::Sh {
+                    rs1: 5,
+                    rs2: 12,
+                    offset: 0,
+                },
+                Instr::Lh {
+                    rd: 13,
+                    rs1: 5,
+                    offset: 0,
+                },
+                Instr::Sb {
+                    rs1: 5,
+                    rs2: 11,
+                    offset: 4,
+                },
+                Instr::Lb {
+                    rd: 14,
+                    rs1: 5,
+                    offset: 4,
+                },
+                Instr::Add {
+                    rd: 10,
+                    rs1: 10,
+                    rs2: 13,
+                },
+                Instr::Xor {
+                    rd: 10,
+                    rs1: 10,
+                    rs2: 7,
+                },
+                Instr::Add {
+                    rd: 10,
+                    rs1: 10,
+                    rs2: 14,
+                },
+                // Fusion 5 (`AddiBranchZero`): x11 -= 1; bnez x11, loop (-56 bytes)
+                Instr::Addi {
+                    rd: 11,
+                    rs1: 11,
+                    imm: -1,
+                },
+                Instr::Bne {
+                    rs1: 11,
+                    rs2: 0,
+                    offset: -56,
+                },
+                // Fusion 6 (`AddiBranchZero` beqz): x11 += 0; beqz x11, exit (+8)
+                Instr::Addi {
+                    rd: 15,
+                    rs1: 0,
+                    imm: 1,
+                },
+                Instr::Addi {
+                    rd: 15,
+                    rs1: 15,
+                    imm: -1,
+                },
+                Instr::Beq {
+                    rs1: 15,
+                    rs2: 0,
+                    offset: 8,
+                },
+                Instr::Addi {
+                    rd: 10,
+                    rs1: 0,
+                    imm: 999,
+                },
+                Instr::Ebreak,
+            ]);
+
+            m.load_flat_binary(code_pa, &prog).unwrap();
+            m.harts[0].csrs.satp =
+                (SATP_MODE_SV39 << SATP_MODE_SHIFT) | (3u64 << 44) | (root_pa >> 12);
+            m.harts[0].pc = code_va;
+            m.bus.cache.reset_stats();
+
+            let out = m.run_steps(20_000);
+            assert!(matches!(out.reason, StopReason::Exited(MachineExit::Ebreak { .. })));
+            m
+        };
+
+        let m_ref = run_fusion_bench(false);
+        let m_dut = run_fusion_bench(true);
+
+        assert_eq!(m_ref.cycles, m_dut.cycles);
+        assert_eq!(m_ref.total_instret, m_dut.total_instret);
+        assert_eq!(m_ref.harts[0].gpr, m_dut.harts[0].gpr);
+        assert_eq!(m_ref.bus.dram.as_slice(), m_dut.bus.dram.as_slice());
+        assert_eq!(m_ref.bus.cache.tlb.stats, m_dut.bus.cache.tlb.stats);
+        assert_eq!(m_ref.bus.cache.l1i.stats, m_dut.bus.cache.l1i.stats);
+        assert_eq!(m_ref.bus.cache.l1d.stats, m_dut.bus.cache.l1d.stats);
+        assert_eq!(m_ref.bus.cache.l2.stats, m_dut.bus.cache.l2.stats);
+        assert!(m_dut.decode_cache.fused_pairs_built() >= 5);
+        assert!(m_dut.decode_cache.fused_pairs_executed() >= 1500);
+    }
+
+    #[test]
+    fn test_sparse_csr_blob_roundtrip_locked_pmp_and_zero_reset() {
+        let mut src = CsrFile::new(0, PrivMode::Machine, true);
+        let clean_blob = src.export_sparse_blob();
+
+        // Program both a locked NAPOT entry (entry 0 in pmpcfg0) and a locked TOR entry
+        // (entry 9 in pmpcfg2, locking pmpaddr8 and pmpaddr9).
+        let addr0 = ((DRAM_BASE + 0x1_0000) >> 2) | ((4096 / 8) - 1);
+        let addr8 = DRAM_BASE >> 2;
+        let addr9 = (DRAM_BASE + 0x2_0000) >> 2;
+        let cfg0_locked = (PMP_L | (0b11 << 3) | PMP_R) as u64;
+        let cfg2_locked = ((PMP_L | (0b01 << 3) | PMP_R | PMP_X) as u64) << 8;
+
+        src.write_unchecked(CSR_PMPADDR0, addr0, 0);
+        src.write_unchecked(CSR_PMPADDR0 + 8, addr8, 0);
+        src.write_unchecked(CSR_PMPADDR0 + 9, addr9, 0);
+        src.write_unchecked(CSR_PMPCFG0, cfg0_locked, 0);
+        src.write_unchecked(CSR_PMPCFG0 + 2, cfg2_locked, 0);
+        assert!(src.pmp_active);
+
+        let locked_blob = src.export_sparse_blob();
+
+        // 1. Even if a caller feeds `(CSR_PMPCFG*, ...)` BEFORE `(CSR_PMPADDR*, ...)` onto a
+        //    target that already has conflicting locked PMP entries, `restore_sparse_blob`
+        //    must restore exact `pmpcfg0`, `pmpcfg2`, `pmpaddr[0..16]`, and `pmp_active`!
+        let mut reordered_blob = Vec::new();
+        for &(k, v) in locked_blob.iter().rev() {
+            reordered_blob.push((k, v));
+        }
+
+        let mut dst = CsrFile::new(0, PrivMode::Machine, true);
+        dst.write_unchecked(CSR_PMPADDR0, 0xDEAD_BEEF, 0);
+        dst.write_unchecked(CSR_PMPCFG0, (PMP_L | (0b11 << 3) | PMP_R | PMP_W) as u64, 0);
+        dst.restore_sparse_blob(&reordered_blob);
+
+        assert_eq!(dst.pmpcfg0, src.pmpcfg0);
+        assert_eq!(dst.pmpcfg2, src.pmpcfg2);
+        assert_eq!(dst.pmpaddr, src.pmpaddr);
+        assert!(dst.pmp_active);
+
+        // 2. Restoring an earlier zero-PMP sparse blob onto a `CsrFile` with locked PMP entries
+        //    must cleanly clear all PMP registers and `pmp_active`!
+        dst.restore_sparse_blob(&clean_blob);
+        assert_eq!(dst.pmpcfg0, 0);
+        assert_eq!(dst.pmpcfg2, 0);
+        assert_eq!(dst.pmpaddr, [0; 16]);
+        assert!(!dst.pmp_active);
     }
 }

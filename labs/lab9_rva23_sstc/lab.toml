@@ -1,0 +1,14 @@
+id = "lab9_rva23_sstc"
+number = 9
+title = "Lab 9: RVA23 位操作/条件选择扩展与 Sstc 零陷入定时器"
+category = "现代 ISA 扩展 / RVA23 & Sstc"
+entry = "0x80000000"
+required_harts = 1
+max_cycles = 120000
+expected_uart = "[PASS] Lab9: RVA23 Zba/Zbb/Zicond & Sstc Zero-Trap Timer Verified!"
+pass_condition = "通过 RVA23 Zba(sh2add/sh3add/add.uw)、Zbb(rev8/orc.b/cpop/clz/andn/max)、Zicond(czero.eqz/czero.nez) 全部自检，并在开启 menvcfg.STCE 后由 S 态直写 stimecmp 连续处理 3 次硬件 S-Timer 中断且 M 态陷入次数严格为 0。"
+learning_goals = [
+    "掌握 RVA22/RVA23 Zba 地址生成扩展与 Zbb 高性能位操作指令 (rev8 大端翻转、orc.b 字符串扫描、cpop/clz)",
+    "掌握 Zicond v1.0 (czero.eqz / czero.nez) 消除条件分支预测失误的无分支编程范式",
+    "理解 RISC-V Sstc (stimecmp) 扩展如何彻底消除传统 S->M SBI 定时器 ecall 上下文切换开销",
+]
