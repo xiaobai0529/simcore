@@ -1,0 +1,8 @@
+[package]
+name = "simcore-hw"
+version = "0.1.0"
+edition = "2021"
+description = "QEMU-virt compatible MMIO system bus, peripheral devices, Cache/TLB teaching profiler, and FDT (.dtb) generator for the SimCore RISC-V full-system simulator"
+license = "MulanPSL-2.0 OR Apache-2.0"
+
+[dependencies]
