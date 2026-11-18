@@ -6,6 +6,7 @@
 //! - **RV64M**：64 位/32 位整数乘除法扩展（13 条指令）
 //! - **RV64A**：原子读-改-写（AMO）与保留加载/条件存储（`LR/SC`）扩展（22 条 `.w`/`.d` 指令）
 //! - **RV64C**：16 位压缩指令集（Quadrant 0/1/2 全指令无损展开为规范化 [`Instr`]）
+//! - **RVA22/RVA23 `Zba` + `Zbb` + `Zicond`**：地址生成（8 条）、基础位操作（24 条）与无分支条件归零（2 条）前沿扩展
 //! - **Zicsr & Zifencei**：控制状态寄存器原子访问、指令流同步栅栏
 //! - **Privileged ISA (v1.12)**：M/S/U 三级特权模式、`mret`/`sret`/`wfi`/`sfence.vma`、标准 CSR 地址/掩码以及同步异常/异步中断编码
 
@@ -1060,5 +1061,176 @@ mod tests {
             disassemble(pc, &mk(Instr::Csrrci { rd: 10, zimm: 8, csr: CSR_MSTATUS })),
             "csrrci a0, mstatus, 8"
         );
+    }
+
+    #[test]
+    fn test_zba_all_8_instructions_encode_decode_disasm() {
+        let pc = 0x8000_2000u64;
+        let cases: &[(Instr, &str)] = &[
+            (
+                Instr::AddUw { rd: 10, rs1: 11, rs2: 12 },
+                "add.uw a0, a1, a2",
+            ),
+            (
+                Instr::Sh1add { rd: 10, rs1: 11, rs2: 12 },
+                "sh1add a0, a1, a2",
+            ),
+            (
+                Instr::Sh1addUw { rd: 10, rs1: 11, rs2: 12 },
+                "sh1add.uw a0, a1, a2",
+            ),
+            (
+                Instr::Sh2add { rd: 10, rs1: 11, rs2: 12 },
+                "sh2add a0, a1, a2",
+            ),
+            (
+                Instr::Sh2addUw { rd: 10, rs1: 11, rs2: 12 },
+                "sh2add.uw a0, a1, a2",
+            ),
+            (
+                Instr::Sh3add { rd: 10, rs1: 11, rs2: 12 },
+                "sh3add a0, a1, a2",
+            ),
+            (
+                Instr::Sh3addUw { rd: 10, rs1: 11, rs2: 12 },
+                "sh3add.uw a0, a1, a2",
+            ),
+            (
+                Instr::SlliUw { rd: 10, rs1: 11, shamt: 63 },
+                "slli.uw a0, a1, 63",
+            ),
+        ];
+
+        for (op, expected_asm) in cases {
+            let raw = encode_u32(op).unwrap();
+            let decoded = decode(&raw.to_le_bytes()).unwrap();
+            assert_eq!(decoded.len, 4);
+            assert_eq!(&decoded.op, op);
+            assert_eq!(disassemble(pc, &decoded), *expected_asm);
+            assert!(!op.is_terminator());
+            assert_eq!(op.rd(), Some(10));
+            assert_eq!(op.rs1(), Some(11));
+        }
+        assert_eq!(
+            Instr::Sh3add { rd: 10, rs1: 11, rs2: 12 }.rs2(),
+            Some(12)
+        );
+        assert_eq!(
+            Instr::SlliUw { rd: 10, rs1: 11, shamt: 3 }.rs2(),
+            None
+        );
+        assert!(encode_u32(&Instr::SlliUw { rd: 10, rs1: 11, shamt: 64 }).is_err());
+    }
+
+    #[test]
+    fn test_zbb_r_type_and_rotates_encode_decode_disasm() {
+        let pc = 0x8000_2100u64;
+        let cases: &[(Instr, &str)] = &[
+            (Instr::Andn { rd: 10, rs1: 11, rs2: 12 }, "andn a0, a1, a2"),
+            (Instr::Orn { rd: 10, rs1: 11, rs2: 12 }, "orn a0, a1, a2"),
+            (Instr::Xnor { rd: 10, rs1: 11, rs2: 12 }, "xnor a0, a1, a2"),
+            (Instr::Max { rd: 10, rs1: 11, rs2: 12 }, "max a0, a1, a2"),
+            (Instr::Maxu { rd: 10, rs1: 11, rs2: 12 }, "maxu a0, a1, a2"),
+            (Instr::Min { rd: 10, rs1: 11, rs2: 12 }, "min a0, a1, a2"),
+            (Instr::Minu { rd: 10, rs1: 11, rs2: 12 }, "minu a0, a1, a2"),
+            (Instr::Rol { rd: 10, rs1: 11, rs2: 12 }, "rol a0, a1, a2"),
+            (Instr::Rolw { rd: 10, rs1: 11, rs2: 12 }, "rolw a0, a1, a2"),
+            (Instr::Ror { rd: 10, rs1: 11, rs2: 12 }, "ror a0, a1, a2"),
+            (Instr::Rorw { rd: 10, rs1: 11, rs2: 12 }, "rorw a0, a1, a2"),
+            (Instr::Rori { rd: 10, rs1: 11, shamt: 63 }, "rori a0, a1, 63"),
+            (Instr::Roriw { rd: 10, rs1: 11, shamt: 31 }, "roriw a0, a1, 31"),
+        ];
+
+        for (op, expected_asm) in cases {
+            let raw = encode_u32(op).unwrap();
+            let decoded = decode(&raw.to_le_bytes()).unwrap();
+            assert_eq!(decoded.len, 4);
+            assert_eq!(&decoded.op, op);
+            assert_eq!(disassemble(pc, &decoded), *expected_asm);
+            assert!(!op.is_terminator());
+            assert_eq!(op.rd(), Some(10));
+            assert_eq!(op.rs1(), Some(11));
+        }
+
+        assert_eq!(Instr::Andn { rd: 10, rs1: 11, rs2: 12 }.rs2(), Some(12));
+        assert_eq!(Instr::Rori { rd: 10, rs1: 11, shamt: 7 }.rs2(), None);
+        assert_eq!(Instr::Roriw { rd: 10, rs1: 11, shamt: 7 }.rs2(), None);
+        assert!(encode_u32(&Instr::Rori { rd: 10, rs1: 11, shamt: 64 }).is_err());
+        assert!(encode_u32(&Instr::Roriw { rd: 10, rs1: 11, shamt: 32 }).is_err());
+    }
+
+    #[test]
+    fn test_zbb_unary_bitmanip_and_exact_rv64_encodings() {
+        // Verify exact canonical RV64 base encodings (rd=0, rs1=0)
+        assert_eq!(encode_u32(&Instr::OrcB { rd: 0, rs1: 0 }).unwrap(), 0x2870_5013);
+        assert_eq!(encode_u32(&Instr::Rev8 { rd: 0, rs1: 0 }).unwrap(), 0x6b80_5013);
+        assert_eq!(encode_u32(&Instr::ZextH { rd: 0, rs1: 0 }).unwrap(), 0x0800_403b);
+
+        let pc = 0x8000_2200u64;
+        let unary_cases: &[(Instr, &str)] = &[
+            (Instr::Clz { rd: 10, rs1: 11 }, "clz a0, a1"),
+            (Instr::Clzw { rd: 10, rs1: 11 }, "clzw a0, a1"),
+            (Instr::Ctz { rd: 10, rs1: 11 }, "ctz a0, a1"),
+            (Instr::Ctzw { rd: 10, rs1: 11 }, "ctzw a0, a1"),
+            (Instr::Cpop { rd: 10, rs1: 11 }, "cpop a0, a1"),
+            (Instr::Cpopw { rd: 10, rs1: 11 }, "cpopw a0, a1"),
+            (Instr::SextB { rd: 10, rs1: 11 }, "sext.b a0, a1"),
+            (Instr::SextH { rd: 10, rs1: 11 }, "sext.h a0, a1"),
+            (Instr::ZextH { rd: 10, rs1: 11 }, "zext.h a0, a1"),
+            (Instr::OrcB { rd: 10, rs1: 11 }, "orc.b a0, a1"),
+            (Instr::Rev8 { rd: 10, rs1: 11 }, "rev8 a0, a1"),
+        ];
+
+        for (op, expected_asm) in unary_cases {
+            let raw = encode_u32(op).unwrap();
+            let decoded = decode(&raw.to_le_bytes()).unwrap();
+            assert_eq!(&decoded.op, op);
+            assert_eq!(disassemble(pc, &decoded), *expected_asm);
+            assert_eq!(op.rd(), Some(10));
+            assert_eq!(op.rs1(), Some(11));
+            assert_eq!(op.rs2(), None);
+            assert!(!op.is_terminator());
+        }
+
+        // Non-zero rs2 on zext.h (0x0810_403b) and invalid unary sub-op (0x6030_1013) must fault
+        assert_eq!(
+            decode_u32(0x0810_403b),
+            Err(Exception::IllegalInstruction(0x0810_403b))
+        );
+        assert_eq!(
+            decode_u32(0x6030_1013),
+            Err(Exception::IllegalInstruction(0x6030_1013))
+        );
+    }
+
+    #[test]
+    fn test_zicond_czero_eqz_and_nez_encode_decode_disasm() {
+        // Verify opcode=0x33, funct3=0x5/0x7, funct7=0x07
+        assert_eq!(
+            encode_u32(&Instr::CzeroEqz { rd: 0, rs1: 0, rs2: 0 }).unwrap(),
+            0x0e00_5033
+        );
+        assert_eq!(
+            encode_u32(&Instr::CzeroNez { rd: 0, rs1: 0, rs2: 0 }).unwrap(),
+            0x0e00_7033
+        );
+
+        let pc = 0x8000_2300u64;
+        let eqz = Instr::CzeroEqz { rd: 10, rs1: 11, rs2: 12 };
+        let nez = Instr::CzeroNez { rd: 13, rs1: 14, rs2: 15 };
+
+        for (op, expected_asm, rd, rs1, rs2) in [
+            (eqz, "czero.eqz a0, a1, a2", 10, 11, 12),
+            (nez, "czero.nez a3, a4, a5", 13, 14, 15),
+        ] {
+            let raw = encode_u32(&op).unwrap();
+            let decoded = decode(&raw.to_le_bytes()).unwrap();
+            assert_eq!(decoded.op, op);
+            assert_eq!(disassemble(pc, &decoded), expected_asm);
+            assert_eq!(op.rd(), Some(rd));
+            assert_eq!(op.rs1(), Some(rs1));
+            assert_eq!(op.rs2(), Some(rs2));
+            assert!(!op.is_terminator());
+        }
     }
 }

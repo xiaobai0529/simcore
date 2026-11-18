@@ -5,11 +5,11 @@
 //! - Hart 0 `rv64imac_zicsr_zifencei` CPU with `riscv,sv39` MMU and `riscv,cpu-intc`
 //! - Main physical memory (`memory@<dram_base>`)
 //! - `/chosen` node carrying kernel `bootargs` and `stdout-path`
-//! - `/soc` simple-bus containing `clint@2000000`, `plic@c000000`, `serial@10000000`, and `virtio_mmio@10001000`
+//! - `/soc` simple-bus containing `rtc@101000`, `clint@2000000`, `plic@c000000`, `serial@10000000`, and `virtio_mmio@10001000`
 
 use crate::{
-    CLINT_BASE, CLINT_SIZE, PLIC_BASE, PLIC_SIZE, UART0_BASE, UART0_IRQ, UART0_SIZE, VIRTIO0_BASE,
-    VIRTIO0_IRQ, VIRTIO0_SIZE,
+    CLINT_BASE, CLINT_SIZE, PLIC_BASE, PLIC_SIZE, RTC_BASE, RTC_IRQ, RTC_SIZE, UART0_BASE,
+    UART0_IRQ, UART0_SIZE, VIRTIO0_BASE, VIRTIO0_IRQ, VIRTIO0_SIZE,
 };
 
 /// Big-endian Flattened Device Tree magic number (`0xd00dfeed`).
@@ -269,6 +269,14 @@ pub fn build_virt_dtb_smp(
     b.prop_u32("#size-cells", 2);
     b.prop_str("compatible", "simple-bus");
     b.prop_empty("ranges");
+
+    // `/soc/rtc@101000`
+    b.begin_node(&format!("rtc@{RTC_BASE:x}"));
+    b.prop_str("compatible", "google,goldfish-rtc");
+    b.prop_reg64(RTC_BASE, RTC_SIZE);
+    b.prop_u32("interrupt-parent", plic_phandle);
+    b.prop_u32("interrupts", RTC_IRQ);
+    b.end_node();
 
     // `/soc/clint@2000000`
     b.begin_node(&format!("clint@{CLINT_BASE:x}"));

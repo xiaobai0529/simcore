@@ -181,26 +181,40 @@ pub fn decode_u32(raw: u32) -> Result<Instr, Exception> {
                 imm: imm_i,
             }),
             0b001 => {
+                let imm12 = (raw >> 20) & 0xfff;
                 let funct6 = (raw >> 26) & 0x3f;
                 let shamt = ((raw >> 20) & 0x3f) as u8;
                 if funct6 == 0b000000 {
                     Ok(Instr::Slli { rd, rs1, shamt })
                 } else {
-                    Err(Exception::IllegalInstruction(raw))
+                    match imm12 {
+                        0x600 => Ok(Instr::Clz { rd, rs1 }),
+                        0x601 => Ok(Instr::Ctz { rd, rs1 }),
+                        0x602 => Ok(Instr::Cpop { rd, rs1 }),
+                        0x604 => Ok(Instr::SextB { rd, rs1 }),
+                        0x605 => Ok(Instr::SextH { rd, rs1 }),
+                        _ => Err(Exception::IllegalInstruction(raw)),
+                    }
                 }
             }
             0b101 => {
+                let imm12 = (raw >> 20) & 0xfff;
                 let funct6 = (raw >> 26) & 0x3f;
                 let shamt = ((raw >> 20) & 0x3f) as u8;
                 match funct6 {
                     0b000000 => Ok(Instr::Srli { rd, rs1, shamt }),
                     0b010000 => Ok(Instr::Srai { rd, rs1, shamt }),
-                    _ => Err(Exception::IllegalInstruction(raw)),
+                    0b011000 => Ok(Instr::Rori { rd, rs1, shamt }),
+                    _ => match imm12 {
+                        0x287 => Ok(Instr::OrcB { rd, rs1 }),
+                        0x6b8 => Ok(Instr::Rev8 { rd, rs1 }),
+                        _ => Err(Exception::IllegalInstruction(raw)),
+                    },
                 }
             }
             _ => unreachable!(),
         },
-        // OP-IMM-32 (RV64I Word Immediate ALU)
+        // OP-IMM-32 (RV64I Word Immediate ALU + Zba/Zbb)
         0b0011011 => match funct3 {
             0b000 => Ok(Instr::Addiw {
                 rd,
@@ -208,14 +222,28 @@ pub fn decode_u32(raw: u32) -> Result<Instr, Exception> {
                 imm: imm_i,
             }),
             0b001 => {
+                let imm12 = (raw >> 20) & 0xfff;
+                let funct6 = (raw >> 26) & 0x3f;
+                let shamt6 = ((raw >> 20) & 0x3f) as u8;
                 if funct7 == 0b0000000 {
                     Ok(Instr::Slliw {
                         rd,
                         rs1,
                         shamt: rs2,
                     })
+                } else if funct6 == 0b000010 {
+                    Ok(Instr::SlliUw {
+                        rd,
+                        rs1,
+                        shamt: shamt6,
+                    })
                 } else {
-                    Err(Exception::IllegalInstruction(raw))
+                    match imm12 {
+                        0x600 => Ok(Instr::Clzw { rd, rs1 }),
+                        0x601 => Ok(Instr::Ctzw { rd, rs1 }),
+                        0x602 => Ok(Instr::Cpopw { rd, rs1 }),
+                        _ => Err(Exception::IllegalInstruction(raw)),
+                    }
                 }
             }
             0b101 => match funct7 {
@@ -229,11 +257,16 @@ pub fn decode_u32(raw: u32) -> Result<Instr, Exception> {
                     rs1,
                     shamt: rs2,
                 }),
+                0b0110000 => Ok(Instr::Roriw {
+                    rd,
+                    rs1,
+                    shamt: rs2,
+                }),
                 _ => Err(Exception::IllegalInstruction(raw)),
             },
             _ => Err(Exception::IllegalInstruction(raw)),
         },
-        // OP (64-bit Register-Register & RV64M)
+        // OP (64-bit Register-Register, RV64M, Zba, Zbb, Zicond)
         0b0110011 => match (funct7, funct3) {
             (0b0000000, 0b000) => Ok(Instr::Add { rd, rs1, rs2 }),
             (0b0100000, 0b000) => Ok(Instr::Sub { rd, rs1, rs2 }),
@@ -254,9 +287,26 @@ pub fn decode_u32(raw: u32) -> Result<Instr, Exception> {
             (0b0000001, 0b101) => Ok(Instr::Divu { rd, rs1, rs2 }),
             (0b0000001, 0b110) => Ok(Instr::Rem { rd, rs1, rs2 }),
             (0b0000001, 0b111) => Ok(Instr::Remu { rd, rs1, rs2 }),
+            // Zba (64-bit address generation)
+            (0b0010000, 0b010) => Ok(Instr::Sh1add { rd, rs1, rs2 }),
+            (0b0010000, 0b100) => Ok(Instr::Sh2add { rd, rs1, rs2 }),
+            (0b0010000, 0b110) => Ok(Instr::Sh3add { rd, rs1, rs2 }),
+            // Zbb (64-bit bitwise, min/max, rotate)
+            (0b0100000, 0b100) => Ok(Instr::Xnor { rd, rs1, rs2 }),
+            (0b0100000, 0b110) => Ok(Instr::Orn { rd, rs1, rs2 }),
+            (0b0100000, 0b111) => Ok(Instr::Andn { rd, rs1, rs2 }),
+            (0b0000101, 0b100) => Ok(Instr::Min { rd, rs1, rs2 }),
+            (0b0000101, 0b101) => Ok(Instr::Minu { rd, rs1, rs2 }),
+            (0b0000101, 0b110) => Ok(Instr::Max { rd, rs1, rs2 }),
+            (0b0000101, 0b111) => Ok(Instr::Maxu { rd, rs1, rs2 }),
+            (0b0110000, 0b001) => Ok(Instr::Rol { rd, rs1, rs2 }),
+            (0b0110000, 0b101) => Ok(Instr::Ror { rd, rs1, rs2 }),
+            // Zicond v1.0
+            (0b0000111, 0b101) => Ok(Instr::CzeroEqz { rd, rs1, rs2 }),
+            (0b0000111, 0b111) => Ok(Instr::CzeroNez { rd, rs1, rs2 }),
             _ => Err(Exception::IllegalInstruction(raw)),
         },
-        // OP-32 (RV64I/M 32-bit Word Register-Register)
+        // OP-32 (RV64I/M/Zba/Zbb 32-bit Word Register-Register)
         0b0111011 => match (funct7, funct3) {
             (0b0000000, 0b000) => Ok(Instr::Addw { rd, rs1, rs2 }),
             (0b0100000, 0b000) => Ok(Instr::Subw { rd, rs1, rs2 }),
@@ -269,6 +319,15 @@ pub fn decode_u32(raw: u32) -> Result<Instr, Exception> {
             (0b0000001, 0b101) => Ok(Instr::Divuw { rd, rs1, rs2 }),
             (0b0000001, 0b110) => Ok(Instr::Remw { rd, rs1, rs2 }),
             (0b0000001, 0b111) => Ok(Instr::Remuw { rd, rs1, rs2 }),
+            // Zba Word
+            (0b0000100, 0b000) => Ok(Instr::AddUw { rd, rs1, rs2 }),
+            (0b0010000, 0b010) => Ok(Instr::Sh1addUw { rd, rs1, rs2 }),
+            (0b0010000, 0b100) => Ok(Instr::Sh2addUw { rd, rs1, rs2 }),
+            (0b0010000, 0b110) => Ok(Instr::Sh3addUw { rd, rs1, rs2 }),
+            // Zbb Word & RV64 ZextH
+            (0b0000100, 0b100) if rs2 == 0 => Ok(Instr::ZextH { rd, rs1 }),
+            (0b0110000, 0b001) => Ok(Instr::Rolw { rd, rs1, rs2 }),
+            (0b0110000, 0b101) => Ok(Instr::Rorw { rd, rs1, rs2 }),
             _ => Err(Exception::IllegalInstruction(raw)),
         },
         // MISC-MEM (FENCE / FENCE.I)

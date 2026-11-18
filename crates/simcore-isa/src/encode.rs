@@ -443,5 +443,82 @@ pub fn encode_u32(op: &Instr) -> Result<u32, String> {
         Instr::Sret => Ok(0x1020_0073),
         Instr::Wfi => Ok(0x1050_0073),
         Instr::SfenceVma { rs1, rs2 } => encode_r(0b1110011, 0b000, 0b0001001, 0, rs1, rs2),
+
+        // RVA22/RVA23 Zba (8 instructions)
+        Instr::AddUw { rd, rs1, rs2 } => encode_r(0b0111011, 0b000, 0b0000100, rd, rs1, rs2),
+        Instr::Sh1add { rd, rs1, rs2 } => encode_r(0b0110011, 0b010, 0b0010000, rd, rs1, rs2),
+        Instr::Sh1addUw { rd, rs1, rs2 } => encode_r(0b0111011, 0b010, 0b0010000, rd, rs1, rs2),
+        Instr::Sh2add { rd, rs1, rs2 } => encode_r(0b0110011, 0b100, 0b0010000, rd, rs1, rs2),
+        Instr::Sh2addUw { rd, rs1, rs2 } => encode_r(0b0111011, 0b100, 0b0010000, rd, rs1, rs2),
+        Instr::Sh3add { rd, rs1, rs2 } => encode_r(0b0110011, 0b110, 0b0010000, rd, rs1, rs2),
+        Instr::Sh3addUw { rd, rs1, rs2 } => encode_r(0b0111011, 0b110, 0b0010000, rd, rs1, rs2),
+        Instr::SlliUw { rd, rs1, shamt } => {
+            let rd = check_reg(rd, "rd")?;
+            let rs1 = check_reg(rs1, "rs1")?;
+            if shamt >= 64 {
+                return Err(format!("slli.uw shamt out of range (0..63): {shamt}"));
+            }
+            Ok((0b000010 << 26)
+                | ((shamt as u32) << 20)
+                | (rs1 << 15)
+                | (0b001 << 12)
+                | (rd << 7)
+                | 0b0011011)
+        }
+
+        // RVA22/RVA23 Zbb (24 instructions)
+        Instr::Andn { rd, rs1, rs2 } => encode_r(0b0110011, 0b111, 0b0100000, rd, rs1, rs2),
+        Instr::Orn { rd, rs1, rs2 } => encode_r(0b0110011, 0b110, 0b0100000, rd, rs1, rs2),
+        Instr::Xnor { rd, rs1, rs2 } => encode_r(0b0110011, 0b100, 0b0100000, rd, rs1, rs2),
+        Instr::Max { rd, rs1, rs2 } => encode_r(0b0110011, 0b110, 0b0000101, rd, rs1, rs2),
+        Instr::Maxu { rd, rs1, rs2 } => encode_r(0b0110011, 0b111, 0b0000101, rd, rs1, rs2),
+        Instr::Min { rd, rs1, rs2 } => encode_r(0b0110011, 0b100, 0b0000101, rd, rs1, rs2),
+        Instr::Minu { rd, rs1, rs2 } => encode_r(0b0110011, 0b101, 0b0000101, rd, rs1, rs2),
+        Instr::Rol { rd, rs1, rs2 } => encode_r(0b0110011, 0b001, 0b0110000, rd, rs1, rs2),
+        Instr::Rolw { rd, rs1, rs2 } => encode_r(0b0111011, 0b001, 0b0110000, rd, rs1, rs2),
+        Instr::Ror { rd, rs1, rs2 } => encode_r(0b0110011, 0b101, 0b0110000, rd, rs1, rs2),
+        Instr::Rorw { rd, rs1, rs2 } => encode_r(0b0111011, 0b101, 0b0110000, rd, rs1, rs2),
+        Instr::Rori { rd, rs1, shamt } => {
+            let rd = check_reg(rd, "rd")?;
+            let rs1 = check_reg(rs1, "rs1")?;
+            if shamt >= 64 {
+                return Err(format!("rori shamt out of range (0..63): {shamt}"));
+            }
+            Ok((0b011000 << 26)
+                | ((shamt as u32) << 20)
+                | (rs1 << 15)
+                | (0b101 << 12)
+                | (rd << 7)
+                | 0b0010011)
+        }
+        Instr::Roriw { rd, rs1, shamt } => {
+            if shamt >= 32 {
+                return Err(format!("roriw shamt out of range (0..31): {shamt}"));
+            }
+            encode_r(0b0011011, 0b101, 0b0110000, rd, rs1, shamt)
+        }
+        Instr::Clz { rd, rs1 } => encode_r(0b0010011, 0b001, 0b0110000, rd, rs1, 0b00000),
+        Instr::Clzw { rd, rs1 } => encode_r(0b0011011, 0b001, 0b0110000, rd, rs1, 0b00000),
+        Instr::Ctz { rd, rs1 } => encode_r(0b0010011, 0b001, 0b0110000, rd, rs1, 0b00001),
+        Instr::Ctzw { rd, rs1 } => encode_r(0b0011011, 0b001, 0b0110000, rd, rs1, 0b00001),
+        Instr::Cpop { rd, rs1 } => encode_r(0b0010011, 0b001, 0b0110000, rd, rs1, 0b00010),
+        Instr::Cpopw { rd, rs1 } => encode_r(0b0011011, 0b001, 0b0110000, rd, rs1, 0b00010),
+        Instr::SextB { rd, rs1 } => encode_r(0b0010011, 0b001, 0b0110000, rd, rs1, 0b00100),
+        Instr::SextH { rd, rs1 } => encode_r(0b0010011, 0b001, 0b0110000, rd, rs1, 0b00101),
+        Instr::ZextH { rd, rs1 } => encode_r(0b0111011, 0b100, 0b0000100, rd, rs1, 0b00000),
+        Instr::OrcB { rd, rs1 } => {
+            let rd = check_reg(rd, "rd")?;
+            let rs1 = check_reg(rs1, "rs1")?;
+            Ok((0x287 << 20) | (rs1 << 15) | (0b101 << 12) | (rd << 7) | 0b0010011)
+        }
+        Instr::Rev8 { rd, rs1 } => {
+            let rd = check_reg(rd, "rd")?;
+            let rs1 = check_reg(rs1, "rs1")?;
+            Ok((0x6b8 << 20) | (rs1 << 15) | (0b101 << 12) | (rd << 7) | 0b0010011)
+        }
+
+        // RVA23 Zicond v1.0 (2 instructions)
+        Instr::CzeroEqz { rd, rs1, rs2 } => encode_r(0b0110011, 0b101, 0b0000111, rd, rs1, rs2),
+        Instr::CzeroNez { rd, rs1, rs2 } => encode_r(0b0110011, 0b111, 0b0000111, rd, rs1, rs2),
     }
 }

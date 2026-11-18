@@ -1,6 +1,7 @@
 //! Full-system Physical Memory & MMIO Interconnect Bus (`bus.rs`).
 //!
 //! Routes physical addresses across the QEMU-`virt` compatible address space:
+//! - `0x0010_1000 .. 0x0010_2000`: [`GoldfishRtc`] (`RTC`, IRQ `11`)
 //! - `0x0200_0000 .. 0x0201_0000`: [`Clint`] (Core-Local Interrupter)
 //! - `0x0C00_0000 .. 0x0C40_0000`: [`Plic`] (Platform-Level Interrupt Controller)
 //! - `0x1000_0000 .. 0x1000_0100`: [`Uart16550`] (`UART0`, IRQ `10`)
@@ -8,9 +9,10 @@
 //! - `0x8000_0000 .. 0x8000_0000 + dram.size()`: [`Dram`] (cached via [`CacheProfiler`])
 
 use crate::{
-    BusAccessKind, BusError, CacheProfiler, Clint, Dram, Plic, Uart16550, VirtioBlk, CLINT_BASE,
-    CLINT_SIZE, DEFAULT_DRAM_SIZE, DRAM_BASE, PLIC_BASE, PLIC_SIZE, UART0_BASE, UART0_IRQ,
-    UART0_SIZE, VIRTIO0_BASE, VIRTIO0_IRQ, VIRTIO0_SIZE, VIRTIO_MMIO_CONFIG,
+    BusAccessKind, BusError, CacheProfiler, Clint, Dram, GoldfishRtc, Plic, Uart16550, VirtioBlk,
+    CLINT_BASE, CLINT_SIZE, DEFAULT_DRAM_SIZE, DRAM_BASE, PLIC_BASE, PLIC_SIZE, RTC_BASE, RTC_IRQ,
+    RTC_SIZE, UART0_BASE, UART0_IRQ, UART0_SIZE, VIRTIO0_BASE, VIRTIO0_IRQ, VIRTIO0_SIZE,
+    VIRTIO_MMIO_CONFIG,
 };
 
 /// Snapshot of Hart 0 interrupt lines driven by CLINT and PLIC into `mip` / `sip`.
@@ -39,6 +41,8 @@ pub struct SystemBus {
     pub plic: Plic,
     /// VirtIO-MMIO v2 block device at `0x1000_1000` (PLIC IRQ `1`).
     pub virtio_blk: VirtioBlk,
+    /// Google Goldfish Real-Time Clock at `0x0010_1000` (PLIC IRQ `11`).
+    pub rtc: GoldfishRtc,
     /// Teaching L1-I / L1-D / Unified L2 / Sv39 TLB hierarchy profiler.
     pub cache: CacheProfiler,
 }
@@ -50,7 +54,7 @@ impl Default for SystemBus {
 }
 
 impl SystemBus {
-    /// Creates a `SystemBus` with default 16 MiB DRAM, 64 KiB VirtIO disk, and default Cache/TLB hierarchy.
+    /// Creates a `SystemBus` with default 16 MiB DRAM, 64 KiB VirtIO disk, Goldfish RTC, and Cache/TLB hierarchy.
     pub fn new() -> Self {
         Self::with_dram_size(DEFAULT_DRAM_SIZE)
     }
@@ -63,6 +67,7 @@ impl SystemBus {
             clint: Clint::new(),
             plic: Plic::new(),
             virtio_blk: VirtioBlk::new(),
+            rtc: GoldfishRtc::new(),
             cache: CacheProfiler::new(),
         }
     }
@@ -75,26 +80,30 @@ impl SystemBus {
             clint: Clint::new(),
             plic: Plic::new(),
             virtio_blk: VirtioBlk::with_disk_image(disk_image),
+            rtc: GoldfishRtc::new(),
             cache: CacheProfiler::new(),
         }
     }
 
-    /// Resets DRAM, peripherals (preserving the VirtIO disk image), and cache/TLB statistics.
+    /// Resets DRAM, peripherals (preserving VirtIO disk image & RTC base epoch), and cache/TLB statistics.
     pub fn reset(&mut self) {
         self.dram.clear();
         self.uart.reset();
         self.clint.reset();
         self.plic.reset();
         self.virtio_blk.reset_controller();
+        self.rtc.reset();
         self.cache.reset();
     }
 
-    /// Routes current device interrupt wires (`UART0`, `VIRTIO0`) into `PLIC` and returns [`IrqState`].
+    /// Routes current device interrupt wires (`UART0`, `VIRTIO0`, `RTC`) into `PLIC` and returns [`IrqState`].
     #[inline]
     pub fn sync_irqs(&mut self) -> IrqState {
+        self.rtc.poll_alarm(self.clint.mtime());
         self.plic.update_source(UART0_IRQ, self.uart.has_interrupt());
         self.plic
             .update_source(VIRTIO0_IRQ, self.virtio_blk.has_interrupt());
+        self.plic.update_source(RTC_IRQ, self.rtc.has_interrupt());
         self.irq_state()
     }
 
@@ -115,8 +124,8 @@ impl SystemBus {
         }
     }
 
-    /// Advances `CLINT.mtime` by `cycles`, updates `PLIC` interrupt lines from `UART0` & `VIRTIO0`,
-    /// and returns the resulting [`IrqState`].
+    /// Advances `CLINT.mtime` by `cycles`, updates `RTC` and `PLIC` interrupt lines,
+    /// and returns the resulting Hart 0 [`IrqState`].
     pub fn tick(&mut self, cycles: u64) -> IrqState {
         self.clint.tick(cycles);
         self.sync_irqs()
@@ -154,6 +163,12 @@ impl SystemBus {
             .update_source(VIRTIO0_IRQ, self.virtio_blk.has_interrupt());
     }
 
+    #[inline]
+    fn sync_rtc_irq(&mut self) {
+        self.rtc.poll_alarm(self.clint.mtime());
+        self.plic.update_source(RTC_IRQ, self.rtc.has_interrupt());
+    }
+
     /// Reads an unsigned 8-bit integer at physical address `paddr`.
     pub fn read_u8(&mut self, paddr: u64, kind: BusAccessKind) -> Result<u8, BusError> {
         if let Some(off) = Self::in_region(paddr, 1, DRAM_BASE, self.dram.size() as u64) {
@@ -178,7 +193,9 @@ impl SystemBus {
             }
             return Err(BusError::DeviceFault(paddr));
         }
-        if Self::in_region(paddr, 1, PLIC_BASE, PLIC_SIZE).is_some() {
+        if Self::in_region(paddr, 1, PLIC_BASE, PLIC_SIZE).is_some()
+            || Self::in_region(paddr, 1, RTC_BASE, RTC_SIZE).is_some()
+        {
             return Err(BusError::DeviceFault(paddr));
         }
         Err(BusError::Unmapped(paddr))
@@ -215,7 +232,9 @@ impl SystemBus {
             }
             return Err(BusError::DeviceFault(paddr));
         }
-        if Self::in_region(paddr, 2, PLIC_BASE, PLIC_SIZE).is_some() {
+        if Self::in_region(paddr, 2, PLIC_BASE, PLIC_SIZE).is_some()
+            || Self::in_region(paddr, 2, RTC_BASE, RTC_SIZE).is_some()
+        {
             return Err(BusError::DeviceFault(paddr));
         }
         Err(BusError::Unmapped(paddr))
@@ -242,6 +261,12 @@ impl SystemBus {
 
         if (paddr & 3) != 0 {
             return Err(BusError::Misaligned(paddr));
+        }
+        if let Some(off) = Self::in_region(paddr, 4, RTC_BASE, RTC_SIZE) {
+            Self::check_mmio_not_fetch(paddr, kind)?;
+            let val = self.rtc.read_u32(off, self.clint.mtime());
+            self.plic.update_source(RTC_IRQ, self.rtc.has_interrupt());
+            return Ok(val);
         }
         if let Some(off) = Self::in_region(paddr, 4, CLINT_BASE, CLINT_SIZE) {
             Self::check_mmio_not_fetch(paddr, kind)?;
@@ -273,6 +298,14 @@ impl SystemBus {
             let val = self.dram.read64(off as usize)?;
             self.cache.record_access(paddr, kind);
             return Ok(val);
+        }
+        if let Some(off) = Self::in_region(paddr, 8, RTC_BASE, RTC_SIZE) {
+            Self::check_mmio_not_fetch(paddr, kind)?;
+            let mtime = self.clint.mtime();
+            let lo = self.rtc.read_u32(off, mtime) as u64;
+            let hi = self.rtc.read_u32(off + 4, mtime) as u64;
+            self.plic.update_source(RTC_IRQ, self.rtc.has_interrupt());
+            return Ok(lo | (hi << 32));
         }
         if let Some(off) = Self::in_region(paddr, 8, CLINT_BASE, CLINT_SIZE) {
             Self::check_mmio_not_fetch(paddr, kind)?;
@@ -313,10 +346,12 @@ impl SystemBus {
         }
         if let Some(off) = Self::in_region(paddr, 1, CLINT_BASE, CLINT_SIZE) {
             self.clint.write_byte(off, val);
+            self.sync_rtc_irq();
             return Ok(());
         }
         if Self::in_region(paddr, 1, PLIC_BASE, PLIC_SIZE).is_some()
             || Self::in_region(paddr, 1, VIRTIO0_BASE, VIRTIO0_SIZE).is_some()
+            || Self::in_region(paddr, 1, RTC_BASE, RTC_SIZE).is_some()
         {
             return Err(BusError::DeviceFault(paddr));
         }
@@ -340,10 +375,12 @@ impl SystemBus {
         }
         if let Some(off) = Self::in_region(paddr, 2, CLINT_BASE, CLINT_SIZE) {
             self.clint.write_u16(off, val);
+            self.sync_rtc_irq();
             return Ok(());
         }
         if Self::in_region(paddr, 2, PLIC_BASE, PLIC_SIZE).is_some()
             || Self::in_region(paddr, 2, VIRTIO0_BASE, VIRTIO0_SIZE).is_some()
+            || Self::in_region(paddr, 2, RTC_BASE, RTC_SIZE).is_some()
         {
             return Err(BusError::DeviceFault(paddr));
         }
@@ -360,8 +397,14 @@ impl SystemBus {
             self.cache.record_access(paddr, BusAccessKind::Store);
             return Ok(());
         }
+        if let Some(off) = Self::in_region(paddr, 4, RTC_BASE, RTC_SIZE) {
+            self.rtc.write_u32(off, val, self.clint.mtime());
+            self.plic.update_source(RTC_IRQ, self.rtc.has_interrupt());
+            return Ok(());
+        }
         if let Some(off) = Self::in_region(paddr, 4, CLINT_BASE, CLINT_SIZE) {
             self.clint.write_u32(off, val);
+            self.sync_rtc_irq();
             return Ok(());
         }
         if let Some(off) = Self::in_region(paddr, 4, PLIC_BASE, PLIC_SIZE) {
@@ -391,8 +434,22 @@ impl SystemBus {
             self.cache.record_access(paddr, BusAccessKind::Store);
             return Ok(());
         }
+        if let Some(off) = Self::in_region(paddr, 8, RTC_BASE, RTC_SIZE) {
+            let mtime = self.clint.mtime();
+            if off == 0x00 || off == 0x08 {
+                // Stage HIGH word before committing LOW word on TIME / ALARM 64-bit stores
+                self.rtc.write_u32(off + 4, (val >> 32) as u32, mtime);
+                self.rtc.write_u32(off, val as u32, mtime);
+            } else {
+                self.rtc.write_u32(off, val as u32, mtime);
+                self.rtc.write_u32(off + 4, (val >> 32) as u32, mtime);
+            }
+            self.plic.update_source(RTC_IRQ, self.rtc.has_interrupt());
+            return Ok(());
+        }
         if let Some(off) = Self::in_region(paddr, 8, CLINT_BASE, CLINT_SIZE) {
             self.clint.write_u64(off, val);
+            self.sync_rtc_irq();
             return Ok(());
         }
         if let Some(off) = Self::in_region(paddr, 8, PLIC_BASE, PLIC_SIZE) {
@@ -419,6 +476,10 @@ impl SystemBus {
         if let Some(off) = Self::in_region(paddr, 1, DRAM_BASE, self.dram.size() as u64) {
             return self.dram.read8(off as usize).unwrap_or(0);
         }
+        if let Some(off) = Self::in_region(paddr, 1, RTC_BASE, RTC_SIZE) {
+            let word = self.rtc.peek_u32(off & !3, self.clint.mtime());
+            return word.to_le_bytes()[(off & 3) as usize];
+        }
         if let Some(off) = Self::in_region(paddr, 1, UART0_BASE, UART0_SIZE) {
             return self.uart.peek_reg(off);
         }
@@ -440,7 +501,8 @@ impl SystemBus {
     }
 
     /// Reads `len` bytes starting at `paddr` WITHOUT side effects (never pops UART RX,
-    /// never claims PLIC IRQs, never mutates Cache/TLB counters). Unmapped bytes return `0`.
+    /// never latches RTC `TIME_HIGH`, never claims PLIC IRQs, never mutates Cache/TLB counters).
+    /// Unmapped bytes return `0`.
     pub fn peek_bytes(&self, paddr: u64, len: usize) -> Vec<u8> {
         if let Some(off) = Self::in_region(paddr, len as u64, DRAM_BASE, self.dram.size() as u64) {
             if let Some(slice) = self.dram.slice(off as usize, len) {

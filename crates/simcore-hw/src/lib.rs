@@ -6,13 +6,14 @@
 //! (zero external dependencies, pure `std` Rust).
 //!
 //! ## Physical Memory Map (QEMU `virt` Compatible)
-//! | Base Address   | Size        | Device       | IRQ | Description                                      |
-//! |----------------|-------------|--------------|-----|--------------------------------------------------|
-//! | `0x0200_0000`  | `0x01_0000` | [`Clint`]    | —   | Core-Local Interrupter (`msip`, `mtimecmp`, `mtime`) |
-//! | `0x0C00_0000`  | `0x40_0000` | [`Plic`]     | —   | Platform-Level Interrupt Controller (Context 0/1) |
-//! | `0x1000_0000`  | `0x00_0100` | [`Uart16550`]| 10  | NS16550A Serial Console (`RBR`/`THR`/`IER`/`LSR`)|
-//! | `0x1000_1000`  | `0x00_1000` | [`VirtioBlk`]| 1   | VirtIO-MMIO v2 Block Storage (`Virtqueue` DMA)   |
-//! | `0x8000_0000`  | Configurable| [`Dram`]     | —   | Cached Physical DRAM (`16 MiB` default)          |
+//! | Base Address   | Size        | Device         | IRQ | Description                                        |
+//! |----------------|-------------|----------------|-----|----------------------------------------------------|
+//! | `0x0010_1000`  | `0x00_1000` | [`GoldfishRtc`]| 11  | Google Goldfish Real-Time Clock (`TIME`/`ALARM`)   |
+//! | `0x0200_0000`  | `0x01_0000` | [`Clint`]      | —   | Core-Local Interrupter (`msip`, `mtimecmp`, `mtime`) |
+//! | `0x0C00_0000`  | `0x40_0000` | [`Plic`]       | —   | Platform-Level Interrupt Controller (Contexts 0..15) |
+//! | `0x1000_0000`  | `0x00_0100` | [`Uart16550`]  | 10  | NS16550A Serial Console (`RBR`/`THR`/`IER`/`LSR`)  |
+//! | `0x1000_1000`  | `0x00_1000` | [`VirtioBlk`]  | 1   | VirtIO-MMIO v2 Block Storage (`Virtqueue` DMA)     |
+//! | `0x8000_0000`  | Configurable| [`Dram`]       | —   | Cached Physical DRAM (`16 MiB` default)            |
 
 #![forbid(unsafe_code)]
 
@@ -22,10 +23,17 @@ pub mod clint;
 pub mod dram;
 pub mod dtb;
 pub mod plic;
+pub mod pmp;
+pub mod rtc;
 pub mod uart;
 pub mod virtio_blk;
 
 use std::fmt;
+
+/// Physical base address of the Google Goldfish Real-Time Clock (`RTC`).
+pub const RTC_BASE: u64 = 0x0010_1000;
+/// MMIO region size of `RTC` (`4 KiB`).
+pub const RTC_SIZE: u64 = 0x0000_1000;
 
 /// Physical base address of the Core-Local Interrupter (`CLINT`).
 pub const CLINT_BASE: u64 = 0x0200_0000;
@@ -54,6 +62,8 @@ pub const DRAM_BASE: u64 = 0x8000_0000;
 pub const UART0_IRQ: u32 = 10;
 /// PLIC external interrupt source ID wired to `VIRTIO0`.
 pub const VIRTIO0_IRQ: u32 = 1;
+/// PLIC external interrupt source ID wired to `RTC` (`GoldfishRtc`).
+pub const RTC_IRQ: u32 = 11;
 
 /// Classification of a physical bus transaction for permission checks and Cache profiling.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -114,6 +124,14 @@ pub use plic::{
     Plic, PLIC_CONTEXT_STRIDE, PLIC_ENABLE_STRIDE, PLIC_MAX_CONTEXTS, PLIC_MAX_IRQ,
     PLIC_MCLAIM_OFFSET, PLIC_MENABLE_OFFSET, PLIC_MTHRESHOLD_OFFSET, PLIC_PENDING_OFFSET,
     PLIC_PRIORITY_OFFSET, PLIC_SCLAIM_OFFSET, PLIC_SENABLE_OFFSET, PLIC_STHRESHOLD_OFFSET,
+};
+pub use pmp::{
+    check_pmp_access, decode_pmp_range, extract_pmp_cfg, PmpMode, PmpUnit, PMP_A_MASK, PMP_L,
+    PMP_NUM_ENTRIES, PMP_R, PMP_W, PMP_X, PRIV_MACHINE,
+};
+pub use rtc::{
+    GoldfishRtc, NS_PER_MTIME_TICK, RTC_ALARM_HIGH, RTC_ALARM_LOW, RTC_ALARM_STATUS,
+    RTC_CLEAR_ALARM, RTC_CLEAR_INTERRUPT, RTC_IRQ_ENABLED, RTC_TIME_HIGH, RTC_TIME_LOW,
 };
 pub use uart::{
     Uart16550, IER_RX_ENABLE, IER_TX_ENABLE, IIR_NO_INT, IIR_RDI, IIR_THRI, LCR_DLAB,
@@ -1059,5 +1077,281 @@ mod tests {
         assert!(!profiler.record_tlb_lookup(0x10, 1)); // flushed -> miss
         assert!(profiler.record_tlb_lookup(0x20, 1)); // untouched -> hit
         assert!(profiler.record_tlb_lookup(0x10, 2)); // different ASID -> hit
+    }
+
+    #[test]
+    fn test_goldfish_rtc_deterministic_time_latching_and_epoch() {
+        let mut bus = SystemBus::new();
+        // Set epoch just below a 32-bit boundary: 0x0000_0001_FFFF_FF00 (256 ns before rollover)
+        let epoch = 0x0000_0001_FFFF_FF00_u64;
+        bus.rtc.set_epoch_ns(epoch);
+
+        // Read TIME_LOW at mtime = 0 -> latches TIME_HIGH = 1
+        let low0 = bus
+            .read_u32(RTC_BASE + RTC_TIME_LOW, BusAccessKind::Load)
+            .unwrap();
+        assert_eq!(low0, 0xFFFF_FF00);
+
+        // Advance mtime by 10 ticks (+1000 ns) so live clock crosses into high word = 2,
+        // yet reading TIME_HIGH MUST still return the latched value `1` from the prior TIME_LOW read!
+        let _ = bus.tick(10);
+        let latched_high = bus
+            .read_u32(RTC_BASE + RTC_TIME_HIGH, BusAccessKind::Load)
+            .unwrap();
+        assert_eq!(latched_high, 1);
+
+        // Now read TIME_LOW + TIME_HIGH fresh at mtime = 10 -> epoch + 1000 ns
+        let expected = epoch + 1000;
+        let low1 = bus
+            .read_u32(RTC_BASE + RTC_TIME_LOW, BusAccessKind::Load)
+            .unwrap();
+        let high1 = bus
+            .read_u32(RTC_BASE + RTC_TIME_HIGH, BusAccessKind::Load)
+            .unwrap();
+        assert_eq!(((high1 as u64) << 32) | (low1 as u64), expected);
+
+        // 64-bit atomic read & write at RTC_BASE
+        bus.write_u64(RTC_BASE + RTC_TIME_LOW, 0x0000_0005_0000_1234)
+            .unwrap();
+        assert_eq!(
+            bus.read_u64(RTC_BASE + RTC_TIME_LOW, BusAccessKind::Load)
+                .unwrap(),
+            0x0000_0005_0000_1234
+        );
+    }
+
+    #[test]
+    fn test_goldfish_rtc_alarm_plic_irq11_and_clear_registers() {
+        let mut bus = SystemBus::new();
+        bus.rtc.set_epoch_ns(1_000_000);
+
+        // Enable RTC_IRQ (11) on PLIC Context 1 (S-mode)
+        bus.write_u32(PLIC_BASE + 4 * (RTC_IRQ as u64), 4).unwrap();
+        bus.write_u32(PLIC_BASE + PLIC_SENABLE_OFFSET, 1 << RTC_IRQ)
+            .unwrap();
+
+        // Enable RTC interrupt generation & arm alarm for epoch + 5000 ns (mtime = 50)
+        bus.write_u32(RTC_BASE + RTC_IRQ_ENABLED, 1).unwrap();
+        let target_alarm = 1_000_000_u64 + 5_000;
+        bus.write_u32(RTC_BASE + RTC_ALARM_HIGH, (target_alarm >> 32) as u32)
+            .unwrap();
+        bus.write_u32(RTC_BASE + RTC_ALARM_LOW, target_alarm as u32)
+            .unwrap();
+
+        assert_eq!(
+            bus.read_u32(RTC_BASE + RTC_ALARM_STATUS, BusAccessKind::Load)
+                .unwrap(),
+            1
+        );
+        assert!(!bus.tick(49).seip);
+        assert_eq!(
+            bus.read_u32(RTC_BASE + RTC_ALARM_STATUS, BusAccessKind::Load)
+                .unwrap(),
+            1
+        );
+
+        // At mtime = 50 (now_ns == target_alarm), alarm fires and asserts PLIC IRQ 11!
+        assert!(bus.tick(1).seip);
+        assert_eq!(
+            bus.read_u32(RTC_BASE + RTC_ALARM_STATUS, BusAccessKind::Load)
+                .unwrap(),
+            0
+        );
+        assert_eq!(
+            bus.read_u32(PLIC_BASE + PLIC_SCLAIM_OFFSET, BusAccessKind::Load)
+                .unwrap(),
+            RTC_IRQ
+        );
+
+        // Clear interrupt on RTC and complete PLIC claim
+        bus.write_u32(RTC_BASE + RTC_CLEAR_INTERRUPT, 1).unwrap();
+        bus.write_u32(PLIC_BASE + PLIC_SCLAIM_OFFSET, RTC_IRQ)
+            .unwrap();
+        assert!(!bus.irq_state().seip);
+
+        // Verify CLEAR_ALARM cancels an armed alarm before expiration
+        let next_alarm = 1_000_000_u64 + 20_000;
+        bus.write_u64(RTC_BASE + RTC_ALARM_LOW, next_alarm).unwrap();
+        assert_eq!(
+            bus.read_u32(RTC_BASE + RTC_ALARM_STATUS, BusAccessKind::Load)
+                .unwrap(),
+            1
+        );
+        bus.write_u32(RTC_BASE + RTC_CLEAR_ALARM, 1).unwrap();
+        assert_eq!(
+            bus.read_u32(RTC_BASE + RTC_ALARM_STATUS, BusAccessKind::Load)
+                .unwrap(),
+            0
+        );
+        assert!(!bus.tick(500).seip);
+    }
+
+    #[test]
+    fn test_dtb_includes_goldfish_rtc_node() {
+        let dtb = build_virt_dtb(DRAM_BASE, DEFAULT_DRAM_SIZE as u64, "quiet");
+        let (_, paths, props) = validate_fdt(&dtb).expect("valid DTB with Goldfish RTC");
+        assert!(
+            paths.iter().any(|p| p == "/soc/rtc@101000"),
+            "missing /soc/rtc@101000 in {paths:?}"
+        );
+        assert!(props
+            .iter()
+            .any(|(n, p)| n == "/soc/rtc@101000" && p == "compatible"));
+        assert!(props
+            .iter()
+            .any(|(n, p)| n == "/soc/rtc@101000" && p == "interrupts"));
+    }
+
+    #[test]
+    fn test_pmp_off_tor_na4_napot_modes_and_permissions() {
+        let mut pmpaddr = [0u64; 16];
+
+        // 1. All OFF (0): M-mode (3) succeeds, S-mode (1) and U-mode (0) fail
+        assert!(check_pmp_access(
+            0,
+            0,
+            &pmpaddr,
+            DRAM_BASE,
+            4,
+            3,
+            BusAccessKind::Load
+        ));
+        assert!(!check_pmp_access(
+            0,
+            0,
+            &pmpaddr,
+            DRAM_BASE,
+            4,
+            1,
+            BusAccessKind::Load
+        ));
+        assert!(!check_pmp_access(
+            0,
+            0,
+            &pmpaddr,
+            DRAM_BASE,
+            4,
+            0,
+            BusAccessKind::Fetch
+        ));
+
+        // 2. TOR (A=1): Entry 0 = OFF (base pmpaddr[0] = 0x8000_1000 >> 2),
+        // Entry 1 = TOR | R | X (`(1 << 3) | 0x05 = 0x0D`) up to 0x8000_2000 >> 2
+        pmpaddr[0] = 0x8000_1000 >> 2;
+        pmpaddr[1] = 0x8000_2000 >> 2;
+        let pmpcfg0_tor = ((0x0Du64) << 8) | 0x00;
+        assert!(check_pmp_access(
+            pmpcfg0_tor,
+            0,
+            &pmpaddr,
+            0x8000_1000,
+            4,
+            1,
+            BusAccessKind::Load
+        ));
+        assert!(check_pmp_access(
+            pmpcfg0_tor,
+            0,
+            &pmpaddr,
+            0x8000_1FFC,
+            4,
+            1,
+            BusAccessKind::Fetch
+        ));
+        // Write denied (W=0), and below base denied
+        assert!(!check_pmp_access(
+            pmpcfg0_tor,
+            0,
+            &pmpaddr,
+            0x8000_1000,
+            4,
+            1,
+            BusAccessKind::Store
+        ));
+        assert!(!check_pmp_access(
+            pmpcfg0_tor,
+            0,
+            &pmpaddr,
+            0x8000_0FFC,
+            4,
+            1,
+            BusAccessKind::Load
+        ));
+
+        // 3. NA4 (A=2): 4-byte window at 0x1000_0000 with R|W (`(2 << 3) | 0x03 = 0x13`)
+        pmpaddr[0] = 0x1000_0000 >> 2;
+        let pmpcfg0_na4 = 0x13u64;
+        assert!(check_pmp_access(
+            pmpcfg0_na4,
+            0,
+            &pmpaddr,
+            0x1000_0000,
+            4,
+            0,
+            BusAccessKind::Store
+        ));
+        // 8-byte access straddles NA4 boundary -> must fail!
+        assert!(!check_pmp_access(
+            pmpcfg0_na4,
+            0,
+            &pmpaddr,
+            0x1000_0000,
+            8,
+            0,
+            BusAccessKind::Load
+        ));
+
+        // 4. NAPOT (A=3) in entry 10 (`pmpcfg2`): 4 KiB page at 0x8001_0000 -> `(base >> 2) | 0x1FF`
+        pmpaddr = [0u64; 16];
+        pmpaddr[10] = (0x8001_0000 >> 2) | 0x1FF;
+        let pmpcfg2_napot = ((0x18 | PMP_R | PMP_W | PMP_X) as u64) << ((10 - 8) * 8);
+        assert!(check_pmp_access(
+            0,
+            pmpcfg2_napot,
+            &pmpaddr,
+            0x8001_0FF8,
+            8,
+            1,
+            BusAccessKind::Store
+        ));
+        // Straddling end of 4 KiB page fails
+        assert!(!check_pmp_access(
+            0,
+            pmpcfg2_napot,
+            &pmpaddr,
+            0x8001_0FFC,
+            8,
+            1,
+            BusAccessKind::Load
+        ));
+    }
+
+    #[test]
+    fn test_pmp_m_mode_bypass_vs_lock_bit_and_priority() {
+        let mut unit = PmpUnit::new();
+        // Entry 0: 4 KiB guard page at 0x8000_4000 with R-only, UNLOCKED (`0x18 | PMP_R`)
+        // Entry 1: Full-space NAPOT (`u64::MAX`) with R|W|X (`0x1F`)
+        unit.write_pmpaddr(0, (0x8000_4000 >> 2) | 0x1FF);
+        unit.write_pmpaddr(1, u64::MAX);
+        unit.write_pmpcfg0(((0x1Fu64) << 8) | (0x18 | PMP_R as u64));
+
+        // S-mode cannot write guard page (entry 0 wins priority over entry 1!), but CAN write elsewhere
+        assert!(!unit.check(0x8000_4000, 4, 1, BusAccessKind::Store));
+        assert!(unit.check(0x8000_8000, 4, 1, BusAccessKind::Store));
+
+        // M-mode bypasses unlocked entry 0 -> write succeeds!
+        assert!(unit.check(0x8000_4000, 4, 3, BusAccessKind::Store));
+
+        // Now LOCK entry 0 (`PMP_L | 0x18 | PMP_R`) -> M-mode Store/Fetch MUST now fault!
+        unit.write_pmpcfg0(((0x1Fu64) << 8) | ((PMP_L | 0x18 | PMP_R) as u64));
+        assert!(unit.entry_locked(0));
+        assert!(unit.check(0x8000_4000, 4, 3, BusAccessKind::Load));
+        assert!(!unit.check(0x8000_4000, 4, 3, BusAccessKind::Store));
+        assert!(!unit.check(0x8000_4000, 4, 3, BusAccessKind::Fetch));
+
+        // Attempting to overwrite locked entry 0's cfg or pmpaddr is ignored until hardware reset
+        unit.write_pmpcfg0(0x1F);
+        unit.write_pmpaddr(0, 0);
+        assert!(!unit.check(0x8000_4000, 4, 3, BusAccessKind::Store));
     }
 }

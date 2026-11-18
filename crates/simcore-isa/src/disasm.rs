@@ -333,5 +333,55 @@ pub fn disassemble(pc: u64, decoded: &DecodedInstr) -> String {
         Instr::Wfi => "wfi".to_string(),
         Instr::SfenceVma { rs1: 0, rs2: 0 } => "sfence.vma".to_string(),
         Instr::SfenceVma { rs1, rs2 } => format!("sfence.vma {}, {}", r(rs1), r(rs2)),
+
+        // RVA22/RVA23 Zba
+        Instr::AddUw { rd, rs1, rs2 } => format!("add.uw {}, {}, {}", r(rd), r(rs1), r(rs2)),
+        Instr::Sh1add { rd, rs1, rs2 } => format!("sh1add {}, {}, {}", r(rd), r(rs1), r(rs2)),
+        Instr::Sh1addUw { rd, rs1, rs2 } => {
+            format!("sh1add.uw {}, {}, {}", r(rd), r(rs1), r(rs2))
+        }
+        Instr::Sh2add { rd, rs1, rs2 } => format!("sh2add {}, {}, {}", r(rd), r(rs1), r(rs2)),
+        Instr::Sh2addUw { rd, rs1, rs2 } => {
+            format!("sh2add.uw {}, {}, {}", r(rd), r(rs1), r(rs2))
+        }
+        Instr::Sh3add { rd, rs1, rs2 } => format!("sh3add {}, {}, {}", r(rd), r(rs1), r(rs2)),
+        Instr::Sh3addUw { rd, rs1, rs2 } => {
+            format!("sh3add.uw {}, {}, {}", r(rd), r(rs1), r(rs2))
+        }
+        Instr::SlliUw { rd, rs1, shamt } => format!("slli.uw {}, {}, {}", r(rd), r(rs1), shamt),
+
+        // RVA22/RVA23 Zbb
+        Instr::Andn { rd, rs1, rs2 } => format!("andn {}, {}, {}", r(rd), r(rs1), r(rs2)),
+        Instr::Orn { rd, rs1, rs2 } => format!("orn {}, {}, {}", r(rd), r(rs1), r(rs2)),
+        Instr::Xnor { rd, rs1, rs2 } => format!("xnor {}, {}, {}", r(rd), r(rs1), r(rs2)),
+        Instr::Max { rd, rs1, rs2 } => format!("max {}, {}, {}", r(rd), r(rs1), r(rs2)),
+        Instr::Maxu { rd, rs1, rs2 } => format!("maxu {}, {}, {}", r(rd), r(rs1), r(rs2)),
+        Instr::Min { rd, rs1, rs2 } => format!("min {}, {}, {}", r(rd), r(rs1), r(rs2)),
+        Instr::Minu { rd, rs1, rs2 } => format!("minu {}, {}, {}", r(rd), r(rs1), r(rs2)),
+        Instr::Rol { rd, rs1, rs2 } => format!("rol {}, {}, {}", r(rd), r(rs1), r(rs2)),
+        Instr::Rolw { rd, rs1, rs2 } => format!("rolw {}, {}, {}", r(rd), r(rs1), r(rs2)),
+        Instr::Ror { rd, rs1, rs2 } => format!("ror {}, {}, {}", r(rd), r(rs1), r(rs2)),
+        Instr::Rorw { rd, rs1, rs2 } => format!("rorw {}, {}, {}", r(rd), r(rs1), r(rs2)),
+        Instr::Rori { rd, rs1, shamt } => format!("rori {}, {}, {}", r(rd), r(rs1), shamt),
+        Instr::Roriw { rd, rs1, shamt } => format!("roriw {}, {}, {}", r(rd), r(rs1), shamt),
+        Instr::Clz { rd, rs1 } => format!("clz {}, {}", r(rd), r(rs1)),
+        Instr::Clzw { rd, rs1 } => format!("clzw {}, {}", r(rd), r(rs1)),
+        Instr::Ctz { rd, rs1 } => format!("ctz {}, {}", r(rd), r(rs1)),
+        Instr::Ctzw { rd, rs1 } => format!("ctzw {}, {}", r(rd), r(rs1)),
+        Instr::Cpop { rd, rs1 } => format!("cpop {}, {}", r(rd), r(rs1)),
+        Instr::Cpopw { rd, rs1 } => format!("cpopw {}, {}", r(rd), r(rs1)),
+        Instr::SextB { rd, rs1 } => format!("sext.b {}, {}", r(rd), r(rs1)),
+        Instr::SextH { rd, rs1 } => format!("sext.h {}, {}", r(rd), r(rs1)),
+        Instr::ZextH { rd, rs1 } => format!("zext.h {}, {}", r(rd), r(rs1)),
+        Instr::OrcB { rd, rs1 } => format!("orc.b {}, {}", r(rd), r(rs1)),
+        Instr::Rev8 { rd, rs1 } => format!("rev8 {}, {}", r(rd), r(rs1)),
+
+        // RVA23 Zicond v1.0
+        Instr::CzeroEqz { rd, rs1, rs2 } => {
+            format!("czero.eqz {}, {}, {}", r(rd), r(rs1), r(rs2))
+        }
+        Instr::CzeroNez { rd, rs1, rs2 } => {
+            format!("czero.nez {}, {}, {}", r(rd), r(rs1), r(rs2))
+        }
     }
 }

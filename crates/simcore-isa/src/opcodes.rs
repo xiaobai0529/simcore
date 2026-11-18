@@ -374,6 +374,86 @@ pub enum Instr {
     Wfi,
     /// Supervisor Memory-Management Fence (`sfence.vma`)
     SfenceVma { rs1: u8, rs2: u8 },
+
+    // ========================================================================
+    // RVA22/RVA23 Zba — Address Generation Extension (8 instructions)
+    // ========================================================================
+    /// Add Unsigned Word (`add.uw`: `rd = zext32(rs1) + rs2`)
+    AddUw { rd: u8, rs1: u8, rs2: u8 },
+    /// Shift Left by 1 and Add (`sh1add`: `rd = (rs1 << 1) + rs2`)
+    Sh1add { rd: u8, rs1: u8, rs2: u8 },
+    /// Shift Unsigned Word Left by 1 and Add (`sh1add.uw`: `rd = (zext32(rs1) << 1) + rs2`)
+    Sh1addUw { rd: u8, rs1: u8, rs2: u8 },
+    /// Shift Left by 2 and Add (`sh2add`: `rd = (rs1 << 2) + rs2`)
+    Sh2add { rd: u8, rs1: u8, rs2: u8 },
+    /// Shift Unsigned Word Left by 2 and Add (`sh2add.uw`: `rd = (zext32(rs1) << 2) + rs2`)
+    Sh2addUw { rd: u8, rs1: u8, rs2: u8 },
+    /// Shift Left by 3 and Add (`sh3add`: `rd = (rs1 << 3) + rs2`)
+    Sh3add { rd: u8, rs1: u8, rs2: u8 },
+    /// Shift Unsigned Word Left by 3 and Add (`sh3add.uw`: `rd = (zext32(rs1) << 3) + rs2`)
+    Sh3addUw { rd: u8, rs1: u8, rs2: u8 },
+    /// Shift Left Logical Immediate Unsigned Word (`slli.uw`: `rd = zext32(rs1) << shamt`, `shamt` in `0..64`)
+    SlliUw { rd: u8, rs1: u8, shamt: u8 },
+
+    // ========================================================================
+    // RVA22/RVA23 Zbb — Basic Bit-Manipulation Extension (24 instructions)
+    // ========================================================================
+    /// Bitwise AND with Inverted Operand (`andn`: `rd = rs1 & !rs2`)
+    Andn { rd: u8, rs1: u8, rs2: u8 },
+    /// Bitwise OR with Inverted Operand (`orn`: `rd = rs1 | !rs2`)
+    Orn { rd: u8, rs1: u8, rs2: u8 },
+    /// Bitwise XNOR (`xnor`: `rd = !(rs1 ^ rs2)`)
+    Xnor { rd: u8, rs1: u8, rs2: u8 },
+    /// Signed Maximum (`max`)
+    Max { rd: u8, rs1: u8, rs2: u8 },
+    /// Unsigned Maximum (`maxu`)
+    Maxu { rd: u8, rs1: u8, rs2: u8 },
+    /// Signed Minimum (`min`)
+    Min { rd: u8, rs1: u8, rs2: u8 },
+    /// Unsigned Minimum (`minu`)
+    Minu { rd: u8, rs1: u8, rs2: u8 },
+    /// Rotate Left 64-bit (`rol`)
+    Rol { rd: u8, rs1: u8, rs2: u8 },
+    /// Rotate Left 32-bit Word, Sign-Extended (`rolw`)
+    Rolw { rd: u8, rs1: u8, rs2: u8 },
+    /// Rotate Right 64-bit (`ror`)
+    Ror { rd: u8, rs1: u8, rs2: u8 },
+    /// Rotate Right 32-bit Word, Sign-Extended (`rorw`)
+    Rorw { rd: u8, rs1: u8, rs2: u8 },
+    /// Rotate Right Immediate 64-bit (`rori`, `shamt` in `0..64`)
+    Rori { rd: u8, rs1: u8, shamt: u8 },
+    /// Rotate Right Immediate 32-bit Word (`roriw`, `shamt` in `0..32`)
+    Roriw { rd: u8, rs1: u8, shamt: u8 },
+    /// Count Leading Zeros 64-bit (`clz`)
+    Clz { rd: u8, rs1: u8 },
+    /// Count Leading Zeros 32-bit Word (`clzw`)
+    Clzw { rd: u8, rs1: u8 },
+    /// Count Trailing Zeros 64-bit (`ctz`)
+    Ctz { rd: u8, rs1: u8 },
+    /// Count Trailing Zeros 32-bit Word (`ctzw`)
+    Ctzw { rd: u8, rs1: u8 },
+    /// Count Population (Set Bits) 64-bit (`cpop`)
+    Cpop { rd: u8, rs1: u8 },
+    /// Count Population (Set Bits) 32-bit Word (`cpopw`)
+    Cpopw { rd: u8, rs1: u8 },
+    /// Sign-Extend Byte (`sext.b`)
+    SextB { rd: u8, rs1: u8 },
+    /// Sign-Extend Halfword (`sext.h`)
+    SextH { rd: u8, rs1: u8 },
+    /// Zero-Extend Halfword (`zext.h`, RV64 `0x0800403b`)
+    ZextH { rd: u8, rs1: u8 },
+    /// Bitwise OR-Combine, Byte Granule (`orc.b`, `0x28705013`)
+    OrcB { rd: u8, rs1: u8 },
+    /// Byte-Reverse 64-bit (`rev8`, RV64 `0x6b805013`)
+    Rev8 { rd: u8, rs1: u8 },
+
+    // ========================================================================
+    // RVA23 Zicond v1.0 — Integer Conditional Operations (2 instructions)
+    // ========================================================================
+    /// Conditional Zero if Equal to Zero (`czero.eqz`: `rd = (rs2 == 0) ? 0 : rs1`)
+    CzeroEqz { rd: u8, rs1: u8, rs2: u8 },
+    /// Conditional Zero if Non-Zero (`czero.nez`: `rd = (rs2 != 0) ? 0 : rs1`)
+    CzeroNez { rd: u8, rs1: u8, rs2: u8 },
 }
 
 impl Instr {
@@ -492,7 +572,41 @@ impl Instr {
             | Self::Csrrc { rd, .. }
             | Self::Csrrwi { rd, .. }
             | Self::Csrrsi { rd, .. }
-            | Self::Csrrci { rd, .. } => Some(rd),
+            | Self::Csrrci { rd, .. }
+            | Self::AddUw { rd, .. }
+            | Self::Sh1add { rd, .. }
+            | Self::Sh1addUw { rd, .. }
+            | Self::Sh2add { rd, .. }
+            | Self::Sh2addUw { rd, .. }
+            | Self::Sh3add { rd, .. }
+            | Self::Sh3addUw { rd, .. }
+            | Self::SlliUw { rd, .. }
+            | Self::Andn { rd, .. }
+            | Self::Orn { rd, .. }
+            | Self::Xnor { rd, .. }
+            | Self::Max { rd, .. }
+            | Self::Maxu { rd, .. }
+            | Self::Min { rd, .. }
+            | Self::Minu { rd, .. }
+            | Self::Rol { rd, .. }
+            | Self::Rolw { rd, .. }
+            | Self::Ror { rd, .. }
+            | Self::Rorw { rd, .. }
+            | Self::Rori { rd, .. }
+            | Self::Roriw { rd, .. }
+            | Self::Clz { rd, .. }
+            | Self::Clzw { rd, .. }
+            | Self::Ctz { rd, .. }
+            | Self::Ctzw { rd, .. }
+            | Self::Cpop { rd, .. }
+            | Self::Cpopw { rd, .. }
+            | Self::SextB { rd, .. }
+            | Self::SextH { rd, .. }
+            | Self::ZextH { rd, .. }
+            | Self::OrcB { rd, .. }
+            | Self::Rev8 { rd, .. }
+            | Self::CzeroEqz { rd, .. }
+            | Self::CzeroNez { rd, .. } => Some(rd),
 
             Self::Beq { .. }
             | Self::Bne { .. }
@@ -603,7 +717,41 @@ impl Instr {
             | Self::Csrrw { rs1, .. }
             | Self::Csrrs { rs1, .. }
             | Self::Csrrc { rs1, .. }
-            | Self::SfenceVma { rs1, .. } => Some(rs1),
+            | Self::SfenceVma { rs1, .. }
+            | Self::AddUw { rs1, .. }
+            | Self::Sh1add { rs1, .. }
+            | Self::Sh1addUw { rs1, .. }
+            | Self::Sh2add { rs1, .. }
+            | Self::Sh2addUw { rs1, .. }
+            | Self::Sh3add { rs1, .. }
+            | Self::Sh3addUw { rs1, .. }
+            | Self::SlliUw { rs1, .. }
+            | Self::Andn { rs1, .. }
+            | Self::Orn { rs1, .. }
+            | Self::Xnor { rs1, .. }
+            | Self::Max { rs1, .. }
+            | Self::Maxu { rs1, .. }
+            | Self::Min { rs1, .. }
+            | Self::Minu { rs1, .. }
+            | Self::Rol { rs1, .. }
+            | Self::Rolw { rs1, .. }
+            | Self::Ror { rs1, .. }
+            | Self::Rorw { rs1, .. }
+            | Self::Rori { rs1, .. }
+            | Self::Roriw { rs1, .. }
+            | Self::Clz { rs1, .. }
+            | Self::Clzw { rs1, .. }
+            | Self::Ctz { rs1, .. }
+            | Self::Ctzw { rs1, .. }
+            | Self::Cpop { rs1, .. }
+            | Self::Cpopw { rs1, .. }
+            | Self::SextB { rs1, .. }
+            | Self::SextH { rs1, .. }
+            | Self::ZextH { rs1, .. }
+            | Self::OrcB { rs1, .. }
+            | Self::Rev8 { rs1, .. }
+            | Self::CzeroEqz { rs1, .. }
+            | Self::CzeroNez { rs1, .. } => Some(rs1),
 
             Self::Lui { .. }
             | Self::Auipc { .. }
@@ -683,7 +831,27 @@ impl Instr {
             | Self::AmomaxD { rs2, .. }
             | Self::AmominuD { rs2, .. }
             | Self::AmomaxuD { rs2, .. }
-            | Self::SfenceVma { rs2, .. } => Some(rs2),
+            | Self::SfenceVma { rs2, .. }
+            | Self::AddUw { rs2, .. }
+            | Self::Sh1add { rs2, .. }
+            | Self::Sh1addUw { rs2, .. }
+            | Self::Sh2add { rs2, .. }
+            | Self::Sh2addUw { rs2, .. }
+            | Self::Sh3add { rs2, .. }
+            | Self::Sh3addUw { rs2, .. }
+            | Self::Andn { rs2, .. }
+            | Self::Orn { rs2, .. }
+            | Self::Xnor { rs2, .. }
+            | Self::Max { rs2, .. }
+            | Self::Maxu { rs2, .. }
+            | Self::Min { rs2, .. }
+            | Self::Minu { rs2, .. }
+            | Self::Rol { rs2, .. }
+            | Self::Rolw { rs2, .. }
+            | Self::Ror { rs2, .. }
+            | Self::Rorw { rs2, .. }
+            | Self::CzeroEqz { rs2, .. }
+            | Self::CzeroNez { rs2, .. } => Some(rs2),
 
             _ => None,
         }
