@@ -1521,6 +1521,33 @@ impl TypeChecker {
                 }
                 Ok(Self::common_int_type(&a_ty, &b_ty))
             }
+            IntrinsicKind::Bset
+            | IntrinsicKind::Bclr
+            | IntrinsicKind::Binv
+            | IntrinsicKind::Bext => {
+                if args.len() != 2 {
+                    return Err(self.err(
+                        sp,
+                        format!(
+                            "`{}` expects 2 integer arguments `(x, bit)`, got {}",
+                            kind.name(),
+                            args.len()
+                        ),
+                    ));
+                }
+                let x_ty = self.check_expr(&mut args[0])?.decay();
+                let bit_ty = self.check_expr(&mut args[1])?.decay();
+                if !x_ty.is_integer() || !bit_ty.is_integer() {
+                    return Err(self.err(
+                        sp,
+                        format!(
+                            "`{}` requires integer operands `(x, bit)`, found `{x_ty}` and `{bit_ty}`",
+                            kind.name()
+                        ),
+                    ));
+                }
+                Ok(SysType::U64)
+            }
         }
     }
 }

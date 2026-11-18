@@ -3,6 +3,6 @@ name = "simcore-frontier"
 version = "0.1.0"
 edition = "2021"
 license = "MulanPSL-2.0 OR Apache-2.0"
-description = "Cutting-edge computer architecture & OS observability subsystems for SimCore: TAGE branch predictor, RPT stride prefetcher, DiffTest lockstep cosimulation, SimProbe VM, and Kanata v0004 pipeline exporter."
+description = "Cutting-edge computer architecture & OS observability subsystems for SimCore: TAGE branch predictor, RPT stride prefetcher, DiffTest lockstep cosimulation, SimProbe VM, Kanata v0004 pipeline exporter, and Berkeley Roofline analyzer."
 
 [dependencies]

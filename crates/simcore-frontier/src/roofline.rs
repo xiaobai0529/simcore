@@ -438,12 +438,23 @@ pub fn render_roofline_svg(model: &RooflineModel, title: &str) -> String {
 
     // Shaded area under DRAM primary Roofline
     let dram_ridge = model.ceilings.dram_ridge_point();
-    let x_dram_ridge = map_x(dram_ridge);
+    let dram_ridge_clamped = dram_ridge.clamp(x_min_val, x_max_val);
+    let x_dram_ridge = map_x(dram_ridge_clamped);
+    let y_dram_ridge = map_y(
+        model
+            .ceilings
+            .bound_at(model.ceilings.dram_bw_bytes_per_cycle, dram_ridge_clamped),
+    );
+    let y_dram_right = map_y(
+        model
+            .ceilings
+            .bound_at(model.ceilings.dram_bw_bytes_per_cycle, x_max_val),
+    );
     let y_dram_left = map_y(model.ceilings.bound_at(model.ceilings.dram_bw_bytes_per_cycle, x_min_val));
     let bottom_y = PAD_T + plot_h;
     let _ = writeln!(
         svg,
-        "  <polygon points=\"{:.1},{bottom_y:.1} {:.1},{y_dram_left:.1} {x_dram_ridge:.1},{y_peak:.1} {:.1},{y_peak:.1} {:.1},{bottom_y:.1}\" fill=\"url(#roofGlow)\"/>",
+        "  <polygon points=\"{:.1},{bottom_y:.1} {:.1},{y_dram_left:.1} {x_dram_ridge:.1},{y_dram_ridge:.1} {:.1},{y_dram_right:.1} {:.1},{bottom_y:.1}\" fill=\"url(#roofGlow)\"/>",
         map_x(x_min_val),
         map_x(x_min_val),
         map_x(x_max_val),
@@ -491,11 +502,13 @@ pub fn render_roofline_svg(model: &RooflineModel, title: &str) -> String {
 
     for (bw, color, dash, width, label) in ceilings_spec {
         let ridge = peak / bw;
+        let ridge_x = ridge.clamp(x_min_val, x_max_val);
         let x0 = map_x(x_min_val);
         let y0 = map_y((bw * x_min_val).min(peak));
-        let xr = map_x(ridge);
-        let yr = map_y(peak);
+        let xr = map_x(ridge_x);
+        let yr = map_y((bw * ridge_x).min(peak));
         let x1 = map_x(x_max_val);
+        let y1 = map_y((bw * x_max_val).min(peak));
         let dash_attr = if dash == "none" {
             String::new()
         } else {
@@ -503,7 +516,7 @@ pub fn render_roofline_svg(model: &RooflineModel, title: &str) -> String {
         };
         let _ = writeln!(
             svg,
-            "  <polyline points=\"{x0:.1},{y0:.1} {xr:.1},{yr:.1} {x1:.1},{yr:.1}\" fill=\"none\" stroke=\"{color}\" stroke-width=\"{width}\"{dash_attr}/>"
+            "  <polyline points=\"{x0:.1},{y0:.1} {xr:.1},{yr:.1} {x1:.1},{y1:.1}\" fill=\"none\" stroke=\"{color}\" stroke-width=\"{width}\"{dash_attr}/>"
         );
         let lbl_x = (x0 + xr) * 0.5;
         let lbl_y = (y0 + yr) * 0.5 - 6.0;
@@ -674,5 +687,32 @@ mod tests {
         assert!(c1.peak_ops_per_cycle() < c2.peak_ops_per_cycle());
         assert!(c2.peak_ops_per_cycle() < c4.peak_ops_per_cycle());
         assert!(c1.l1_bw_bytes_per_cycle < c4.l1_bw_bytes_per_cycle);
+    }
+
+    #[test]
+    fn render_roofline_svg_clamps_extreme_ridge_beyond_x_max_preserving_slope() {
+        // Peak = 32.0, DRAM BW = 0.25 -> DRAM ridge = 128.0 (> x_max 64.0).
+        // At x_max = 64.0, DRAM bound is `0.25 * 64.0 = 16.0 < 32.0`, so the DRAM polyline's
+        // middle and right endpoints at the right border must match in Y without jumping to `y_peak`!
+        let model = RooflineModel::new(RooflineCeilings::new(32.0, 64.0, 16.0, 0.25));
+        let svg = model.render_svg("Extreme Ridge > 64 Test");
+        assert!(svg.starts_with("<svg") && svg.trim_end().ends_with("</svg>"));
+        // Since dram_ridge (128) > 64, the vertical Ridge dashed line is omitted cleanly
+        // and the DRAM polyline ends at `(x_max, map_y(16.0))` with identical last two points!
+        assert!(!svg.contains("Ridge (128.00 ops/B)"));
+        let dram_poly = svg
+            .lines()
+            .find(|l| l.contains("stroke=\"#f97316\" stroke-width=\"2.8\""))
+            .expect("DRAM polyline must exist");
+        let pts_attr = dram_poly
+            .split("points=\"")
+            .nth(1)
+            .unwrap()
+            .split('"')
+            .next()
+            .unwrap();
+        let pts: Vec<&str> = pts_attr.split_whitespace().collect();
+        assert_eq!(pts.len(), 3);
+        assert_eq!(pts[1], pts[2], "Clamped ridge > x_max must end smoothly at right border");
     }
 }

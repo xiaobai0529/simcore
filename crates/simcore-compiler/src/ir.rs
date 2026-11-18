@@ -168,6 +168,14 @@ pub enum TacBinOp {
     SMax,
     /// RVA23 `Zbb` 无符号最大值 `maxu`
     UMax,
+    /// RVA23 `Zbs` 单比特置位 `bset` / `bseti`
+    BSet,
+    /// RVA23 `Zbs` 单比特清零 `bclr` / `bclri`
+    BClr,
+    /// RVA23 `Zbs` 单比特翻转 `binv` / `binvi`
+    BInv,
+    /// RVA23 `Zbs` 单比特提取 `bext` / `bexti`
+    BExt,
 }
 
 impl TacBinOp {
@@ -200,6 +208,10 @@ impl TacBinOp {
             TacBinOp::UMin => "umin",
             TacBinOp::SMax => "smax",
             TacBinOp::UMax => "umax",
+            TacBinOp::BSet => "bset",
+            TacBinOp::BClr => "bclr",
+            TacBinOp::BInv => "binv",
+            TacBinOp::BExt => "bext",
         }
     }
 
@@ -1068,7 +1080,7 @@ impl<'b, 'a> FuncLowerCtx<'b, 'a> {
                                         slot,
                                         offset: 0,
                                     });
-                                    self.emit_memcpy(Operand::VReg(dst_addr), src_addr, sz);
+                                    self.emit_memcpy(Operand::VReg(dst_addr), src_addr, sz, al);
                                 } else {
                                     let val = self.lower_rvalue(expr)?;
                                     let val = self.coerce_scalar(val, &d.ty);
@@ -1248,14 +1260,16 @@ impl<'b, 'a> FuncLowerCtx<'b, 'a> {
         }
     }
 
-    fn emit_memcpy(&mut self, dst_addr: Operand, src_addr: Operand, bytes: usize) {
+    fn emit_memcpy(&mut self, dst_addr: Operand, src_addr: Operand, bytes: usize, align: usize) {
         let mut offset = 0usize;
         while offset < bytes {
             let rem = bytes - offset;
-            let width = if rem >= 8 {
+            let width = if rem >= 8 && align >= 8 && (offset % 8 == 0) {
                 MemWidth::B8
-            } else if rem >= 4 {
+            } else if rem >= 4 && align >= 4 && (offset % 4 == 0) {
                 MemWidth::B4
+            } else if rem >= 2 && align >= 2 && (offset % 2 == 0) {
+                MemWidth::B2
             } else {
                 MemWidth::B1
             };
@@ -1680,7 +1694,8 @@ impl<'b, 'a> FuncLowerCtx<'b, 'a> {
                             unreachable!()
                         };
                         let sz = self.type_size(&target.ty)?;
-                        self.emit_memcpy(dst_addr, src_addr, sz);
+                        let al = self.type_align(&target.ty)?;
+                        self.emit_memcpy(dst_addr, src_addr, sz, al);
                         return Ok(None);
                     }
                     let rhs_op = self.lower_rvalue(value)?;
@@ -2142,6 +2157,28 @@ impl<'b, 'a> FuncLowerCtx<'b, 'a> {
                     op,
                     lhs: l_op,
                     rhs: r_op,
+                });
+                Ok(Some(Operand::VReg(dst)))
+            }
+            IntrinsicKind::Bset
+            | IntrinsicKind::Bclr
+            | IntrinsicKind::Binv
+            | IntrinsicKind::Bext => {
+                let x_op = self.lower_rvalue(&args[0])?;
+                let bit_op = self.lower_rvalue(&args[1])?;
+                let op = match kind {
+                    IntrinsicKind::Bset => TacBinOp::BSet,
+                    IntrinsicKind::Bclr => TacBinOp::BClr,
+                    IntrinsicKind::Binv => TacBinOp::BInv,
+                    IntrinsicKind::Bext => TacBinOp::BExt,
+                    _ => unreachable!(),
+                };
+                let dst = self.alloc_vreg();
+                self.emit(TacInstr::BinOp {
+                    dst,
+                    op,
+                    lhs: x_op,
+                    rhs: bit_op,
                 });
                 Ok(Some(Operand::VReg(dst)))
             }

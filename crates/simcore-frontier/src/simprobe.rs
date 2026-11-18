@@ -43,7 +43,6 @@ pub enum ProbeOp {
     LoadArg,
     /// Pushes a 64-bit immediate constant onto the operand stack.
     Const(u64),
-    /// Stores top-of-stack into VM scratch register `slot` (`0..4`) without popping, or pops?
     /// Pops top-of-stack into VM scratch register `slot` (`0..4`).
     StoreSlot(u8),
     /// Pushes VM scratch register `slot` (`0..4`) onto the operand stack.
@@ -376,7 +375,7 @@ impl Log2LatencyHistogram {
         match bucket {
             0 => String::from("[0]"),
             1 => String::from("[1]"),
-            63 => format!("[{}, inf)", 1u64 << 62),
+            63.. => format!("[{}, inf)", Self::compact_pow2(1u64 << 62)),
             b => {
                 let lo = 1u64 << (b - 1);
                 let hi = 1u64 << b;
@@ -386,7 +385,13 @@ impl Log2LatencyHistogram {
     }
 
     fn compact_pow2(v: u64) -> String {
-        if v >= (1u64 << 30) && (v & ((1u64 << 30) - 1)) == 0 {
+        if v >= (1u64 << 60) && (v & ((1u64 << 60) - 1)) == 0 {
+            format!("{}E", v >> 60)
+        } else if v >= (1u64 << 50) && (v & ((1u64 << 50) - 1)) == 0 {
+            format!("{}P", v >> 50)
+        } else if v >= (1u64 << 40) && (v & ((1u64 << 40) - 1)) == 0 {
+            format!("{}T", v >> 40)
+        } else if v >= (1u64 << 30) && (v & ((1u64 << 30) - 1)) == 0 {
             format!("{}G", v >> 30)
         } else if v >= (1u64 << 20) && (v & ((1u64 << 20) - 1)) == 0 {
             format!("{}M", v >> 20)
@@ -906,5 +911,19 @@ mod tests {
         ctx.gpr[0] = 0xdead_beef_cafe_babe; // Even if caller passes non-zero in gpr[0], x0 reads 0!
         vm.on_symbol("sys_fork", &ctx);
         assert_eq!(vm.counter_map("x0_map").unwrap().get(777), 1);
+    }
+
+    #[test]
+    fn bucket_label_handles_63_and_out_of_range_buckets_without_overflow_or_wide_labels() {
+        for b in 0..=63 {
+            let lbl = Log2LatencyHistogram::bucket_label(b);
+            assert!(
+                lbl.len() <= 16,
+                "Bucket {b} label `{lbl}` exceeded 16-char column width"
+            );
+        }
+        assert_eq!(Log2LatencyHistogram::bucket_label(63), "[4E, inf)");
+        assert_eq!(Log2LatencyHistogram::bucket_label(64), "[4E, inf)");
+        assert_eq!(Log2LatencyHistogram::bucket_label(usize::MAX), "[4E, inf)");
     }
 }

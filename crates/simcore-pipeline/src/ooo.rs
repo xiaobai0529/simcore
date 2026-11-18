@@ -179,6 +179,7 @@ struct PhysRegEntry {
 #[derive(Debug, Clone, Copy)]
 struct LsqEntry {
     is_store: bool,
+    is_atomic: bool,
     mem_addr: Option<u64>,
     data_ready_cycle: u64,
     commit_cycle: u64,
@@ -478,13 +479,28 @@ impl OooCoreSim {
         let mut stlf_store_ready = 0u64;
         if instr.class == OpClass::Load {
             if let Some(load_addr) = mem_addr {
-                // Search newest-to-oldest in-flight Store in LSQ (youngest older store wins!)
+                // Search newest-to-oldest in-flight LSQ entry (youngest older writer wins;
+                // stop without STLF if an intervening Atomic or unresolved Store may clobber `load_addr`!).
                 for entry in self.lsq_entries.iter().rev() {
-                    if entry.is_store && entry.mem_addr == Some(load_addr) {
-                        stlf_hit = true;
-                        stlf_store_ready = entry.data_ready_cycle;
-                        self.stats.stlf_hits += 1;
-                        break;
+                    if entry.is_atomic {
+                        if entry.mem_addr == Some(load_addr) || entry.mem_addr.is_none() {
+                            earliest_issue = earliest_issue.max(entry.data_ready_cycle);
+                            break;
+                        }
+                    } else if entry.is_store {
+                        match entry.mem_addr {
+                            Some(st_addr) if st_addr == load_addr => {
+                                stlf_hit = true;
+                                stlf_store_ready = entry.data_ready_cycle;
+                                self.stats.stlf_hits += 1;
+                                break;
+                            }
+                            None => {
+                                earliest_issue = earliest_issue.max(entry.data_ready_cycle);
+                                break;
+                            }
+                            Some(_) => {}
+                        }
                     }
                 }
             }
@@ -682,6 +698,7 @@ impl OooCoreSim {
         if uses_lsq {
             self.lsq_entries.push_back(LsqEntry {
                 is_store: matches!(instr.class, OpClass::Store),
+                is_atomic: matches!(instr.class, OpClass::Atomic),
                 mem_addr,
                 data_ready_cycle: issue_cycle + 1,
                 commit_cycle,
@@ -1118,6 +1135,79 @@ mod tests {
         // Load long after stores retired hits L1D normally (not in-flight LSQ STLF)
         ooo.retire_trace_mem(TraceInstr::load(0x1300, Some(9), Some(2), 0), Some(addr));
         assert_eq!(ooo.stats().stlf_hits, 1);
+    }
+
+    #[test]
+    fn test_lsq_stlf_blocked_by_intervening_atomic_or_unknown_store() {
+        let addr_a = 0x8006_0000;
+        let addr_b = 0x8006_0040;
+        let addr_c = 0x8006_0080;
+
+        // 1. Store(Some(A)) -> Atomic(Some(A)) -> Load(Some(A)): intervening AMO clobbers A, MUST NOT forward stale Store!
+        let mut ooo1 = OooCoreSim::default_4wide();
+        ooo1.retire_trace_mem(TraceInstr::store(0x1000, Some(2), Some(5), 0), Some(addr_a));
+        ooo1.retire_trace_mem(
+            TraceInstr {
+                pc: 0x1004,
+                len: 4,
+                rd: Some(6),
+                rs1: Some(2),
+                rs2: Some(7),
+                class: OpClass::Atomic,
+                extra_mem_stall: 0,
+            },
+            Some(addr_a),
+        );
+        ooo1.retire_trace_mem(TraceInstr::load(0x1008, Some(8), Some(2), 0), Some(addr_a));
+        assert_eq!(ooo1.stats().stlf_hits, 0);
+        assert!(!ooo1.history().back().unwrap().stlf_hit);
+
+        // 2. Store(Some(A)) -> Atomic(None) -> Load(Some(A)): unresolved AMO address may alias A, MUST NOT forward!
+        let mut ooo2 = OooCoreSim::default_4wide();
+        ooo2.retire_trace_mem(TraceInstr::store(0x2000, Some(2), Some(5), 0), Some(addr_a));
+        ooo2.retire_trace_mem(
+            TraceInstr {
+                pc: 0x2004,
+                len: 4,
+                rd: Some(6),
+                rs1: Some(2),
+                rs2: Some(7),
+                class: OpClass::Atomic,
+                extra_mem_stall: 0,
+            },
+            None,
+        );
+        ooo2.retire_trace_mem(TraceInstr::load(0x2008, Some(8), Some(2), 0), Some(addr_a));
+        assert_eq!(ooo2.stats().stlf_hits, 0);
+        assert!(!ooo2.history().back().unwrap().stlf_hit);
+
+        // 3. Store(Some(A)) -> Store(None) -> Load(Some(A)): unresolved Store address may alias A, MUST NOT forward!
+        let mut ooo3 = OooCoreSim::default_4wide();
+        ooo3.retire_trace_mem(TraceInstr::store(0x3000, Some(2), Some(5), 0), Some(addr_a));
+        ooo3.retire_trace_mem(TraceInstr::store(0x3004, Some(3), Some(6), 0), None);
+        ooo3.retire_trace_mem(TraceInstr::load(0x3008, Some(8), Some(2), 0), Some(addr_a));
+        assert_eq!(ooo3.stats().stlf_hits, 0);
+        assert!(!ooo3.history().back().unwrap().stlf_hit);
+
+        // 4. Store(Some(A)) -> Atomic(Some(B)) -> Store(Some(C)) -> Load(Some(A)): non-aliasing addresses disambiguate cleanly -> STLF HIT!
+        let mut ooo4 = OooCoreSim::default_4wide();
+        ooo4.retire_trace_mem(TraceInstr::store(0x4000, Some(2), Some(5), 0), Some(addr_a));
+        ooo4.retire_trace_mem(
+            TraceInstr {
+                pc: 0x4004,
+                len: 4,
+                rd: Some(6),
+                rs1: Some(2),
+                rs2: Some(7),
+                class: OpClass::Atomic,
+                extra_mem_stall: 0,
+            },
+            Some(addr_b),
+        );
+        ooo4.retire_trace_mem(TraceInstr::store(0x4008, Some(2), Some(9), 0), Some(addr_c));
+        ooo4.retire_trace_mem(TraceInstr::load(0x400c, Some(8), Some(2), 0), Some(addr_a));
+        assert_eq!(ooo4.stats().stlf_hits, 1);
+        assert!(ooo4.history().back().unwrap().stlf_hit);
     }
 
     #[test]

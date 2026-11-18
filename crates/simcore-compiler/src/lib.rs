@@ -949,8 +949,8 @@ mod tests {
                         }
                         data_cursor += 8;
                     } else if let Some(rest) = line.strip_prefix(".asciz ") {
-                        let s = Self::unescape_asciz(rest.trim());
-                        for b in s.bytes() {
+                        let raw_bytes = Self::unescape_asciz(rest.trim());
+                        for b in raw_bytes {
                             mem[data_cursor] = b;
                             data_cursor += 1;
                         }
@@ -1053,23 +1053,35 @@ mod tests {
             }
         }
 
-        fn unescape_asciz(quoted: &str) -> String {
+        fn unescape_asciz(quoted: &str) -> Vec<u8> {
             let inner = quoted.strip_prefix('"').unwrap().strip_suffix('"').unwrap();
-            let mut out = String::new();
+            let mut out = Vec::with_capacity(inner.len());
             let mut chars = inner.chars();
             while let Some(c) = chars.next() {
                 if c == '\\' {
                     match chars.next().unwrap() {
-                        'n' => out.push('\n'),
-                        'r' => out.push('\r'),
-                        't' => out.push('\t'),
-                        '0' => out.push('\0'),
-                        '\\' => out.push('\\'),
-                        '"' => out.push('"'),
-                        other => out.push(other),
+                        'n' => out.push(b'\n'),
+                        'r' => out.push(b'\r'),
+                        't' => out.push(b'\t'),
+                        '0' => out.push(0),
+                        '\\' => out.push(b'\\'),
+                        '"' => out.push(b'"'),
+                        '\'' => out.push(b'\''),
+                        'x' => {
+                            let h1 = chars.next().unwrap();
+                            let h2 = chars.next().unwrap();
+                            let hex: String = [h1, h2].iter().collect();
+                            let byte = u8::from_str_radix(&hex, 16).unwrap();
+                            out.push(byte);
+                        }
+                        other => {
+                            let mut buf = [0u8; 4];
+                            out.extend_from_slice(other.encode_utf8(&mut buf).as_bytes());
+                        }
                     }
                 } else {
-                    out.push(c);
+                    let mut buf = [0u8; 4];
+                    out.extend_from_slice(c.encode_utf8(&mut buf).as_bytes());
                 }
             }
             out
@@ -1088,6 +1100,11 @@ mod tests {
             if addr == 0x1000_0005 && n == 1 {
                 return 0x60;
             }
+            assert_eq!(
+                addr % (n as u64),
+                0,
+                "misaligned {n}-byte load at 0x{addr:x}"
+            );
             let off = (addr - self.dram_base) as usize;
             let mut buf = [0u8; 8];
             buf[..n].copy_from_slice(&self.mem[off..off + n]);
@@ -1099,6 +1116,11 @@ mod tests {
                 self.uart_tx.push(val as u8);
                 return;
             }
+            assert_eq!(
+                addr % (n as u64),
+                0,
+                "misaligned {n}-byte store at 0x{addr:x}"
+            );
             let off = (addr - self.dram_base) as usize;
             let bytes = val.to_le_bytes();
             self.mem[off..off + n].copy_from_slice(&bytes[..n]);
@@ -1378,6 +1400,62 @@ mod tests {
                         Self::reg_idx(ops[2]),
                     );
                     self.regs[rd] = self.regs[r1].max(self.regs[r2]);
+                }
+                "bset" => {
+                    let (rd, r1, r2) = (
+                        Self::reg_idx(ops[0]),
+                        Self::reg_idx(ops[1]),
+                        Self::reg_idx(ops[2]),
+                    );
+                    let sh = (self.regs[r2] & 63) as u32;
+                    self.regs[rd] = self.regs[r1] | (1u64 << sh);
+                }
+                "bseti" => {
+                    let (rd, rs) = (Self::reg_idx(ops[0]), Self::reg_idx(ops[1]));
+                    let sh = (Self::parse_num(ops[2]).unwrap() & 63) as u32;
+                    self.regs[rd] = self.regs[rs] | (1u64 << sh);
+                }
+                "bclr" => {
+                    let (rd, r1, r2) = (
+                        Self::reg_idx(ops[0]),
+                        Self::reg_idx(ops[1]),
+                        Self::reg_idx(ops[2]),
+                    );
+                    let sh = (self.regs[r2] & 63) as u32;
+                    self.regs[rd] = self.regs[r1] & !(1u64 << sh);
+                }
+                "bclri" => {
+                    let (rd, rs) = (Self::reg_idx(ops[0]), Self::reg_idx(ops[1]));
+                    let sh = (Self::parse_num(ops[2]).unwrap() & 63) as u32;
+                    self.regs[rd] = self.regs[rs] & !(1u64 << sh);
+                }
+                "binv" => {
+                    let (rd, r1, r2) = (
+                        Self::reg_idx(ops[0]),
+                        Self::reg_idx(ops[1]),
+                        Self::reg_idx(ops[2]),
+                    );
+                    let sh = (self.regs[r2] & 63) as u32;
+                    self.regs[rd] = self.regs[r1] ^ (1u64 << sh);
+                }
+                "binvi" => {
+                    let (rd, rs) = (Self::reg_idx(ops[0]), Self::reg_idx(ops[1]));
+                    let sh = (Self::parse_num(ops[2]).unwrap() & 63) as u32;
+                    self.regs[rd] = self.regs[rs] ^ (1u64 << sh);
+                }
+                "bext" => {
+                    let (rd, r1, r2) = (
+                        Self::reg_idx(ops[0]),
+                        Self::reg_idx(ops[1]),
+                        Self::reg_idx(ops[2]),
+                    );
+                    let sh = (self.regs[r2] & 63) as u32;
+                    self.regs[rd] = (self.regs[r1] >> sh) & 1;
+                }
+                "bexti" => {
+                    let (rd, rs) = (Self::reg_idx(ops[0]), Self::reg_idx(ops[1]));
+                    let sh = (Self::parse_num(ops[2]).unwrap() & 63) as u32;
+                    self.regs[rd] = (self.regs[rs] >> sh) & 1;
                 }
                 other => panic!("unsupported mnemonic `{other}` in test VM"),
             }
@@ -1857,6 +1935,128 @@ mod tests {
         for (lvl, out) in [(1, &o1), (2, &o2), (3, &o3)] {
             let actual = MiniRv64Vm::run_asm(&out.assembly).regs[10];
             assert_eq!(actual, expected, "lockstep equivalence failed at -O{lvl}");
+        }
+    }
+
+    #[test]
+    fn test_44_utf8_chinese_string_literal_asciz_roundtrip() {
+        let src = r#"
+            const UART0 = 0x10000000;
+            void putc(u8 c) {
+                while ((mmio_read8(UART0 + 5) & 0x20) == 0) {}
+                mmio_write8(UART0, c);
+            }
+            void puts(char* s) {
+                while (*s != 0) {
+                    putc(*s);
+                    s++;
+                }
+            }
+            int main() {
+                puts("你好，复旦 SimCore 操作系统!\n");
+                return 0;
+            }
+        "#;
+
+        let out = compile(src, &CompileOptions::bare_metal(3)).unwrap();
+        // 验证每个 UTF-8 字节均格式化为合法的双位十六进制 `\xHH`（如“你” U+4F60 -> `\xe4\xbd\xa0`），绝不产生 `\x4f60`
+        assert!(out.assembly.contains("\\xe4\\xbd\\xa0"));
+        assert!(!out.assembly.contains("\\x4f60"));
+
+        let vm = MiniRv64Vm::run_asm(&out.assembly);
+        assert_eq!(
+            String::from_utf8(vm.uart_tx).unwrap(),
+            "你好，复旦 SimCore 操作系统!\n"
+        );
+    }
+
+    #[test]
+    fn test_45_struct_memcpy_4byte_aligned_12byte_guard() {
+        let src = r#"
+            struct Vec3 {
+                int x;
+                int y;
+                int z;
+            };
+
+            int main() {
+                // `arr[0]` 位于 8B 对齐槽位，而 `arr[1]` 位于 `+12`（仅 4B 对齐，非 8B 对齐！）
+                struct Vec3 arr[2];
+                arr[0].x = 11;
+                arr[0].y = 22;
+                arr[0].z = 33;
+                arr[1] = arr[0];
+                struct Vec3 local_copy = arr[1];
+                return local_copy.x + local_copy.y + local_copy.z;
+            }
+        "#;
+
+        let o2 = compile(src, &CompileOptions::bare_metal(2)).unwrap();
+        assert!(o2.ast_summary.contains("struct Vec3 (size=12B, align=4B)"));
+
+        // `MiniRv64Vm` 对每次访存强制校验 `addr % width == 0`：若 `emit_memcpy` 错误使用 8B `ld`/`sd` 访问 `arr[1]` (+12) 将立即触发断言！
+        for opt in [0, 1, 2, 3] {
+            let out = compile(src, &CompileOptions::bare_metal(opt)).unwrap();
+            let vm = MiniRv64Vm::run_asm(&out.assembly);
+            assert_eq!(vm.regs[10], 66, "Vec3 12B aligned copy mismatch at -O{opt}");
+        }
+    }
+
+    #[test]
+    fn test_46_rva23_zbs_single_bit_intrinsics_bset_bclr_binv_bext() {
+        let src = r#"
+            u64 manipulate_bits(u64 val, int dyn_bit) {
+                // 常量位偏移 -> -O3 下发射 `bseti` / `bclri` / `binvi` / `bexti`
+                u64 a = bset(val, 40);
+                u64 b = bclr(a, 3);
+                u64 c = binv(b, 7);
+                u64 flag_const = bext(c, 40);
+
+                // 动态寄存器位偏移 -> -O3 下发射 `bset` / `bclr` / `binv` / `bext`
+                u64 d = bset(c, dyn_bit);
+                u64 e = binv(d, dyn_bit + 1);
+                u64 f = bclr(e, dyn_bit + 2);
+                u64 flag_dyn = bext(f, dyn_bit);
+
+                return (f & 0xFFULL) + flag_const * 1000ULL + flag_dyn * 2000ULL;
+            }
+
+            int main() {
+                // val = 0x08 (bit 3 = 1), dyn_bit = 4:
+                // a = bset(0x08, 40) -> (1<<40) | 0x08
+                // b = bclr(a, 3)     -> (1<<40) | 0x00
+                // c = binv(b, 7)     -> (1<<40) | 0x80, flag_const = 1
+                // d = bset(c, 4)     -> (1<<40) | 0x90
+                // e = binv(d, 5)     -> (1<<40) | 0xB0
+                // f = bclr(e, 6)     -> (1<<40) | 0xB0 (176), flag_dyn = 1
+                // result = 176 + 1000 + 2000 = 3176
+                return (int)manipulate_bits(0x08ULL, 4);
+            }
+        "#;
+
+        let o2 = compile(src, &CompileOptions::bare_metal(2)).unwrap();
+        let o3 = compile(src, &CompileOptions::bare_metal(3)).unwrap();
+
+        // -O0..-O2 使用移位/掩码回退，绝不发射 Zbs 指令
+        assert!(!o2.assembly.contains("bset"));
+        assert!(!o2.assembly.contains("bclr"));
+        assert!(!o2.assembly.contains("binv"));
+        assert!(!o2.assembly.contains("bext"));
+
+        // -O3 完整发射全部 8 条 Zbs 寄存器与立即数单比特指令
+        for mnem in ["bseti ", "bclri ", "binvi ", "bexti ", "bset ", "bclr ", "binv ", "bext "] {
+            assert!(
+                o3.assembly.contains(mnem),
+                "expected `{mnem}` in -O3 assembly:\n{}",
+                o3.assembly
+            );
+        }
+        assert!(o3.stats.asm_lines < o2.stats.asm_lines);
+
+        for opt in [0, 1, 2, 3] {
+            let out = compile(src, &CompileOptions::bare_metal(opt)).unwrap();
+            let vm = MiniRv64Vm::run_asm(&out.assembly);
+            assert_eq!(vm.regs[10], 3176, "Zbs bitmanip mismatch at -O{opt}");
         }
     }
 }

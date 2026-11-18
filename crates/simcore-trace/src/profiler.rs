@@ -119,7 +119,7 @@ impl SymbolTable {
         if pos == 0 {
             return None;
         }
-        let search_floor = pos.saturating_sub(16);
+        let search_floor = pos.saturating_sub(128);
         for idx in (search_floor..pos).rev() {
             let entry = &self.entries[idx];
             if entry.size == 0 {
@@ -491,7 +491,7 @@ impl ExecutionProfiler {
                     start_cycle,
                     is_trap_frame: false,
                 });
-                state.pending_call = false;
+                state.pending_call = is_call;
                 pushed_new_frame = Some(pc_sym_id);
             } else if is_call {
                 let top_sym = state.call_stack.last().map(|f| f.sym_id).unwrap_or(0);
@@ -914,7 +914,7 @@ impl ExecutionProfiler {
         svg.push_str("  <g id=\"frames\">\n");
         if total == 0 {
             svg.push_str(&format!(
-                "    <g class=\"fg-frame\" data-name=\"all\" data-x=\"{x:.2}\" data-w=\"{cw:.2}\">\n      <title>all — 0 cycles (0.0%)</title>\n      <rect x=\"{x:.2}\" y=\"{y:.2}\" width=\"{cw:.2}\" height=\"20\" rx=\"2\" fill=\"rgb(235,145,55)\"/>\n      <text class=\"fg-label\" x=\"{tx:.2}\" y=\"{ty:.2}\">all (no samples recorded)</text>\n    </g>\n",
+                "    <g class=\"fg-frame\" data-name=\"all\" data-orig-x=\"{x:.2}\" data-orig-w=\"{cw:.2}\" onmouseenter=\"showInfo(this)\" onclick=\"zoomFrame(this)\">\n      <title>all — 0 cycles (0.0%)</title>\n      <rect x=\"{x:.2}\" y=\"{y:.2}\" width=\"{cw:.2}\" height=\"20\" rx=\"2\" fill=\"rgb(235,145,55)\"/>\n      <text class=\"fg-label\" x=\"{tx:.2}\" y=\"{ty:.2}\">all (no samples recorded)</text>\n    </g>\n",
                 x = PAD_X,
                 cw = CHART_WIDTH,
                 y = bottom_frame_y,

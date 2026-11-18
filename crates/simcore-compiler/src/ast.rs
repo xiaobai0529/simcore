@@ -315,6 +315,14 @@ pub enum IntrinsicKind {
     Min,
     /// RVA23 `Zbb` 硬件最大值 `max(a, b)` (`max` / `maxu`)
     Max,
+    /// RVA23 `Zbs` 单比特置位 `bset(x, bit) -> u64` (`bset` / `bseti`)
+    Bset,
+    /// RVA23 `Zbs` 单比特清零 `bclr(x, bit) -> u64` (`bclr` / `bclri`)
+    Bclr,
+    /// RVA23 `Zbs` 单比特翻转 `binv(x, bit) -> u64` (`binv` / `binvi`)
+    Binv,
+    /// RVA23 `Zbs` 单比特提取 `bext(x, bit) -> u64` (`bext` / `bexti`)
+    Bext,
 }
 
 impl IntrinsicKind {
@@ -342,6 +350,10 @@ impl IntrinsicKind {
             "orc_b" => Some(Self::OrcB),
             "min" => Some(Self::Min),
             "max" => Some(Self::Max),
+            "bset" => Some(Self::Bset),
+            "bclr" => Some(Self::Bclr),
+            "binv" => Some(Self::Binv),
+            "bext" => Some(Self::Bext),
             _ => None,
         }
     }
@@ -370,6 +382,10 @@ impl IntrinsicKind {
             Self::OrcB => "orc_b",
             Self::Min => "min",
             Self::Max => "max",
+            Self::Bset => "bset",
+            Self::Bclr => "bclr",
+            Self::Binv => "binv",
+            Self::Bext => "bext",
         }
     }
 }

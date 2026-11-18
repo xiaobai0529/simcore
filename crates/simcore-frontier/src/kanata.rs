@@ -208,7 +208,7 @@ impl KanataExporter {
                 },
             );
         }
-        let stage_name = String::from(stage.as_str());
+        let stage_name = Self::sanitize_tab(stage.as_str());
         self.active_stage.insert((id, lane), stage_name.clone());
         self.push_event(
             cycle,
@@ -222,8 +222,8 @@ impl KanataExporter {
 
     /// Explicitly ends `stage` for instruction `id` on `lane` at `cycle` (`E` record).
     pub fn exit_stage(&mut self, cycle: u64, id: u64, lane: u32, stage: PipelineStage) {
-        let name = stage.as_str();
-        if self.active_stage.get(&(id, lane)).map(String::as_str) == Some(name) {
+        let name = Self::sanitize_tab(stage.as_str());
+        if self.active_stage.get(&(id, lane)).map(String::as_str) == Some(name.as_str()) {
             self.active_stage.remove(&(id, lane));
         }
         self.push_event(
@@ -231,7 +231,7 @@ impl KanataExporter {
             RawKanataBody::StageEnd {
                 id,
                 lane,
-                stage: String::from(name),
+                stage: name,
             },
         );
     }
@@ -810,5 +810,16 @@ mod tests {
         let parsed = parse_kanata_v0004(&log).unwrap();
         assert_eq!(parsed.retired_count, 1);
         assert!(!parsed.instructions[&id].primary_label.contains('\t'));
+
+        // Custom stage containing tabs/newlines must also be sanitized cleanly!
+        let mut exp_custom = KanataExporter::new();
+        let cid = exp_custom.begin_instruction(0, 7, 0, 0x8000_2000, "ld a0, 0(a1)");
+        let dirty_stage = PipelineStage::Custom(String::from("LSQ\twait\n1"));
+        exp_custom.enter_stage(0, cid, 0, dirty_stage.clone());
+        exp_custom.exit_stage(2, cid, 0, dirty_stage);
+        exp_custom.retire_instruction(3, cid);
+        let parsed_custom = parse_kanata_v0004(&exp_custom.export()).unwrap();
+        assert_eq!(parsed_custom.instructions[&cid].stages[0].0, "LSQ wait 1");
+        assert_eq!(parsed_custom.instructions[&cid].stages[0].2, Some(2));
     }
 }

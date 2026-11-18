@@ -1,7 +1,7 @@
 //! `simcore-frontier`: Cutting-Edge Computer Architecture & Non-Intrusive OS Observability
 //! Subsystems for the **SimCore** RISC-V Full-System Simulator.
 //!
-//! Built in 100% safe, zero-dependency Rust (`#![forbid(unsafe_code)]`), this crate brings four
+//! Built in 100% safe, zero-dependency Rust (`#![forbid(unsafe_code)]`), this crate brings five
 //! research-grade microarchitectural and systems-verification capabilities to SimCore:
 //!
 //! 1. **[`tage`] — Seznec-Inspired TAGE Championship Branch Predictor**:

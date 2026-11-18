@@ -539,6 +539,10 @@ fn eval_const_binop(op: TacBinOp, a: i64, b: i64) -> Option<i64> {
         TacBinOp::UMin => Some(ua.min(ub) as i64),
         TacBinOp::SMax => Some(a.max(b)),
         TacBinOp::UMax => Some(ua.max(ub) as i64),
+        TacBinOp::BSet => Some((ua | (1u64.wrapping_shl(sh))) as i64),
+        TacBinOp::BClr => Some((ua & !(1u64.wrapping_shl(sh))) as i64),
+        TacBinOp::BInv => Some((ua ^ (1u64.wrapping_shl(sh))) as i64),
+        TacBinOp::BExt => Some(((ua.wrapping_shr(sh)) & 1) as i64),
     }
 }
 
@@ -1618,7 +1622,15 @@ fn try_fold_li_alu_pair<'a>(
         }
     }
 
-    for (r_op, i_op) in [("sll", "slli"), ("srl", "srli"), ("sra", "srai")] {
+    for (r_op, i_op) in [
+        ("sll", "slli"),
+        ("srl", "srli"),
+        ("sra", "srai"),
+        ("bset", "bseti"),
+        ("bclr", "bclri"),
+        ("binv", "binvi"),
+        ("bext", "bexti"),
+    ] {
         if let Some((rd, rs1, rs2)) = parse_three_op_insn(next_line, r_op) {
             if (0..=63).contains(&imm) && rs2 == li_reg && rs1 != li_reg {
                 return Some((format!("{i_op} {rd}, {rs1}, {imm}"), rd));
@@ -1734,7 +1746,8 @@ fn is_scratch_dead_from(lines: &[String], start_idx: usize, reg: &str, depth: u8
             "addi" | "addiw" | "add" | "sub" | "mul" | "div" | "divu" | "rem" | "remu" | "and"
             | "andi" | "or" | "ori" | "xor" | "xori" | "sll" | "slli" | "srl" | "srli" | "sra"
             | "srai" | "slt" | "slti" | "sltu" | "sltiu" | "sh1add" | "sh2add" | "sh3add"
-            | "czero.eqz" | "czero.nez" | "min" | "minu" | "max" | "maxu" => {
+            | "czero.eqz" | "czero.nez" | "min" | "minu" | "max" | "maxu" | "bset" | "bseti"
+            | "bclr" | "bclri" | "binv" | "binvi" | "bext" | "bexti" => {
                 if ops.iter().skip(1).any(|&r| r == reg) {
                     return false;
                 }
@@ -1777,8 +1790,8 @@ fn try_retarget_dest(line: &str, old_rd: &str, new_rd: &str) -> Option<String> {
         "addi", "add", "sub", "mul", "div", "divu", "rem", "remu", "and", "andi", "or", "ori",
         "xor", "xori", "sll", "slli", "srl", "srli", "sra", "srai", "slt", "slti", "sltu",
         "sltiu", "sh1add", "sh2add", "sh3add", "czero.eqz", "czero.nez", "min", "minu", "max",
-        "maxu", "clz", "ctz", "cpop", "rev8", "orc.b", "li", "la", "ld", "lw", "lwu", "lb", "lbu",
-        "lh", "lhu",
+        "maxu", "clz", "ctz", "cpop", "rev8", "orc.b", "bset", "bseti", "bclr", "bclri", "binv",
+        "binvi", "bext", "bexti", "li", "la", "ld", "lw", "lwu", "lb", "lbu", "lh", "lhu",
     ] {
         if let Some(rest) = clean.strip_prefix(mnem) {
             if rest.starts_with(' ') || rest.starts_with('\t') {

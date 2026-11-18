@@ -3,6 +3,6 @@ name = "simcore-pipeline"
 version = "0.1.0"
 edition = "2021"
 license = "MulanPSL-2.0 OR Apache-2.0"
-description = "Cycle-accurate 5-stage & dual-issue superscalar pipeline timing engine, hardware branch predictor suite, and multi-core SMP MESI cache coherency analyzer for SimCore"
+description = "Cycle-accurate 5-stage, dual-issue, and 4-wide OoO superscalar pipeline timing engines, hardware branch predictor suite, and multi-core SMP MESI cache coherency analyzer for SimCore"
 
 [dependencies]

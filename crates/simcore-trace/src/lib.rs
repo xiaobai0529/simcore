@@ -574,6 +574,8 @@ mod tests {
         let svg = prof.render_flamegraph_svg("Empty Boot");
         assert!(svg.starts_with("<svg xmlns=\"http://www.w3.org/2000/svg\""));
         assert!(svg.contains("<title>all — 0 cycles (0.0%)</title>"));
+        assert!(svg.contains("data-orig-x=\"20.00\" data-orig-w=\"1160.00\""));
+        assert!(!svg.contains("data-x="));
         assert!(svg.ends_with("</svg>"));
     }
 
@@ -917,5 +919,78 @@ mod tests {
         inj.record_recovery(12, Some(id), "Recovered from \"quoted\" &\nmultiline log");
         let json = inj.export_json_report();
         SimpleJsonValidator::validate(&json).expect("Escaped characters must produce valid JSON");
+    }
+
+    #[test]
+    fn test_frameless_thunk_first_instruction_call_stack() {
+        let mut symtab = SymbolTable::new();
+        symtab.add_symbol(0x8000_0000, 0x40, "main");
+        symtab.add_symbol(0x8000_1000, 0x20, "thunk_wrapper");
+        symtab.add_symbol(0x8000_2000, 0x40, "leaf_worker");
+
+        let mut prof = ExecutionProfiler::new(symtab);
+        prof.on_step(0, 0x8000_0000, 1, false, false, 10); // main prologue
+        prof.on_step(0, 0x8000_0004, 1, true, false, 4); // jal thunk_wrapper
+        // Frameless wrapper whose VERY FIRST instruction at 0x8000_1000 is `jal leaf_worker`!
+        prof.on_step(0, 0x8000_1000, 1, true, false, 4);
+        prof.on_step(0, 0x8000_2000, 1, false, false, 20); // leaf_worker body
+        prof.on_step(0, 0x8000_2004, 1, false, true, 4); // ret from leaf_worker -> thunk_wrapper
+        prof.on_step(0, 0x8000_1004, 1, false, true, 4); // ret from thunk_wrapper -> main
+        prof.on_step(0, 0x8000_0008, 1, false, false, 6); // back in main!
+
+        assert_eq!(prof.total_cycles(), 52);
+        let hotspots = prof.hotspot_report(10);
+        let main_h = hotspots.iter().find(|h| h.symbol == "main").unwrap();
+        let thunk_h = hotspots
+            .iter()
+            .find(|h| h.symbol == "thunk_wrapper")
+            .unwrap();
+        let leaf_h = hotspots
+            .iter()
+            .find(|h| h.symbol == "leaf_worker")
+            .unwrap();
+
+        assert_eq!(leaf_h.self_cycles, 24);
+        assert_eq!(leaf_h.inclusive_cycles, 24);
+        assert_eq!(thunk_h.self_cycles, 8);
+        assert_eq!(thunk_h.inclusive_cycles, 32);
+        assert_eq!(main_h.self_cycles, 20);
+        assert_eq!(main_h.inclusive_cycles, 52);
+
+        let svg = prof.render_flamegraph_svg("Thunk Test");
+        assert!(svg.contains("<title>thunk_wrapper — 32 cycles (61.5%)</title>"));
+        assert!(svg.contains("<title>leaf_worker — 24 cycles (46.2%)</title>"));
+    }
+
+    #[test]
+    fn test_symbol_table_many_local_zero_size_labels() {
+        let mut symtab = SymbolTable::new();
+        symtab.add_symbol(0x8000_4000, 0x400, "big_dispatch_loop");
+        for i in 1..=64u64 {
+            symtab.add_symbol(0x8000_4000 + i * 4, 0, format!(".LBB0_{}", i));
+        }
+        // PC after 64 zero-size local labels still resolves to enclosing `big_dispatch_loop`!
+        assert_eq!(
+            symtab.resolve(0x8000_4202),
+            "big_dispatch_loop+0x202"
+        );
+    }
+
+    #[test]
+    fn test_post_rewind_snapshot_prunes_stale_steps_and_traps() {
+        let mut log = TimeTravelLog::new(8, 100);
+        let dram = [0u8; DRAM_PAGE_SIZE];
+
+        log.record_snapshot(100, 100, vec![HartSnapshot::new(0, 0x8000_0000, 1)], vec![], &dram);
+        log.record_step(150, 0, 0x8000_dead);
+        log.record_trap(170, 0, 0x8000_beef, 15, false);
+        assert_eq!(log.current_instret(), 170);
+
+        // Rewind to 120 (which is >= last snapshot 100, but < current_instret 170) and take a snapshot
+        log.record_snapshot(120, 120, vec![HartSnapshot::new(0, 0x8000_0020, 1)], vec![], &dram);
+
+        assert_eq!(log.current_instret(), 120);
+        assert!(log.trap_history().is_empty());
+        assert_eq!(log.reverse_to_pc_before(0x8000_dead, 200), None);
     }
 }

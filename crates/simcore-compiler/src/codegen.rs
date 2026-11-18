@@ -166,17 +166,19 @@ fn collect_operand_vregs(ins: &TacInstr, set: &mut BTreeSet<VReg>) {
 struct FuncEmitter<'a> {
     func: &'a TacFunc,
     frame: FrameLayout,
+    opt_level: u8,
     out: String,
     epilogue_label: String,
 }
 
 impl<'a> FuncEmitter<'a> {
-    fn new(func: &'a TacFunc) -> Self {
+    fn new(func: &'a TacFunc, opt_level: u8) -> Self {
         let frame = FrameLayout::compute(func);
         let epilogue_label = format!(".L_{}_epilogue", func.name);
         Self {
             func,
             frame,
+            opt_level,
             out: String::new(),
             epilogue_label,
         }
@@ -390,6 +392,87 @@ impl<'a> FuncEmitter<'a> {
                 }
                 self.store_vreg("t0", *dst);
             }
+            TacInstr::BinOp {
+                dst,
+                op: op @ (TacBinOp::BSet | TacBinOp::BClr | TacBinOp::BInv | TacBinOp::BExt),
+                lhs,
+                rhs,
+            } => {
+                self.load_operand(*lhs, "t0");
+                if self.opt_level >= 3 {
+                    if let Operand::Const(c) = *rhs {
+                        let sh = c & 63;
+                        let mnem = match op {
+                            TacBinOp::BSet => "bseti",
+                            TacBinOp::BClr => "bclri",
+                            TacBinOp::BInv => "binvi",
+                            TacBinOp::BExt => "bexti",
+                            _ => unreachable!(),
+                        };
+                        self.emit_line(format!("{mnem} t0, t0, {sh}"));
+                    } else {
+                        self.load_operand(*rhs, "t1");
+                        let mnem = match op {
+                            TacBinOp::BSet => "bset",
+                            TacBinOp::BClr => "bclr",
+                            TacBinOp::BInv => "binv",
+                            TacBinOp::BExt => "bext",
+                            _ => unreachable!(),
+                        };
+                        self.emit_line(format!("{mnem} t0, t0, t1"));
+                    }
+                } else if let Operand::Const(c) = *rhs {
+                    let sh = (c & 63) as u32;
+                    let mask = (1u64 << sh) as i64;
+                    match op {
+                        TacBinOp::BSet => {
+                            self.emit_line(format!("li t1, {}", format_imm(mask)));
+                            self.emit_line("or t0, t0, t1");
+                        }
+                        TacBinOp::BClr => {
+                            self.emit_line(format!("li t1, {}", format_imm(!mask)));
+                            self.emit_line("and t0, t0, t1");
+                        }
+                        TacBinOp::BInv => {
+                            self.emit_line(format!("li t1, {}", format_imm(mask)));
+                            self.emit_line("xor t0, t0, t1");
+                        }
+                        TacBinOp::BExt => {
+                            if sh > 0 {
+                                self.emit_line(format!("srli t0, t0, {sh}"));
+                            }
+                            self.emit_line("andi t0, t0, 1");
+                        }
+                        _ => unreachable!(),
+                    }
+                } else {
+                    self.load_operand(*rhs, "t1");
+                    match op {
+                        TacBinOp::BSet => {
+                            self.emit_line("li t2, 1");
+                            self.emit_line("sll t1, t2, t1");
+                            self.emit_line("or t0, t0, t1");
+                        }
+                        TacBinOp::BClr => {
+                            self.emit_line("li t2, 1");
+                            self.emit_line("sll t1, t2, t1");
+                            self.emit_line("xori t1, t1, -1");
+                            self.emit_line("and t0, t0, t1");
+                        }
+                        TacBinOp::BInv => {
+                            self.emit_line("li t2, 1");
+                            self.emit_line("sll t1, t2, t1");
+                            self.emit_line("xor t0, t0, t1");
+                        }
+                        TacBinOp::BExt => {
+                            self.emit_line("srl t0, t0, t1");
+                            self.emit_line("andi t0, t0, 1");
+                        }
+                        _ => unreachable!(),
+                    }
+                }
+                self.store_vreg("t0", *dst);
+            }
             TacInstr::BinOp { dst, op, lhs, rhs } => {
                 self.load_operand(*lhs, "t0");
                 self.load_operand(*rhs, "t1");
@@ -439,6 +522,9 @@ impl<'a> FuncEmitter<'a> {
                     TacBinOp::UMin => self.emit_line("minu t0, t0, t1"),
                     TacBinOp::SMax => self.emit_line("max t0, t0, t1"),
                     TacBinOp::UMax => self.emit_line("maxu t0, t0, t1"),
+                    TacBinOp::BSet | TacBinOp::BClr | TacBinOp::BInv | TacBinOp::BExt => {
+                        unreachable!("handled by dedicated Zbs arm")
+                    }
                 }
                 self.store_vreg("t0", *dst);
             }
@@ -682,17 +768,32 @@ fn escape_asciz(s: &str) -> String {
             '\\' => out.push_str("\\\\"),
             '"' => out.push_str("\\\""),
             c if c.is_ascii_graphic() || c == ' ' => out.push(c),
-            c => out.push_str(&format!("\\x{:02x}", c as u32)),
+            // 保留词法阶段通过 `\x80`..`\xff` 注入的单字节转义
+            c if (c as u32) <= 0xFF => out.push_str(&format!("\\x{:02x}", c as u32)),
+            // 对 `> U+00FF` 的多字节 Unicode 字符（如中文）逐 UTF-8 字节输出 `\xHH`
+            c => {
+                let mut utf8_buf = [0u8; 4];
+                for &b in c.encode_utf8(&mut utf8_buf).as_bytes() {
+                    out.push_str(&format!("\\x{b:02x}"));
+                }
+            }
         }
     }
     out
 }
 
-/// 将 `TacProgram` 生成完整 RV64IMAC 汇编程序，并在 `opts.opt_level >= 1` 时执行汇编级窥孔优化。
+/// 将 `TacProgram` 生成完整 RV64GCB / RVA23 汇编程序，并在 `opts.opt_level >= 1` 时执行汇编级窥孔优化。
 /// Emit complete RV64 assembly from `program` according to `opts`.
 pub fn emit_rv64_asm(program: &TacProgram, opts: &CompileOptions) -> Result<String, CompileError> {
     let mut asm = String::new();
-    asm.push_str("# Generated by SimCore SysC Optimizing Cross-Compiler (RV64IMAC)\n");
+    let target_tag = if opts.opt_level >= 3 {
+        "RV64GCB / RVA23"
+    } else {
+        "RV64IMAC"
+    };
+    asm.push_str(&format!(
+        "# Generated by SimCore SysC Optimizing Cross-Compiler ({target_tag})\n"
+    ));
 
     if opts.emit_boot_header {
         let sp_top = if opts.stack_top == 0 {
@@ -715,7 +816,7 @@ pub fn emit_rv64_asm(program: &TacProgram, opts: &CompileOptions) -> Result<Stri
         if idx > 0 {
             asm.push('\n');
         }
-        let fn_asm = FuncEmitter::new(func).emit_function()?;
+        let fn_asm = FuncEmitter::new(func, opts.opt_level).emit_function()?;
         asm.push_str(&fn_asm);
     }
 

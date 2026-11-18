@@ -3,6 +3,6 @@ name = "simcore-compiler"
 version = "0.1.0"
 edition = "2021"
 license = "MulanPSL-2.0 OR Apache-2.0"
-description = "SysC: Self-contained optimizing Systems C-Subset to RV64IMAC cross-compiler for SimCore RISC-V OS simulator"
+description = "SysC: Self-contained optimizing Systems C-Subset to RV64IMAC / RVA23 (Zba/Zbb/Zbs/Zicond) cross-compiler for SimCore OS simulator"
 
 [dependencies]

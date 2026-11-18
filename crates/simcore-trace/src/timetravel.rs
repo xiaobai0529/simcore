@@ -332,7 +332,12 @@ impl TimeTravelLog {
     }
 
     fn push_snapshot_internal(&mut self, snapshot: MachineSnapshot) {
-        if self.snapshots.last().is_some_and(|last| snapshot.instret < last.instret) {
+        if snapshot.instret < self.current_instret
+            || self
+                .snapshots
+                .last()
+                .is_some_and(|last| snapshot.instret < last.instret)
+        {
             self.truncate_after(snapshot.instret);
         }
         self.current_instret = snapshot.instret;
