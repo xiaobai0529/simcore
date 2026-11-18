@@ -1,52 +1,30 @@
-# 阶段十一过程记录：全栈九模块 CLI/HTTP/GDB 集成、八阶实验 DiffTest 锁步验证与性能基准收官
+# 开发记录五：统一 CLI/Web/GDB 服务集成与中断时间片活锁调优
 
-- **阶段编号**：Stage 11
 - **所属项目**：SimCore — 面向操作系统教学与全栈微架构剖析的 RISC-V 多核全系统模拟器
 - **参赛队伍**：复旦大学 `SimCore`（`T2026102469913154`）
 - **文档许可**：CC-BY-SA 4.0（详见根目录 `LICENSE-DOCS`）
 
 ---
 
-## 1. 阶段收官目标
+## 1. 统一命令行门户与双模调试服务（`simcore-cli`）
 
-在九大底层与高阶核心模块研发完备的基础上，本阶段完成了全工作空间顶层集成、统一命令行与双模调试服务器落地、全量实验端到端锁步验证及文档体系收官：
-
-1. 建立统一的 9-Crate Cargo 工作空间（根 `Cargo.toml` 与 `.cargo/config.toml`），确保零外部第三方依赖、全仓 `#![forbid(unsafe_code)]` 且零编译/文档警告；
-2. 完成 **`crates/simcore-cli`** 统一门户开发：整合 `run`、`cc`（SysC 编译）、`asm`、`disasm`、`lab`（含 `--verify-all --difftest`）、`bench`、`gdb`（含 `$bs`/`$bc` 逆向执行扩展）与 `serve`（17 个 RESTful JSON/SVG/Perfetto/Kanata 端点）；
-3. 完成 **`web/`（SimCore Studio）** 旗舰级升级：新增时间旅行逆向控制栏与多核 Hart 切换器、SysC 在线 `-O0/-O1/-O2` 编译与 TAC IR 优化对比视图、流水线瀑布流与 TAGE/RPT/MESI/DiffTest 前沿微架构仪表盘、内嵌交互式 SVG 火焰图预览与标准轨迹下载；
-4. 完成全套技术设计方案、八阶实验教学指导书、openEuler 24.03 LTS 深度适配手册与现场答辩演示指南。
+我们将分散的编译器、汇编器、多核模拟核、时间旅行日志与前沿微架构剖析器整合进单一可执行程序 `simcore`，提供：
+- **命令行批处理与评测**：`run`、`cc`、`asm`、`disasm`、`lab --verify-all --difftest`、`bench`；
+- **内置零依赖 HTTP Studio 服务（`serve`）**：基于 `std::net::TcpListener` 暴露 `/api/state`、`/api/step_back`、`/api/compile_sysc`、`/api/pagetable`、`/api/microarch` 及 SVG/Perfetto/Kanata 轨迹导出接口，并通过本地回环端口集成测试校验前后端 JSON 字段契约；
+- **GDB Remote Serial Protocol 调试桩（`gdb`）**：除标准寄存器/内存读写与断点报文外，额外实现 `$bs`（逆向单步）与 `$bc`（逆向连续执行至断点/异常）报文，直接复用底层 4KB 脏页时间旅行引擎。
 
 ---
 
-## 2. 端到端集成调试纪实：中断处理开销与时钟量子调优
+## 2. 全系统联调排障：串口中断服务耗时与时钟间隔活锁
 
-在首次运行跨九模块全链路端到端验证命令 `simcore lab --verify-all --difftest` 时，8 个实验中有 6 个（`lab1`、`lab3`、`lab5`、`lab6`、`lab7`、`lab8`）一次性零分叉通过，同时真实全系统周期级仿真精准暴露了 `lab2` 与 `lab4` 中硬编码过短时钟间隔导致的异步中断活锁现象：
+在首次使用 `simcore lab --verify-all --difftest` 对全部教学内核执行全系统周期级联调时，我们发现并解决了两处贴近真实操作系统硬件调优的定时参数问题：
 
-1. **`lab2_trap_timer` 时钟中断合并问题**：
-   - *根因剖析*：初始 `TIMER_INTERVAL` 设为 `32` 周期，而 S 态中断处理函数在关中断（`sstatus.SIE = 0`）期间通过轮询串口输出提示字符串需约 `510` 周期。这导致 M 态 CLINT 定时器在第一次 S 态处理尚未返回前连续触发后续两次比较匹配，两次挂起信号在 `mip.SSIP` 单比特寄存器上发生合并（Coalescing），最终仅计数 2 次便停止。
-   - *解决措施*：根据串口输出真实指令周期预算，将 `TIMER_INTERVAL` 调整为合理的 `1200` 周期，3 次周期性时钟中断与 S 态 `ecall` 陷入恢复全部精确触发。
-2. **`lab4_preempt_sched` 抢占时间片活锁问题**：
-   - *根因剖析*：M 态时钟中继叠加 S 态 272 字节完整 `TRAPFRAME` 保存、任务控制块 `swtch` 切换及寄存器恢复共消耗约 `145` 周期，超出初始设定的 `PREEMPT_QUANTUM = 120`，导致每次 `sret` 返回用户态瞬间再次触发抢占中断，用户态有效推进指令数为 0。
-   - *解决措施*：将抢占时间片调整为 `PREEMPT_QUANTUM = 600` 周期，使抢占式时钟调度与 `SYS_YIELD`/`SYS_WRITE`/`SYS_EXIT` 系统调用协同平稳运转。
+### 2.1 `Lab 2` 时钟中断挂起位合并（Interrupt Coalescing）
+- **现象**：实验预期触发 3 次监管态时钟中断后退出，实际运行却停留在第 2 次滴答后挂起。
+- **原因分析**：最初实验代码中将 `TIMER_INTERVAL` 设为 `32` 周期，而 S 态中断处理函数在关中断（`sstatus.SIE = 0`）状态下调用 `uart_puts` 输出一行日志需要约 `510` 周期。在第 1 次中断尚未打印完返回时，M 态定时器已先后到达 `+32` 与 `+64` 两次阈值，两次转发置位 `mip.SSIP` 在单比特挂起位上合并为一次，导致总计数少了一次。
+- **修正**：结合真实指令周期开销将 `TIMER_INTERVAL` 调整为 `1200` 周期，三次时钟中断与 S 态 `ecall` 全部准确触发。
 
-修复后重新运行 `cargo run --release -p simcore-cli -- lab --verify-all --difftest`：**全部 8/8 阶实验 100% 通过，累计完成 `69,960` 次退休指令级 `DiffTest` 黄金锁步比对（零单比特偏差）**。
-
----
-
-## 3. Release 实测性能与微架构基准数据摘要
-
-基于 `simcore bench` 与 `packaging/openeuler/run_benchmarks.py` 自动化脚本采集的真实 Release 评测结果验证了各项核心设计的量化收益：
-
-- **SoftTLB（`uITLB` + `uDTLB`）与基本块译码缓存耦合快路径加速**：在包含完整 Sv39 三级页表权限与 A/D 位维护的全系统 S 态内核负载下，耦合快路径命中率达 **`99.97%`**，实测全系统模拟吞吐率从无缓存黄金参考路径的 `22.53 MIPS` 跃升至 **`309.50 MIPS`（`13.74x` 加速比）**，且与无缓存黄金路径保持比特级一致；
-- **Seznec TAGE vs Bimodal 分支预测对比**：在嵌套与相关控制流负载下，TAGE（`L = [4, 12, 32, 96]`）预测准确率达 **`97.78%`**，MPKI 低至 **`4.60`**，驱动超标量流水线 IPC 提升至 **`1.160`**；
-- **SysC 编译器 `-O2` 多遍优化收益**：相比 `-O0` 基线，三地址码（TAC IR）指令数消减 **`8.8%`**，目标机器码体积缩减 **`22.8%`**，实际全系统运行周期减少 **`25.9%`**；
-- **Chen & Baer RPT 硬件预取与多核 MESI 侦听**：在步长访存负载上 RPT 预取准确率达 **`98.86%`**、缺失覆盖率达 **`97.75%`**；4 核 SMP MESI 侦听一致性模型精确捕获共享行无效化与伪共享乒乓事件；
-- **4KiB 脏页增量时间旅行压缩率**：相比全量 16MiB 物理内存转储，稀疏脏页快照实现 **`743.2x`** 空间压缩率（节省 **`99.87%`** 宿主内存），支持回环 TCP GDB RSP `$bs`/`$bc` 与 Web 端毫秒级逆向回退。
-
----
-
-## 4. 全仓质量门禁与开源合规终检
-
-- **编译与测试门禁**：`cargo check --workspace --all-targets`、`cargo test --workspace`、`cargo doc --workspace --no-deps` 在 `-D warnings` 严格模式下全部零警告通过（含回环 HTTP 17 端点契约测试与回环 GDB RSP 逆向调试集成测试）；
-- **前端离线隔离门禁**：`node --check web/app.js` 零错误，152 处 DOM 引用全部对齐，零外部 CDN 链接；
-- **隐私与许可证门禁**：全仓受控文件通过敏感信息扫描，确认零个人隐私泄露，代码（`MulanPSL-2.0 / Apache-2.0`）与文档（`CC-BY-SA 4.0`）许可证完备。
+### 2.2 `Lab 4` 抢占式调度时间片过短导致用户态零进展活锁
+- **现象**：多任务调度内核不断进入时钟中断但用户态任务进度停滞。
+- **原因分析**：M 态时钟转发加上 S 态保存恢复 272 字节 `TRAPFRAME` 及执行 `swtch` 上下文切换共需约 `145` 周期，大于初设的 `PREEMPT_QUANTUM = 120` 周期。每次 `sret` 刚回到 U 态前下一轮抢占中断已挂起，用户态指令一条都来不及退休又再次陷入内核。
+- **修正**：将抢占时间片调整为 `PREEMPT_QUANTUM = 600` 周期，使三个并发用户任务在时钟抢占与主动 `sys_yield`/`sys_write` 之间平稳交替运行直至正常退出。

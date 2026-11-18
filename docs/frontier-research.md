@@ -43,16 +43,16 @@
 ```mermaid
 flowchart TB
     subgraph Guest["未修改的 RISC-V Guest OS / 内核实验负载"]
-        EXEC["指令退休与访存事件流<br/>(PC / GPR / CSR / Effective Addr / Pipeline Lifecycle)"]
+        EXEC["指令退休与访存事件流\n(PC / GPR / CSR / Effective Addr / Pipeline Lifecycle)"]
     end
 
     subgraph Frontier["crates/simcore-frontier 五大前沿引擎"]
-        TAGE["1. Seznec TAGE 分支预测器<br/>Bimodal T0 + 4 几何历史表 L=[4,12,32,96]<br/>循环移位折叠哈希 + 3b ctr + 2b u 老化"]
-        RPT["2. Chen & Baer RPT 硬件预取器<br/>PC 索引四状态机 (Init/Transient/Steady/NoPred)<br/>多预取度 Stride + 准确率/覆盖率/缓存污染量化"]
-        DIFF["3. XiangShan/NEMU 风格 DiffTest<br/>逐退休指令锁步比对 ArchStateFrame<br/>指令环形缓冲回溯 + 单比特偏差诊断报告"]
-        PROBE["4a. SimProbe 安全探针虚拟机<br/>静态栈深度与有界步数验证<br/>CounterMap + 64 桶 Log2 延迟直方图"]
-        KANATA["4b. Kanata v0004 流水线追踪器<br/>IF/ID/EX/MEM/WB 阶段与 Stall/Flush 标注<br/>兼容开源 Konata 超标量可视化器"]
-        ROOF["5. Berkeley Roofline 瓶颈剖析器<br/>L1/L2/DRAM 带宽屋顶与脊点计算<br/>五维瓶颈分类 + 独立双对数 SVG 绘图"]
+        TAGE["1. Seznec TAGE 分支预测器\nBimodal T0 + 4 几何历史表 L=[4,12,32,96]\n循环移位折叠哈希 + 3b ctr + 2b u 老化"]
+        RPT["2. Chen & Baer RPT 硬件预取器\nPC 索引四状态机 (Init/Transient/Steady/NoPred)\n多预取度 Stride + 准确率/覆盖率/缓存污染量化"]
+        DIFF["3. XiangShan/NEMU 风格 DiffTest\n逐退休指令锁步比对 ArchStateFrame\n指令环形缓冲回溯 + 单比特偏差诊断报告"]
+        PROBE["4a. SimProbe 安全探针虚拟机\n静态栈深度与有界步数验证\nCounterMap + 64 桶 Log2 延迟直方图"]
+        KANATA["4b. Kanata v0004 流水线追踪器\nIF/ID/EX/MEM/WB 阶段与 Stall/Flush 标注\n兼容开源 Konata 超标量可视化器"]
+        ROOF["5. Berkeley Roofline 瓶颈剖析器\nL1/L2/DRAM 带宽屋顶与脊点计算\n五维瓶颈分类 + 独立双对数 SVG 绘图"]
     end
 
     EXEC --> TAGE
@@ -93,15 +93,15 @@ $$C' = \Big( ((C \ll 1) \mid b_{\text{in}}) \oplus \big(((C \ll 1) \gg W) \mathb
 
 ```mermaid
 stateDiagram-v2
-    [*] --> Init : 首次遇到访存 PC<br/>prev_addr = addr, stride = 0
-    Init --> Transient : delta != stride<br/>stride = delta
-    Init --> Steady : delta == stride (stride != 0)<br/>发射预取 addr + d * stride
-    Transient --> Steady : delta == stride (stride != 0)<br/>确认稳定步长，发射预取
-    Transient --> NoPred : delta != stride<br/>stride = delta
-    Steady --> Steady : delta == stride<br/>维持稳定步长，持续预取
-    Steady --> Init : delta != stride<br/>保留旧 stride（容忍二维数组换行跳变）
-    NoPred --> Transient : delta == stride (stride != 0)<br/>步长重现，恢复观察
-    NoPred --> NoPred : delta != stride<br/>stride = delta（抑制非规则流误预取）
+    [*] --> Init : 首次遇到访存 PC (prev_addr = addr, stride = 0)
+    Init --> Transient : delta != stride, 更新 stride = delta
+    Init --> Steady : delta == stride 且非零, 发射预取 addr + d * stride
+    Transient --> Steady : delta == stride 且非零, 确认稳定步长并发射预取
+    Transient --> NoPred : delta != stride, 更新 stride = delta
+    Steady --> Steady : delta == stride, 维持稳定步长持续预取
+    Steady --> Init : delta != stride, 保留旧 stride 容忍换行跳变
+    NoPred --> Transient : delta == stride 且非零, 步长重现恢复观察
+    NoPred --> NoPred : delta != stride, 更新 stride 抑制误预取
 ```
 
 #### （1）四状态转换在嵌套循环中的微架构优势
@@ -190,21 +190,21 @@ $$P_{\text{bound}}^{(m)}(I) = \min\!\big(\pi_{\text{peak}},\ B_{m} \cdot I\big),
 ```mermaid
 flowchart LR
     subgraph ISA_Compiler["RVA23 编译与指令集层"]
-        ZBA["Zba 地址生成扩展<br/>(sh1add / sh2add / sh3add)"]
-        ZBB["Zbb 基础位操作扩展<br/>(clz / ctz / cpop / rev8 / min / max)"]
-        ZICOND["Zicond 无分支条件操作<br/>(czero.eqz / czero.nez)"]
-        SSTC["Sstc 监管态定时器比较<br/>(stimecmp 直通触发 STIP)"]
+        ZBA["Zba 地址生成扩展\n(sh1add / sh2add / sh3add)"]
+        ZBB["Zbb + Zbs 位操作扩展\n(clz / ctz / cpop / rev8 / bset / bext)"]
+        ZICOND["Zicond 无分支条件操作\n(czero.eqz / czero.nez)"]
+        SSTC["Sstc 监管态定时器比较\n(stimecmp 直通触发 STIP)"]
     end
 
     subgraph Frontend["超标量前端与融合译码"]
-        FUSION["宏操作融合 Macro-Op Fusion<br/>(lui+addi / auipc+jalr / slli+add)"]
-        TAGE2["Seznec TAGE 几何历史预测<br/>消除长相关控制流冲刷"]
+        FUSION["宏操作融合 Macro-Op Fusion\n(lui+addi / auipc+addi / slli+add)"]
+        TAGE2["Seznec TAGE 几何历史预测\n消除长相关控制流冲刷"]
     end
 
     subgraph Backend_OoO["4-Wide 乱序超标量后端 (OoO)"]
-        RENAME["RAT + PRF 物理寄存器重命名<br/>消除 WAR / WAW 假相关"]
-        ROB_IQ["动态发射队列 IQ + 顺序提交 ROB<br/>精确异常与高指令级并行度"]
-        LSQ_STLF["LSQ 存储到加载转发 (STLF)<br/>1 周期旁路命中在途 Store 数据"]
+        RENAME["RAT + PRF 物理寄存器重命名\n消除 WAR / WAW 假相关"]
+        ROB_IQ["动态发射队列 IQ + 顺序提交 ROB\n精确异常与高指令级并行度"]
+        LSQ_STLF["LSQ 存储到加载转发 (STLF)\n1 周期旁路命中在途 Store 数据"]
     end
 
     ZBA --> FUSION

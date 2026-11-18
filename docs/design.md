@@ -8,53 +8,58 @@
 
 ## 目录
 
-1. [总体设计哲学与九大 Crate 依赖拓扑](#1-总体设计哲学与九大-crate-依赖拓扑)
+1. [总体设计原则、工程取舍与十大 Crate 依赖拓扑](#1-总体设计原则工程取舍与十大-crate-依赖拓扑)
 2. [全系统物理内存映射与外设互连总线 (`simcore-hw`)](#2-全系统物理内存映射与外设互连总线-simcore-hw)
-3. [RV64IMAC+RVC 指令集架构与立即数不变量 (`simcore-isa`)](#3-rv64imacrvc-指令集架构与立即数不变量-simcore-isa)
+3. [RV64IMAC + B + Zicond + RVC 指令集架构与立即数不变量 (`simcore-isa`)](#3-rv64imac--b--zicond--rvc-指令集架构与立即数不变量-simcore-isa)
 4. [双遍汇编器与双向 ELF64 符号工具链 (`simcore-asm`)](#4-双遍汇编器与双向-elf64-符号工具链-simcore-asm)
 5. [SysC 系统级优化交叉编译器设计 (`simcore-compiler`)](#5-sysc-系统级优化交叉编译器设计-simcore-compiler)
-6. [多核 SMP 特权级引擎、SimSBI 与 Sv39 虚存内省 (`simcore-core`)](#6-多核-smp-特权级引擎simsbi-与-sv39-虚存内省-simcore-core)
+6. [多核 SMP 特权级引擎、SimSBI 与 Sv39/Sv48 虚存内省 (`simcore-core`)](#6-多核-smp-特权级引擎simsbi-与-sv39sv48-虚存内省-simcore-core)
 7. [SMP 安全基本块译码缓存 (`DecodeCache`) 一致性协议](#7-smp-安全基本块译码缓存-decodecache-一致性协议)
-8. [超标量流水线冒险方程与多核 MESI 侦听一致性 (`simcore-pipeline`)](#8-超标量流水线冒险方程与多核-mesi-侦听一致性-simcore-pipeline)
-9. [前沿微架构预测/预取、DiffTest 与 SimProbe 校验器 (`simcore-frontier`)](#9-前沿微架构预测预取difftest-与-simprobe-校验器-simcore-frontier)
+8. [乱序超标量流水线冒险方程与多核 MESI 侦听一致性 (`simcore-pipeline`)](#8-乱序超标量流水线冒险方程与多核-mesi-侦听一致性-simcore-pipeline)
+9. [微架构预测/预取、DiffTest/Fuzz 与 SimProbe 校验器 (`simcore-frontier` & `simcore-fuzz`)](#9-微架构预测预取difftestfuzz-与-simprobe-校验器-simcore-frontier--simcore-fuzz)
 10. [4KB 脏页增量时间旅行、火焰图与硬件故障注入 (`simcore-trace`)](#10-4kb-脏页增量时间旅行火焰图与硬件故障注入-simcore-trace)
-11. [统一协同会话、GDB RSP 逆向调试与 Studio HTTP 协议 (`simcore-cli` & `web`)](#11-统一协同会话gdb-rsp-逆向调试与-studio-http-协议-simcore-cli--web)
-12. [关键硬件外设 MMIO 寄存器级规范详解](#12-关键硬件外设-mmio-寄存器级规范详解)
-13. [Sv39 虚拟内存位域结构与权限判定矩阵](#13-sv39-虚拟内存位域结构与权限判定矩阵)
+11. [统一协同会话、GDB RSP 逆向调试与 Studio/TUI 协议 (`simcore-cli` & `web`)](#11-统一协同会话gdb-rsp-逆向调试与-studiotui-协议-simcore-cli--web)
+12. [关键硬件外设 MMIO 与 PMP 寄存器规范详解](#12-关键硬件外设-mmio-与-pmp-寄存器规范详解)
+13. [Sv39 与 Sv48 虚拟内存位域结构及权限判定矩阵](#13-sv39-与-sv48-虚拟内存位域结构及权限判定矩阵)
 14. [SysC 文法、TAC IR、SimProbe 字节码与 Kanata 协议规范](#14-sysc-文法tac-irsimprobe-字节码与-kanata-协议规范)
-15. [九大 Crate 源码模块清单与工程质量验证矩阵](#15-九大-crate-源码模块清单与工程质量验证矩阵)
+15. [十大 Crate 源码模块清单与工程验证矩阵](#15-十大-crate-源码模块清单与工程验证矩阵)
 
 ---
 
-## 1. 总体设计哲学与九大 Crate 依赖拓扑
+## 1. 总体设计原则、工程取舍与十大 Crate 依赖拓扑
 
-### 1.1 四大核心工程原则
+### 1.1 核心工程原则与范围取舍
 
-SimCore 在架构设计之初确立了四项严格的软件工程约束，以确保系统在教学可读性、内核级正确性、微架构深度与国产开源操作系统部署体验上达到统一：
+SimCore 在架构设计阶段明确了以下工程约束与适用边界：
 
-1. **100% 纯安全 Rust 与内存安全硬约束**：工作空间全部 9 个 Crate 顶层均强制声明 `#![forbid(unsafe_code)]`，彻底杜绝裸指针解引用、悬垂引用、缓冲区越界与未定义行为（UB）。在模拟客户机任意恶意/错误页表、非法指令流与越界 DMA 描述符时，宿主机模拟器进程绝对不会发生段错误（Segmentation Fault）。
-2. **零外部第三方依赖（Zero External Crates）**：全仓 `Cargo.toml` 除工作空间内部路径依赖外，第三方依赖数量严格为 **0**。词法/语法分析器、ELF64 编解码器、大端序设备树（FDT v17）生成器、SVG 矢量火焰图渲染器、RFC 8259 JSON 序列化器、HTTP/1.1 服务端与 GDB RSP 协议栈均基于 Rust 标准库 `std` 原生构建，原生满足 openEuler EulerMaker / OBS 断网构建沙箱要求。
-3. **快路径性能与黄金模型可验证性解耦**：引入直接映射基本块译码缓存（`DecodeCache`）提升模拟器解释吞吐率，同时内置香山（XiangShan）/ NEMU 风格的 `DiffTestEngine`，支持在每条退休指令边界对快路径被测机（DUT）与无缓存黄金解释器（REF）执行完整架构状态帧锁步比对。
-4. **零侵入白盒可观测性（Zero-Intrusion Introspection）**：所有剖析与内省接口（`peek_bytes`、`inspect_sv39_page_table`、`SimProbeVm`、`ExecutionProfiler`）均通过宿主侧旁路通道读取状态，绝不污染客户机寄存器、TLB 命中统计、缓存替换状态或硬件页表项 `A/D` 标志位。
+1. **纯安全 Rust 与内存安全边界**：工作空间全部 10 个 Crate 入口均声明 `#![forbid(unsafe_code)]`，利用切片边界检查与所有权机制避免裸指针解引用、缓冲区越界及未定义行为（UB）。在模拟客户机错误页表、非法指令流与越界 DMA 描述符时，宿主机模拟器保持受控的异常返回而不会产生段错误。
+2. **零外部第三方依赖（Zero External Crates）**：全仓 `Cargo.toml` 除工作空间内部路径依赖外无外部依赖。词法/语法分析器、ELF64 编解码器、大端序设备树（FDT v17）生成器、SVG 火焰图/Roofline 渲染器、JSON 序列化器、HTTP/1.1 服务端、ANSI TUI 与 GDB RSP 协议栈均基于标准库 `std` 实现，满足 openEuler EulerMaker / OBS 离线构建要求。相应取舍是 HTTP、ELF 与 TUI 仅覆盖教学与调试所需的标准子集。
+3. **快路径吞吐与参考模型锁步解耦**：通过耦合式 `SoftTLB (uITLB/uDTLB)` 与宏指令融合超循环提升模拟吞吐率，同时内置香山/NEMU 风格的 `DiffTestEngine` 与受约束随机差分模糊测试器 `simcore-fuzz`，在指令提交边界对快路径被测机（DUT）与禁用快路径的多级 PTW 参考机（REF）执行完整状态帧锁步校验。
+4. **无副作用白盒观测与建模边界**：内省接口（`peek_bytes`、`inspect_sv39_page_table`、`SimProbeVm`、`ExecutionProfiler`）通过宿主侧只读通道提取状态，不改动客户机寄存器、TLB 计数或硬件页表项 `A/D` 标志位。当前 ISA 聚焦系统内核核心整数与位操作扩展（`RV64IMAC + B + Zicond`），暂不包含浮点扩展（`F/D`）。
 
-### 1.2 九大 Crate 严格有向无环图（DAG）分层拓扑
+### 1.2 十大 Crate 有向无环图（DAG）分层拓扑
 
 ```mermaid
 flowchart BT
-    ISA["simcore-isa (Layer 0: 指令集 AST / RVC 展开 / 编解码 / CSR 与 Trap 规范)"]
-    HW["simcore-hw (Layer 1: SystemBus / DRAM / CLINT / PLIC / UART / VirtIO / Cache / DTB)"]
-    ASM["simcore-asm (Layer 1: 双遍汇编器 / 宏展开与重定位 / ELF64 构建解析 / 内置实验集)"]
-    COMP["simcore-compiler (Layer 1: SysC 词法语法类型检查 / TAC IR 多遍优化 / RV64 窥孔生成)"]
-    PIPE["simcore-pipeline (Layer 1: 5级与双发射时序流水线 / 分支预测器+BTB+RAS / SMP MESI)"]
-    TRACE["simcore-trace (Layer 1: 4KB 脏页增量快照 Time-Travel / SVG 火焰图 / Perfetto / 故障注入)"]
-    FRONT["simcore-frontier (Layer 1: Seznec TAGE / Chen&Baer RPT / DiffTest / SimProbe / Kanata)"]
-    CORE["simcore-core (Layer 2: 1..8 Hart SMP 执行核 / SimSBI 固件 / Sv39 MMU / DecodeCache)"]
-    CLI["simcore-cli (Layer 3: 统一协同 Session / CLI 门户 / 17 端点 HTTP 服务 / GDB RSP 桩)"]
+    ISA["simcore-isa (Layer 0: RV64IMAC+B+Zicond+RVC AST / 编解码 / CSR 与 Trap 规范)"]
+    HW["simcore-hw (Layer 1: SystemBus / DRAM / CLINT / PLIC / UART / VirtIO-Blk/RNG / RTC / PMP / DTB)"]
+    ASM["simcore-asm (Layer 1: 双遍汇编器 / 重定位 / ELF64 构建解析 / 内置实验目录)"]
+    COMP["simcore-compiler (Layer 1: SysC 前端 / TAC IR / -O0..-O3 CSE+Zba/Zbb/Zbs/Zicond)"]
+    PIPE["simcore-pipeline (Layer 1: 5级/2发射/4-Wide OoO ROB+PRF+LSQ / SMP MESI)"]
+    TRACE["simcore-trace (Layer 1: 4KB 脏页增量 Time-Travel / SVG 火焰图 / Perfetto / 故障注入)"]
+    FRONT["simcore-frontier (Layer 1: Seznec TAGE / Chen&Baer RPT / DiffTest / SimProbe / Roofline / Kanata)"]
+    CORE["simcore-core (Layer 2: 1..8 Hart SMP / SimSBI / Sstc / PMP / Sv39/Sv48 / SoftTLB+超循环)"]
+    FUZZ["simcore-fuzz (Layer 2.5: SplitMix64 随机指令生成与快慢路径差分 Fuzz 引擎)"]
+    CLI["simcore-cli (Layer 3: 统一协同 Session / CLI / 18 端点 HTTP 服务 / TUI / GDB RSP)"]
 
     ISA --> HW
     ISA --> ASM
     ISA --> CORE
     HW --> CORE
+    ISA --> FUZZ
+    HW --> FUZZ
+    CORE --> FUZZ
+    FRONT --> FUZZ
     ISA --> CLI
     HW --> CLI
     ASM --> CLI
@@ -63,6 +68,7 @@ flowchart BT
     TRACE --> CLI
     FRONT --> CLI
     CORE --> CLI
+    FUZZ --> CLI
 ```
 
 各 Crate 之间不存在任何循环依赖，其中 `simcore-compiler`、`simcore-pipeline`、`simcore-trace` 与 `simcore-frontier` 甚至完全独立于底层内存总线实现，通过清晰的纯数据结构（`TraceInstr`、`ArchStateFrame`、`HartSnapshot`、`ProbeContext`）在顶层 `simcore-cli::session::Session` 中实现松耦合事件流编排。
@@ -73,17 +79,18 @@ flowchart BT
 
 ### 2.1 QEMU `virt` 兼容全系统物理地址空间
 
-`simcore-hw::SystemBus` 与 `simcore-core::exec` 共同实现了与主流操作系统教学内核（rCore、xv6-riscv、Linux 最小引导镜像及 SimCore 十阶实验）完全兼容的物理内存映射与 16 项硬件 PMP 保护：
+`simcore-hw::SystemBus` 与 `simcore-core::exec` 共同实现了与主流操作系统教学内核（rCore、xv6-riscv、Linux 最小引导镜像及 SimCore 十一阶实验）兼容的物理内存映射与 16 项硬件 PMP 保护：
 
 | 物理起始地址 | 物理结束地址 | 空间大小 | 设备/区域标识 | 中断路由与访问语义 | 核心功能职责 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
 | `0x0010_0000` | `0x0010_0FFF` | `4 KiB` | **`SiFive Test Finisher`** | 无中断；32 位 MMIO 写触发 | 兼容 QEMU `virt` 自动化测试退场：`0x5555` (`FinisherPass`)、`0x3333` (`FinisherFail`)、`0x7777` (`Reset/Shutdown`) |
-| `0x0010_1000` | `0x0010_1FFF` | `4 KiB` | **`Goldfish RTC`** | `PLIC IRQ 11` | 确定性纳秒级实时钟（`epoch_ns + mtime * 100`）：支持 `TIME_LOW` 原子锁存 `TIME_HIGH`、64 位闹钟报警与 FDT `/soc/rtc@101000` |
+| `0x0010_1000` | `0x0010_1FFF` | `4 KiB` | **`Goldfish RTC`** | `PLIC IRQ 11` | 确定性纳秒实时钟（`epoch_ns + mtime * 100`）：支持 `TIME_LOW` 锁存 `TIME_HIGH`、64 位闹钟报警与 FDT `/soc/rtc@101000` |
 | `0x0200_0000` | `0x0200_FFFF` | `64 KiB` | **`CLINT`** | 直连 Hart `0..7` 的 `MSIP` / `MTIP` | 核内中断器：`+0x0000` 为 `msip[0..8]`（IPI 软件中断），`+0x4000` 为 `mtimecmp[0..8]`，`+0xBFF8` 为全局 64 位 `mtime` |
 | `0x0C00_0000` | `0x0CFF_FFFF` | `4 MiB` | **`PLIC`** | 驱动 16 个 M/S 上下文 `MEIP` / `SEIP` | 平台级中断控制器：管理外部中断源 `1..31` 优先级、使能位图、上下文阈值及原子 `Claim/Complete` 握手 |
 | `0x1000_0000` | `0x1000_00FF` | `256 B` | **`UART0 (NS16550A)`** | `PLIC IRQ 10` | 工业标准异步串口：完整建模 `RBR/THR/DLL`、`IER/DLM`、`IIR/FCR`、`LCR`、`MCR`、`LSR`（`THRE=0x20`、`DR=0x01`）与 RX/TX FIFO |
 | `0x1000_1000` | `0x1000_1FFF` | `4 KiB` | **`VIRTIO0 (VirtIO-Blk)`** | `PLIC IRQ 1` | OASIS VirtIO-MMIO v2 块控制器（`Magic=0x74726976`、`Version=2`、`DeviceID=2`），支持 Split Virtqueue 描述符链 DMA 读写 |
-| `0x8000_0000` | `0x80FF_FFFF` | 默认 `16 MiB` | **`DRAM`** | 经 `CacheProfiler` 与 `16-Entry PMP` 保护 | 主物理内存（容量可按需扩展）：存放内核 `.text/.rodata/.data/.bss`、多核栈、Sv39 页表与 Virtqueue 环形队列 |
+| `0x1000_2000` | `0x1000_2FFF` | `4 KiB` | **`VIRTIO1 (VirtIO-RNG)`** | `PLIC IRQ 2` | VirtIO-MMIO v2 确定性硬件随机熵源（`DeviceID=4`），支持 Virtqueue DMA 与 `+0x100` 寄存器直读 64 位熵种子 |
+| `0x8000_0000` | `0x80FF_FFFF` | 默认 `16 MiB` | **`DRAM`** | 经 `CacheProfiler` 与 `16-Entry PMP` 保护 | 主物理内存（容量可按需扩展）：存放内核 `.text/.rodata/.data/.bss`、多核栈、Sv39/Sv48 页表与 Virtqueue 环形队列 |
 | `DRAM_TOP - N` | `DRAM_TOP - 1` | `4 KiB` 对齐 | **`FDT / DTB`** | 引导约定 `a0 = hartid, a1 = dtb_pa` | `boot_with_dtb` 动态生成大端序 Flattened Devicetree v17（魔数 `0xd00dfeed`），自动置于物理内存顶端对齐页 |
 
 ### 2.2 关键外设微架构与无副作用观测设计
@@ -98,11 +105,11 @@ flowchart BT
 
 ---
 
-## 3. RV64IMAC+RVC 指令集架构与立即数不变量 (`simcore-isa`)
+## 3. RV64IMAC + B + Zicond + RVC 指令集架构与立即数不变量 (`simcore-isa`)
 
 ### 3.1 统一指令抽象语法树与 16 位 RVC 透明归一化
 
-`simcore-isa` 完整覆盖 **RV64I 基础整数指令集**、**M 乘除法扩展**（13 条，严格遵循 RISC-V 规范处理除以零返回全 `1` 及最小负数 `-2^63 / -1` 算术溢出不触发异常）、**A 原子指令扩展**（22 条，含 `lr.w/d`、`sc.w/d` 及全部 9 类 `amoswap/add/xor/and/or/min/max/minu/maxu` 的 `.w/.d` 与 `aq/rl` 内存序位）、**现代 RVA22/RVA23 必选扩展（共 34 条：`Zba` 地址生成 8 条 `add.uw/sh1add[.uw]/sh2add[.uw]/sh3add[.uw]/slli.uw`、`Zbb` 基础位操作 24 条 `andn/orn/xnor/clz[w]/ctz[w]/cpop[w]/min[u]/max[u]/rol[w]/ror[i][w]/sext.b/sext.h/zext.h/orc.b/rev8`、`Zicond` v1.0 无分支整数条件清零 2 条 `czero.eqz/czero.nez`）**、**C 16 位压缩指令扩展**、**Zicsr**、**Zifencei** 与 **M/S/U 特权指令**（`ecall`、`ebreak`、`mret`、`sret`、`wfi`、`sfence.vma`）。
+`simcore-isa` 完整覆盖 **RV64I 基础整数指令集**、**M 乘除法扩展**（13 条，遵循 RISC-V 规范处理除以零返回全 `1` 及最小负数 `-2^63 / -1` 算术溢出不触发异常）、**A 原子指令扩展**（22 条，含 `lr.w/d`、`sc.w/d` 及全部 9 类 `amoswap/add/xor/and/or/min/max/minu/maxu` 的 `.w/.d` 与 `aq/rl` 内存序位）、**完整 `B` 位操作扩展与 `Zicond` 条件扩展（共 42 条：`Zba` 地址生成 8 条 `add.uw/sh1add[.uw]/sh2add[.uw]/sh3add[.uw]/slli.uw`、`Zbb` 基础位操作 24 条 `andn/orn/xnor/clz[w]/ctz[w]/cpop[w]/min[u]/max[u]/rol[w]/ror[i][w]/sext.b/sext.h/zext.h/orc.b/rev8`、`Zbs` 单比特操作 8 条 `bclr[i]/bext[i]/binv[i]/bset[i]`、`Zicond` v1.0 无分支整数条件清零 2 条 `czero.eqz/czero.nez`）**、**C 16 位压缩指令扩展**、**Zicsr**、**Zifencei** 与 **M/S/U 特权指令**（`ecall`、`ebreak`、`mret`、`sret`、`wfi`、`sfence.vma`）。
 
 解码入口 `decode(bytes: &[u8]) -> Result<DecodedInstr, Exception>` 根据最低两位判别指令字长：
 - 当 `bytes[0] & 0b11 != 0b11` 时，调用 `decode_rvc(raw16)` 将 Quadrant 0 / Quadrant 1 / Quadrant 2 的全部合法 RV64C 16 位编码（如 `c.addi4spn`、`c.ld`、`c.sd`、`c.addi16sp`、`c.lui`、`c.srli`、`c.andi`、`c.j`、`c.beqz`、`c.ldsp`、`c.jr`、`c.jalr`、`c.ebreak`、`c.sdsp` 等）直接归一化为等价的标准 `Instr` 枚举变体，并在 `DecodedInstr` 中保留精确字长 **`len = 2`**；同时对架构规定的非法保留编码（如 `0x0000`、`c.addi4spn nzuimm=0`、`c.lui nzimm=0`、`c.addi16sp nzimm=0`、`c.jr rs1=0`）精确抛出 `Exception::IllegalInstruction`；
@@ -145,11 +152,11 @@ $$\text{Instr::Lui / Auipc .imm} = \operatorname{sext}_{32\to 64}(\text{raw}_{31
 
 ```mermaid
 flowchart LR
-    SRC["SysC 源码 (.sc)\n结构体 / 指针 / OS 原语"] --> LEX["1. 词法分析 (lexer.rs)\n行列定位与注释/字面量切分"]
+    SRC["SysC 源码 (.sc)\n结构体 / 指针 / OS 原语"] --> LEX["1. 词法分析 (lexer.rs)\nUTF-8 安全的行列定位切分"]
     LEX --> PARSE["2. 语法与语义检查 (parser/sema.rs)\n自然对齐布局与指针步长推导"]
     PARSE --> TAC["3. TAC IR 下降 (ir.rs)\n结构化三地址码与显式栈槽"]
-    TAC --> OPT["4. 多遍不动点优化 (opt.rs)\n常量传播 / 强度削减 / DCE"]
-    OPT --> CG["5. RV64 代码生成与活性窥孔 (codegen.rs)\n前向 t6 活性分析 + RV64IMAC 汇编"]
+    TAC --> OPT["4. -O0..-O3 多遍优化 (opt.rs)\n常量传播 / 强度削减 / CSE / DCE"]
+    OPT --> CG["5. RVA23 代码生成与窥孔 (codegen.rs)\nZba/Zbb/Zbs/Zicond + 前向 t6 活性检查"]
 ```
 
 ### 5.1 系统级语言特性与静态语义推导
@@ -171,16 +178,16 @@ flowchart LR
 
 在目标代码生成阶段（`codegen.rs` + `peephole_optimize_asm`），编译器生成符合标准 RISC-V 调用约定的栈帧序言/尾声与指令序列，并执行汇编级窥孔优化（消除自搬运 `mv rx, rx`、将 `li t6, imm12` + `add rd, rs, t6` 折叠为单条 `addi rd, rs, imm12`、同栈槽 `sd + ld` 存后即取转发、直落跳转 `j .Lnext` 消除）。
 
-**关键正确性保障——`t6` 前向活性扫描**：当函数局部栈帧尺寸 $\ge 2048$ 字节（超出 RISC-V 12 位有符号偏移 $[-2048, 2047]$）时，序言/尾声与远距离栈槽访存会借助暂存寄存器 `t6` 构造大偏移地址（如 `li t6, 2048; add t6, sp, t6; ld a0, 0(t6)`）。若窥孔优化盲目删除 `li t6, imm` 而未检查后续指令是否仍读取 `t6`，将破坏栈指针偏移计算。SimCore 的窥孔器内置**基本块内前向寄存器活性检查（Forward Scratch Liveness Check）**：仅当确认 `t6` 在下次被覆写或函数返回前绝对不再作为源操作数读取时，才安全消去前置 `li t6` 指令，并通过 39 项包含大栈帧边界（`frame_size == 2048`）的锁步回归测试严格验证 `-O0 == -O1 == -O2` 运行结果 100% 一致。
+**关键正确性保障——`t6` 前向活性扫描**：当函数局部栈帧尺寸 $\ge 2048$ 字节（超出 RISC-V 12 位有符号偏移 $[-2048, 2047]$）时，序言/尾声与远距离栈槽访存会借助暂存寄存器 `t6` 构造大偏移地址（如 `li t6, 2048; add t6, sp, t6; ld a0, 0(t6)`）。若窥孔优化盲目删除 `li t6, imm` 而未检查后续指令是否仍读取 `t6`，将破坏栈指针偏移计算。SimCore 的窥孔器内置**基本块内前向寄存器活性检查（Forward Scratch Liveness Check）**：仅当确认 `t6` 在下次被覆写或函数返回前不再作为源操作数读取时，才消去前置 `li t6` 指令，并通过包含大栈帧边界（`frame_size == 2048`）与 4 字节对齐结构体拷贝在内的 48 项锁步回归测试验证 `-O0 == -O1 == -O2 == -O3` 运行结果一致。
 
 ---
 
-## 6. 多核 SMP 特权级引擎、SimSBI 与 Sv39 虚存内省 (`simcore-core`)
+## 6. 多核 SMP 特权级引擎、SimSBI 与 Sv39/Sv48 虚存内省 (`simcore-core`)
 
 ### 6.1 多核 SMP 轮转调度与特权级陷阱传递
 
 `Machine` 支持实例化 $N \in [1, 8]$ 个对称多处理硬件线程（`HartState`），维护轮转游标 `rr_cursor` 保证多核公平推进并避免主核饥饿：
-- **精确特权级与 CSR 视图**：完整建模 `User (0)`、`Supervisor (1)`、`Machine (3)` 三级特权态；`mstatus` 与 `sstatus`、`mie` 与 `sie`、`mip` 与 `sip` 共享同一底层物理状态并严格实施 S 态掩码过滤与 WARL（Write Any Values, Reads Legal Values）合法化；支持 `Sstc` 扩展的 `stimecmp` 监管态直通定时器以及 `pmpcfg0/2`、`pmpaddr0..3` 物理内存保护寄存器。
+- **精确特权级与 CSR 视图**：完整建模 `User (0)`、`Supervisor (1)`、`Machine (3)` 三级特权态；`mstatus` 与 `sstatus`、`mie` 与 `sie`、`mip` 与 `sip`（RMW 写操作仅更新软件可控位而不误锁存外部 PLIC `SEIP` 或只读 `Sstc STIP`）共享底层状态并实施 S 态掩码过滤与 WARL 合法化；支持 `Sstc` 扩展（`menvcfg.STCE` 与 `stimecmp 0x14D` 监管态直通定时器）以及 16 项物理内存保护寄存器（`pmpcfg0`、`pmpcfg2`、`pmpaddr0..15`）。
 - **同步异常与异步中断委托方程**：设陷阱原因为 $c$（中断置位 `bit 63`），当前特权级为 $p \in \{U, S, M\}$。当且仅当 $p \le S$ 且对应委托寄存器（异常查 `medeleg[c]`，中断查 `mideleg[c]`）第 $c$ 位为 `1` 时，陷阱直接陷入 **Supervisor 态**（更新 `sepc`、`scause`、`stval`、`sstatus.SPP/SPIE/SIE`，跳转至 `stvec` Direct 或 `BASE + 4 * cause` Vectored 入口）；否则一律陷入 **Machine 态**。此外，当 `wfi` 休眠核检测到 `(mip & mie) != 0` 时（无论全局 `mstatus.MIE` 是否开启），立即按规范唤醒继续执行。
 
 ### 6.2 内置零 ROM 开销 `SimSBI` v0.2 / v1.0 固件
@@ -200,26 +207,26 @@ flowchart LR
 
 若客户机发出的 `a7` 不属于已知 SBI EID（例如 U 态任务发起 `SYS_WRITE = 64` 系统调用，或 S 态自定义软中断测试），`handle_sbi_ecall` 返回 `SbiOutcome::NotHandled`，交由标准硬件异常委托管线精确投递 `EnvCallFromU` / `EnvCallFromS`。
 
-### 6.3 硬件级 `Sv39` 三级页表遍历与无副作用页表重构
+### 6.3 硬件级 `Sv39` / `Sv48` 多级页表遍历与无副作用页表重构
 
-当有效特权级 $p_{\text{eff}} \in \{U, S\}$（考虑 `mstatus.MPRV` 对 Load/Store 的特权级覆盖，但取指 `Fetch` 永不启用 `MPRV`）且 `satp[63:60] == 8` 时，`mmu::translate_vaddr` 执行完整的硬件三级页表遍历（PTW）：
+当有效特权级 $p_{\text{eff}} \in \{U, S\}$（考虑 `mstatus.MPRV` 对 Load/Store 的特权级覆盖，但取指 `Fetch` 永不启用 `MPRV`）且 `satp[63:60]` 处于 `MODE = 8 (Sv39)` 或 `MODE = 9 (Sv48)` 时，`mmu::translate_vaddr` 执行硬件三级或四级页表遍历（PTW）：
 
-1. **39 位规范地址校验（Canonical Check）**：要求虚拟地址高 25 位严格等于第 38 位符号扩展，即 $((va \ll 25) \gg_{\text{arith}} 25) = va$，否则立即触发对应访问类型的 Page Fault（`InstructionPageFault=12` / `LoadPageFault=13` / `StorePageFault=15`）。
-2. **三级遍历与大页对齐检查**：从根物理页 `root_ppn << 12` 出发，按 $i = 2, 1, 0$ 依次索引 $\text{VPN}[i] = (va \gg (12 + 9i)) \mathbin{\&} \text{0x1FF}$：
+1. **39 位 / 48 位规范地址校验（Canonical Check）**：`Sv39` 要求高 25 位等于第 38 位符号扩展；`Sv48` 要求高 16 位等于第 47 位符号扩展，否则直接触发对应访问类型的 Page Fault（`InstructionPageFault=12` / `LoadPageFault=13` / `StorePageFault=15`）。
+2. **多级遍历与大页对齐检查**：从根物理页 `root_ppn << 12` 出发，按 $i = L-1 \dots 0$（`Sv39` $L=3$，`Sv48` $L=4$）依次索引 $\text{VPN}[i] = (va \gg (12 + 9i)) \mathbin{\&} \text{0x1FF}$：
    - 若 `PTE.V == 0`、保留高位 `PTE[63:54] != 0` 或出现保留权限组合 `(R=0, W=1)`，触发 Page Fault；
    - 若 `R=0 && X=0`，该项为指向下一级页表的中间目录项（若已在 $i=0$ 仍非叶子则故障）；
-   - 若 `R=1 || X=1`，命中叶子页表项！当 $i > 0$（`1 GiB` 巨页或 `2 MiB` 大页）时，强制检查低位帧号对齐 $\forall j < i,\ \text{PPN}[j] = 0$，未对齐大页严格触发 Page Fault。
+   - 若 `R=1 || X=1`，命中叶子页表项。当 $i > 0$（`512 GiB`、`1 GiB` 或 `2 MiB` 大页）时，检查低位帧号对齐 $\forall j < i,\ \text{PPN}[j] = 0$，未对齐大页触发 Page Fault。
 3. **特权级权限与硬件原子 A/D 更新**：
    - 用户态（$p_{\text{eff}} = U$）要求 `PTE.U == 1`；监管态（$p_{\text{eff}} = S$）访问 `PTE.U == 1` 的用户页时，取指一律禁止，数据读写仅当 `mstatus.SUM == 1` 时放行；当 `mstatus.MXR == 1` 时，只执行页（`X=1, R=0`）允许数据读取；
    - 验证通过后，通知 `TlbProfiler` 记录 `(vpn, asid)` 命中/缺失，并在物理内存中原子置位 `PTE.A = 1`（及写操作下的 `PTE.D = 1`）。
 
-**无副作用全页表重构器（`inspect_sv39_page_table`）**：为支撑 `SimCore Studio` 实时透视内核虚存布局，`mmu.rs` 提供了纯只读遍历函数 `walk_sv39_table_inspect`：递归扫描三级页表树，将高地址自动还原为规范符号扩展形式（如 `0xFFFF_FFC0_8000_0000`），并通过 `push_or_coalesce_mapping` 将**同层级、同权限掩码（`DAGUXWRV`）且虚拟地址与物理地址均连续**的相邻页表项自动归并为单条紧凑区间记录（例如将 64 个连续 4KiB 叶子项合并为单条 `256 KiB` 区间），既不修改 DRAM 中的 `A/D` 位，也不干扰 TLB 性能计数器。
+**无副作用全页表重构器（`inspect_sv39_page_table`）**：为支撑 `SimCore Studio` 与 `simcore tui` 实时透视内核虚存布局，`mmu.rs` 提供了纯只读遍历函数：自动识别 `Sv39`（3 级）与 `Sv48`（4 级），将高地址还原为规范符号扩展形式（如 `0xFFFF_FFC0_8000_0000` 或 `0xFFFF_8000_8000_0000`），并通过 `push_or_coalesce_mapping` 将**同层级、同权限掩码（`DAGUXWRV`）且虚拟地址与物理地址均连续**的相邻页表项归并为紧凑区间记录，不修改 DRAM 中的 `A/D` 位，也不干扰 TLB 性能计数器。
 
 ---
 
 ## 7. SMP 安全基本块译码缓存 (`DecodeCache`) 一致性协议
 
-为兼顾全系统解释吞吐率与多核自修改代码/页表切换下的绝对精确性，`simcore-core::decode_cache` 设计了**双纪元失效 + 起始物理地址标签校验**的直接映射基本块译码缓存：
+为兼顾全系统解释吞吐率与多核自修改代码/页表切换下的状态一致性，`simcore-core::decode_cache` 设计了**双纪元失效 + 起始物理地址标签校验**的直接映射基本块译码缓存：
 
 ```mermaid
 flowchart LR
@@ -237,7 +244,7 @@ flowchart LR
 3. **双纪元 $O(1)$ 一致性维护**：
    - **全局纪元 `fetch_epoch`**：当任一核执行 `fence.i`、`sfence.vma`、远程 `SBI RFENCE`、`satp/mstatus/pmp*` 写入或重新加载镜像时，立即冲刷快表并将 `fetch_epoch` 自增 1（$O(1)$ 开销）；
    - **页级纪元 `page_epochs[1024]` + `page_has_code[1024]`**：仅当 Store / AMO 落入标记了 `page_has_code[b] == true` 的 4KiB 物理代码页桶时才递增对应 `page_epochs[b]`，对普通内核栈/堆数据写实现零误伤、对自修改代码实现零漏检。
-4. **多核 SMP 槽位别名安全防护（`BlockCursor::block_start_paddr`）**：在双核或多核并发执行时，`HartState::BlockCursor` 显式保存 `block_start_paddr`，每次 `try_step_cursor` 强制验证 `block.start_paddr == expected_block_start_paddr`，彻底消除不同物理页映射至同一直接映射槽位时的跨核指令串扰。
+4. **多核 SMP 槽位别名安全防护（`BlockCursor::block_start_paddr`）**：在双核或多核并发执行时，`HartState::BlockCursor` 显式保存 `block_start_paddr`，每次 `try_step_cursor` 强制验证 `block.start_paddr == expected_block_start_paddr`，避免不同物理页映射至同一直接映射槽位时的跨核指令串扰。
 
 ---
 
@@ -246,7 +253,7 @@ flowchart LR
 ### 8.1 5 级顺序、双发射与 `4-Wide OoO`（`ROB/PRF/LSQ`）时序建模
 
 除支持单发射经典五级流水线（`issue_width = 1`）与双发射超标量顺序流水线（`issue_width = 2`）外，`simcore-pipeline::ooo::OooCoreSim` 进一步实现了参数化的 **4 发射乱序超标量核心（默认 `width = 4, rob_size = 64, phys_regs = 96, iq_size = 32, lsq_size = 16`）**：
-- **物理寄存器重命名（RAT + PRF）**：每次架构寄存器写操作动态分配新物理寄存器槽位，彻底消除 `WAR` 与 `WAW` 假数据相关（在 `Lab 8` 上消除 `7,791` 次假相关）；
+- **物理寄存器重命名（RAT + PRF）**：每次架构寄存器写操作动态分配新物理寄存器槽位，消除 `WAR` 与 `WAW` 假数据相关（在 `Lab 8` 上消除 `7,791` 次假相关）；
 - **加载存储队列与存储到加载旁路转发（LSQ + STLF）**：对年轻 `Load` 动态检索 LSQ 中同物理地址的年长在途 `Store`，一旦命中即以 1 周期延迟直接完成数据旁路转发（`stlf_hits`），按严格 ROB 程序序退休并将有效 IPC 提升至 **`2.729`（`3.27x` 于 5 级顺序流水线）**。
 
 在顺序流水线对比模型中，仿真器跟踪每条退休指令在 `IF -> ID -> EX -> MEM -> WB` 五个阶段的精确时钟周期时间戳：
@@ -287,9 +294,9 @@ stateDiagram-v2
 
 ---
 
-## 9. 前沿微架构预测/预取、DiffTest 与 SimProbe 校验器 (`simcore-frontier`)
+## 9. 微架构预测/预取、DiffTest/Fuzz 与 SimProbe 校验器 (`simcore-frontier` & `simcore-fuzz`)
 
-> 关于各项前沿微架构算法的完整文献溯源与理论背景，可参阅专题报告 [`docs/frontier-research.md`](frontier-research.md)；本节聚焦其在 `simcore-frontier` 中的工程状态机与静态验证算法设计。
+> 关于各项微架构算法与 Berkeley Roofline 模型的完整文献综述与数学推导，可参阅专题报告 [`docs/frontier-research.md`](frontier-research.md)；本节聚焦其工程状态机、差分模糊测试与静态验证设计。
 
 ### 9.1 Seznec `TAGE` 几何历史分支预测器与 Chen & Baer `RPT` 预取器
 
@@ -319,7 +326,7 @@ sequenceDiagram
     HOOK-->>DUT: 负载正常结束, 签发 EquivalenceCertificate (100% 锁步等价证书)
 ```
 
-`ArchStateFrame` 覆盖 `hart_id`、`instret`、`pc`、`priv_mode`、全部 `gpr[0..32]` 以及 `mstatus`、`sstatus`、`satp`、`mepc`、`sepc`、`mcause`、`scause`。针对外设异步输入等架构允许的非确定性读取，提供单次寄存器豁免接口 `skip_gpr_diff_once(rd)`。一旦发生偏差，`DiffMismatchReport` 精确指出首个失配指令序号、期望值与实际值十六进制、异或翻转比特数以及此前最近 $K$ 条退休指令轨迹。
+`ArchStateFrame` 覆盖 `hart_id`、`instret`、`pc`、`priv_mode`、全部 `gpr[0..32]` 以及 `mstatus`、`sstatus`、`satp`、`mepc`、`sepc`、`mcause`、`scause`。针对外设异步输入等架构允许的非确定性读取，提供单次寄存器豁免接口 `skip_gpr_diff_once(rd)`。一旦发生偏差，`DiffMismatchReport` 精确指出首个失配指令序号、期望值与实际值十六进制、异或翻转比特数以及此前最近 $K$ 条退休指令轨迹。此外，独立验证模块 `crates/simcore-fuzz` 基于确定性 `SplitMix64` 随机生成器构造预置极值寄存器（`0`、`-1`、`i64::MIN`、`u64::MAX`）与随机合法 `RV64IMAC + B (Zba/Zbb/Zbs) + Zicond + RVC` 指令序列，自动驱动快慢路径锁步差分模糊测试。
 
 ### 9.3 类 eBPF 非侵入式安全字节码探针虚拟机（`SimProbe`）
 
@@ -341,7 +348,7 @@ sequenceDiagram
 1. **稀疏脏页快照生成（`record_snapshot`）**：将初始加载后的 DRAM 记录为不可变基线 `baseline_dram`。每隔 `snapshot_interval`（如每 256 或 1024 条指令）拍摄检查点时，按 4096 字节页帧粒度扫描当前 DRAM：仅当第 $p$ 页内容与基线页不相等（`cur_page != base_page`）时，才将 `(p as u32, cur_page.to_vec())` 压入 `MachineSnapshot::dirty_pages`，同时保存紧凑的多核寄存器/稀疏 CSR 状态与外设快照。对于典型教学微内核负载（仅修改栈页、页表页与少量 `.bss` 页，约 4～16 个脏页），单次快照体积仅约 **16～64 KiB**，相对 16 MiB 全量内存实现 **250×～1000× 的空间压缩比**。
 2. **任意步数倒退与异常现场一键回溯（`plan_rewind`）**：
    - 当用户请求倒退 $n$ 步（`step_back(n)` -> $\text{target} = \text{instret} - n$）或回退至上次异常触发前一瞬（`reverse_to_last_trap()` -> 读取异常日志最近一条记录的 `trap.instret.saturating_sub(1)`）时，`plan_rewind` 在环形快照队列中二分/逆序检索满足 $\text{snap.instret} \le \text{target}$ 的最近检查点 $S_k$；
-   - 调用 `restore_dram` 先以基线覆写脏区再打上 $S_k$ 的 4KiB 脏页补丁，恢复全部 Hart 与外设状态，随后确定性前向快进 $\Delta = \text{target} - S_k.\text{instret}$ 步（满足 $0 \le \Delta < \text{snapshot\_interval}$，耗时低于 1 毫秒），即可分毫不差地停在目标历史指令处！
+   - 调用 `restore_dram` 先以基线覆写脏区再打上 $S_k$ 的 4KiB 脏页补丁，恢复全部 Hart 与外设状态，随后确定性前向快进 $\Delta = \text{target} - S_k.\text{instret}$ 步（满足 $0 \le \Delta < \text{snapshot\_interval}$，耗时低于 1 毫秒），即可精确停在目标历史指令处。
 
 ### 10.2 影子调用栈火焰图、Perfetto 多轨时序与硬件故障注入
 
@@ -352,11 +359,11 @@ sequenceDiagram
 
 ---
 
-## 11. 统一协同会话、GDB RSP 逆向调试与 Studio HTTP 协议 (`simcore-cli` & `web`)
+## 11. 统一协同会话、GDB RSP 逆向调试与 Studio/TUI 协议 (`simcore-cli` & `web`)
 
 ### 11.1 `Session` 全栈协同仿真数据流
 
-`crates/simcore-cli/src/session.rs` 将全部 8 个底层库编排为统一的有状态仿真会话：每次推进客户机执行时，`run_steps_with_hook` 的步进回调同步将 `StepTrace` 分发至 `PipelineSim`、`TagePredictor`、`RptPrefetcher`、`MesiCoherencySim`、`ExecutionProfiler`、`KanataExporter`、`SimProbeVm`、`TimeTravelLog` 与可选的影子 `DiffTestEngine`，确保命令行批处理、Web 工作台与 GDB 调试器共享完全一致的微架构与系统状态视图。
+`crates/simcore-cli/src/session.rs` 将底层模块编排为统一的有状态仿真会话：每次推进客户机执行时，`run_steps_with_hook` 的步进回调同步将 `StepTrace` 分发至 `PipelineSim`、`OooCoreSim`、`TagePredictor`、`RptPrefetcher`、`MesiCoherencySim`、`ExecutionProfiler`、`KanataExporter`、`SimProbeVm`、`TimeTravelLog` 与可选的影子 `DiffTestEngine`，使命令行批处理、Web 工作台、SSH TUI 与 GDB 调试器共享一致的状态视图。
 
 ### 11.2 支持逆向单步/逆向继续的 GDB Remote Serial Protocol (`gdb.rs`)
 
@@ -371,17 +378,17 @@ sequenceDiagram
 | `m<addr>,<len>` / `M<addr>,<len>:<hex>` | 通过无副作用 `peek_translate_vaddr` + `peek_bytes` 读取虚存/物存，或向 DRAM 写入调试补丁并自动刷新 `DecodeCache` |
 | `Z0,<addr>,<kind>` / `z0,<addr>,<kind>` | 插入或移除硬件级精确 PC 断点（`Machine::add_breakpoint` / `remove_breakpoint`） |
 | `s` / `c` | 正向单步执行一条指令（`step_cycle`）或全速运行直至命中 PC 断点/程序停机 |
-| **`bs` / `bc`** | **时间旅行逆向单步（Reverse-Step）与逆向继续（Reverse-Continue）**：调用 `TimeTravelLog::step_back(1)` 或逆向检索最近命中断点现场并恢复完整机器快照！ |
+| **`bs` / `bc`** | **时间旅行逆向单步与逆向继续**：调用 `TimeTravelLog::step_back(1)` 或逆向检索最近断点现场恢复机器快照（若位于起始步则返回 `T05replaylog:begin;`） |
 
 ### 11.3 `SimCore Studio` 18 端点 HTTP/1.1 REST 协议与 `simcore tui` 终端座舱
 
-`simcore serve` 内置纯标准库 HTTP/1.1 服务与静态资源内嵌回退（同时配套零依赖 ANSI 终端五窗格交互调试座舱 `simcore tui` 面向无头 openEuler SSH 场景），对外暴露 **18 个结构化 API 端点**：
+`simcore serve` 内置纯标准库 HTTP/1.1 服务与静态资源内嵌回退（支持 `HEAD` 请求与 `/usr/share/simcore/web` 自动解析，同时配套零依赖 ANSI 终端五窗格交互调试座舱 `simcore tui`），对外暴露 **18 个结构化 API 端点**：
 
 | 序号 | HTTP 方法与路径 | 请求参数 / JSON 请求体 | 响应内容与前端联动面板 |
 | :---: | :--- | :--- | :--- |
 | 1 | `GET /api/state[?hart=N]` | 可选查询参数 `hart=0..7` | 返回全局周期、指令数、停机状态、全核状态数组 `harts`、选中核 GPR/CSR、反汇编窗口、UART 输出、Cache/TLB 与 Trap 日志 |
-| 2 | `GET /api/labs` | 无 | 返回严格排序的全部 **10 个内置教学实验**（`lab1_hello_uart` .. `lab10_cow_demand_paging`）元数据与源码 |
-| 3 | `POST /api/load_lab` | `{"id": "lab10_cow_demand_paging"}` | 编译/汇编并加载指定实验（自动配置单核或双核 SMP 并初始化基线快照） |
+| 2 | `GET /api/labs` | 无 | 返回严格排序的全部 **11 个内置教学实验**（`lab1_hello_uart` .. `lab11_sv48_virtio_rng`）元数据与源码 |
+| 3 | `POST /api/load_lab` | `{"id": "lab11_sv48_virtio_rng"}` | 编译/汇编并加载指定实验（自动配置单核或双核 SMP 并初始化基线快照） |
 | 4 | `POST /api/step` | `{"count": N}` | 正向单步推进 `N` 周期并返回最新机器状态 |
 | 5 | `POST /api/step_back` | `{"count": N}` 或 `{"to_last_trap": true}` | 触发 4KB 脏页增量时间旅行，精确倒退 `N` 步或一键回退至上次异常触发前一瞬 |
 | 6 | `POST /api/run` | `{"max_cycles": M}` | 连续运行至断点、停机或达到最大周期预算 |
@@ -402,9 +409,9 @@ sequenceDiagram
 
 ---
 
-## 12. 关键硬件外设 MMIO 寄存器级规范详解
+## 12. 关键硬件外设 MMIO 与 PMP 寄存器规范详解
 
-为保证操作系统教学实验与外部内核镜像（如 rCore / xv6-riscv）能够按标准硬件手册直接进行寄存器级编程，本节列出 `simcore-hw` 中四大核心 MMIO 外设的精确寄存器偏移与状态机语义。
+为保证操作系统教学实验与外部内核镜像（如 rCore / xv6-riscv）能够按标准硬件手册进行寄存器级编程，本节列出 `simcore-hw` 中核心外设与 PMP 的寄存器偏移及状态语义。
 
 ### 12.1 CLINT（核内中断器，基址 `0x0200_0000`）
 
@@ -456,18 +463,24 @@ sequenceDiagram
 | `0x0A0/0x0A4` | `QueueUsedLow/High` | `W` | 已用环（`vring_used`，设备写、驱动读）64 位物理起始地址 |
 | `0x100` | `Config (Capacity)` | `R` | 64 位设备总容量（以 512 字节扇区为单位） |
 
+### 12.5 Goldfish RTC（`0x0010_1000`）、VirtIO-RNG（`0x1000_2000`）与 16 项硬件 PMP
+
+- **`Goldfish RTC`（`0x0010_1000`，`PLIC IRQ 11`）**：`TIME_LOW (+0x00)` 读取纳秒时间戳低 32 位并原子锁存高 32 位至 `TIME_HIGH (+0x04)`；`ALARM_HIGH (+0x0C)` 暂存高 32 位并在写入 `ALARM_LOW (+0x08)` 时原子武装 64 位闹钟（兼容单次 64 位总线写），配套 `IRQ_ENABLED (+0x10)`、`CLEAR_ALARM (+0x14)` 与 `CLEAR_INTERRUPT (+0x1C)`。
+- **`VirtIO-RNG`（`0x1000_2000`，`PLIC IRQ 2`）**：遵循 VirtIO-MMIO v2 标准头（`DeviceID = 4`），同时兼容标准 Split Virtqueue DMA 熵填充与 `+0x100` 寄存器窗口直读确定性 64 位非零随机种子，快照状态随 `CoreStateSnapshot` 完整保存与恢复。
+- **16 项硬件 `PmpUnit`（CSR `pmpcfg0 = 0x3A0`、`pmpcfg2 = 0x3A2`、`pmpaddr0..15 = 0x3B0..0x3BF`）**：按 `0..15` 优先级顺序匹配 `OFF`、`TOR`、`NA4` 与 `NAPOT`（含全空间 `u64::MAX` `u128` 无溢出解码）；跨匹配边界的未对齐访存按特权规范 §3.7.1 一律拒绝；置位锁定位 `L=1` 后对 Machine 态同样强制执行权限并锁定该表项（及 `TOR` 前驱地址项）。
+
 ---
 
-## 13. Sv39 虚拟内存位域结构与权限判定矩阵
+## 13. Sv39 与 Sv48 虚拟内存位域结构及权限判定矩阵
 
-### 13.1 `satp`、39 位规范虚拟地址与 64 位页表项（PTE）位域布局
+### 13.1 `satp`、39/48 位规范虚拟地址与 64 位页表项（PTE）位域布局
 
 1. **`satp` 控制状态寄存器（CSR `0x180`）**：
    $$\underbrace{\text{MODE}}_{[63:60]\ (4\text{b})} \;\Vert\; \underbrace{\text{ASID}}_{[59:44]\ (16\text{b})} \;\Vert\; \underbrace{\text{PPN}}_{[43:0]\ (44\text{b})}$$
-   其中 `MODE = 0` 表示 `Bare` 物理直通模式，`MODE = 8` 激活 `Sv39` 三级分页，根页表物理基址为 $\text{PPN} \times 4096$。
-2. **Sv39 规范虚拟地址（Canonical VA）拆解**：
-   $$\underbrace{\text{SignExt}(\text{bit } 38)}_{[63:39]\ (25\text{b})} \;\Vert\; \underbrace{\text{VPN}[2]}_{[38:30]\ (9\text{b})} \;\Vert\; \underbrace{\text{VPN}[1]}_{[29:21]\ (9\text{b})} \;\Vert\; \underbrace{\text{VPN}[0]}_{[20:12]\ (9\text{b})} \;\Vert\; \underbrace{\text{Page Offset}}_{[11:0]\ (12\text{b})}$$
-   低半空间有效范围为 `0x0000_0000_0000_0000 .. 0x0000_003F_FFFF_FFFF`（256 GiB），高半内核空间有效范围为 `0xFFFF_FFC0_0000_0000 .. 0xFFFF_FFFF_FFFF_FFFF`（256 GiB）；中间空洞区域任何访问均在进入页表遍历前直接触发 Page Fault。
+   其中 `MODE = 0` 表示 `Bare` 物理直通模式，`MODE = 8` 激活 `Sv39` 三级分页（512 GiB 规范虚存空间），`MODE = 9` 激活 `Sv48` 四级分页（256 TiB 规范虚存空间，高半核起始于 `0xFFFF_8000_0000_0000`），根页表物理基址为 $\text{PPN} \times 4096$。
+2. **Sv39 / Sv48 规范虚拟地址（Canonical VA）拆解**：
+   $$\text{Sv39: }\underbrace{\text{SignExt}(\text{bit } 38)}_{[63:39]} \Vert \underbrace{\text{VPN}[2..0]}_{3 \times 9\text{b}} \Vert \underbrace{\text{Offset}}_{12\text{b}}, \qquad \text{Sv48: }\underbrace{\text{SignExt}(\text{bit } 47)}_{[63:48]} \Vert \underbrace{\text{VPN}[3..0]}_{4 \times 9\text{b}} \Vert \underbrace{\text{Offset}}_{12\text{b}}$$
+   不满足符号扩展规则的中间空洞地址在进入页表遍历前直接触发 Page Fault。
 3. **64 位 Sv39 页表项（PTE）格式**：
    $$\underbrace{\text{Reserved (0)}}_{[63:54]\ (10\text{b})} \;\Vert\; \underbrace{\text{PPN}[2]}_{[53:28]\ (26\text{b})} \;\Vert\; \underbrace{\text{PPN}[1]}_{[27:19]\ (9\text{b})} \;\Vert\; \underbrace{\text{PPN}[0]}_{[18:10]\ (9\text{b})} \;\Vert\; \underbrace{\text{RSW}}_{[9:8]} \;\Vert\; \underbrace{\text{D A G U X W R V}}_{[7:0]\ (8\text{b})}$$
 
@@ -531,20 +544,19 @@ Intrinsic    ::= ("mmio_read8" | "mmio_read16" | "mmio_read32" | "mmio_read64") 
 
 ---
 
-## 15. 九大 Crate 源码模块清单与工程质量验证矩阵
+## 15. 十大 Crate 源码模块清单与工程验证矩阵
 
-为确保整套系统具备工业级可维护性与清晰的代码导读路径，下表汇总了全仓 9 个 Crate 的核心源码文件划分与自动化验证覆盖域：
+下表汇总了工作空间全部 **10 个 Crate**（共计 327 项单元、集成与文档测试）的源码模块划分及核心验证不变量：
 
 | Crate 名称 | 核心源码模块列表 (`src/*.rs`) | 关键验证不变量与测试覆盖域 |
 | :--- | :--- | :--- |
-| **`simcore-isa`** | `lib.rs`, `opcodes.rs`, `decode.rs`, `encode.rs`, `disasm.rs`, `regs.rs`, `csr.rs`, `trap.rs` | 全量 RV64IMAC + 34 条 RVA23 (`Zba/Zbb/Zicond`) 编解码往返恒等、RVC 展开与保留码拦截、Trap `bit 63` 与预移位立即数断言 |
-| **`simcore-hw`** | `lib.rs`, `bus.rs`, `dram.rs`, `clint.rs`, `plic.rs`, `uart.rs`, `virtio_blk.rs`, `rtc.rs`, `pmp.rs`, `cache.rs`, `dtb.rs` | QEMU `virt` 路由、8 核 CLINT、16 上下文 PLIC、VirtIO 三段式 DMA、`GoldfishRtc` 锁存报警、16 项硬件 PMP 检查与 FDT v17 校验 |
-| **`simcore-asm`** | `lib.rs`, `assembler.rs`, `elf.rs`, `labs.rs` | 双遍重定位、RVA23 助记符与 `stimecmp`/`menvcfg`、64 位 `li` 合成、局部标号 `1b/1f`、双向 ELF64 符号解析与 9 个内置汇编实验 |
-| **`simcore-compiler`** | `lib.rs`, `lexer.rs`, `ast.rs`, `parser.rs`, `sema.rs`, `ir.rs`, `opt.rs`, `codegen.rs` | 指针缩放、自然对齐结构体、`-O0..-O3 (RVA23)` 锁步等价（含局部 `CSE`、`Zba` 变址、`Zicond` 无分支选择）与 `t6` 前向活性窥孔 |
-| **`simcore-core`** | `lib.rs`, `machine.rs`, `hart.rs`, `exec.rs`, `mmu.rs`, `sbi.rs`, `csr_file.rs`, `decode_cache.rs` | `1..8` 核 SMP、`SimSBI`、`Sstc` 零陷入定时器、16 项 PMP、`Sv39` 无损重构、耦合式 `SoftTLB` + 宏操作融合超循环 (`324.86 MIPS`) |
-| **`simcore-pipeline`** | `lib.rs`, `pipeline.rs`, `ooo.rs`, `branch.rs`, `mesi.rs` | 5 级 / 双发射 / `4-Wide OoO (ROB/PRF/LSQ/STLF)` IPC 对比、5 类预测器 + BTB/RAS、`1..8` 核 MESI 侦听与 64B 伪共享检测 |
+| **`simcore-isa`** | `lib.rs`, `opcodes.rs`, `decode.rs`, `encode.rs`, `disasm.rs`, `regs.rs`, `csr.rs`, `trap.rs` | RV64IMAC + 42 条 `B (Zba/Zbb/Zbs) + Zicond` 编解码往返恒等、16 位 RVC 展开与保留码拦截、Trap `bit 63` 与预移位立即数断言 |
+| **`simcore-hw`** | `lib.rs`, `bus.rs`, `dram.rs`, `clint.rs`, `plic.rs`, `uart.rs`, `virtio_blk.rs`, `virtio_rng.rs`, `rtc.rs`, `pmp.rs`, `cache.rs`, `dtb.rs` | QEMU `virt` 路由、8 核 CLINT、16 上下文 PLIC、VirtIO-Blk/RNG、`GoldfishRtc` 锁存报警、16 项硬件 PMP 跨界检查与 FDT v17 校验 |
+| **`simcore-asm`** | `lib.rs`, `assembler.rs`, `elf.rs`, `labs.rs` | 双遍重定位、42 条 RVA23 助记符、`stimecmp`/`menvcfg`、64 位 `li` 合成、双向 ELF64 符号解析（含 Sv39/Sv48 高虚址边界）与 10 个内置汇编实验 |
+| **`simcore-compiler`** | `lib.rs`, `lexer.rs`, `ast.rs`, `parser.rs`, `sema.rs`, `ir.rs`, `opt.rs`, `codegen.rs` | 指针缩放、对齐结构体拷贝、`-O0..-O3` 锁步等价（局部 `CSE`、`Zba` 变址、`Zicond` 无分支选择、`Zbb/Zbs` 原语）与 `t6` 前向活性窥孔 |
+| **`simcore-core`** | `lib.rs`, `machine.rs`, `hart.rs`, `exec.rs`, `mmu.rs`, `sbi.rs`, `csr_file.rs`, `decode_cache.rs` | `1..8` 核 SMP、`SimSBI`、`Sstc` 零陷入定时器、16 项 PMP、`Sv39/Sv48` 多级 PTW 与无损重构、耦合式 `SoftTLB` + 宏指令融合超循环 (`324.86 MIPS`) |
+| **`simcore-pipeline`** | `lib.rs`, `pipeline.rs`, `ooo.rs`, `branch.rs`, `mesi.rs` | 5 级 / 双发射 / `4-Wide OoO (ROB/PRF/LSQ/STLF + 原子栅栏)` IPC 对比、5 类预测器 + BTB/RAS、`1..8` 核 MESI 侦听与 64B 伪共享检测 |
 | **`simcore-trace`** | `lib.rs`, `timetravel.rs`, `profiler.rs`, `fault.rs` | 4KB 脏页增量快照 (`743.2x` 压缩)、`step_back` / `reverse_to_last_trap`、独立 SVG 火焰图、Perfetto JSON 与 5 类硬件故障注入 |
-| **`simcore-frontier`** | `lib.rs`, `tage.rs`, `prefetcher.rs`, `difftest.rs`, `simprobe.rs`, `roofline.rs`, `kanata.rs` | Seznec TAGE、Chen & Baer RPT 影子缓存污染率、单比特 `DiffTest` 捕获、`SimProbe` 校验器、Berkeley `Roofline` `<svg>` 与 `Kanata v0004` |
-| **`simcore-cli`** | `lib.rs`, `main.rs`, `cli.rs`, `labs.rs`, `session.rs`, `server.rs`, `tui.rs`, `gdb.rs`, `bench.rs`, `json.rs` | 十阶实验 `87,939` 次 `DiffTest` 零误差通过、18 端点 HTTP 服务、`simcore tui` 终端座舱、GDB RSP (`$bs`/`$bc`) 与 6 大基准套件 |
-
-通过上述九层正交解耦与严密的数学/工程不变量设计，SimCore 将“系统编译器、超标量微架构仿真、多核操作系统执行与非侵入式时间旅行剖析”凝聚为一个高内聚、零外部依赖、可形式化验证的有机整体。
+| **`simcore-frontier`** | `lib.rs`, `tage.rs`, `prefetcher.rs`, `difftest.rs`, `simprobe.rs`, `roofline.rs`, `kanata.rs` | Seznec TAGE、Chen & Baer RPT 影子缓存污染率、单比特 `DiffTest` 捕获、`SimProbe` 静态校验器、Berkeley `Roofline` `<svg>` 与 `Kanata v0004` |
+| **`simcore-fuzz`** | `lib.rs`, `generator.rs`, `runner.rs` | `SplitMix64` 受约束随机指令序列生成（覆盖边界寄存器极值、RVA23 `B/Zicond`、RVC 与对齐访存/原子指令）及快慢路径锁步差分 Fuzz |
+| **`simcore-cli`** | `lib.rs`, `main.rs`, `cli.rs`, `labs.rs`, `session.rs`, `server.rs`, `tui.rs`, `gdb.rs`, `bench.rs`, `json.rs` | 11 阶实验 `91,766` 次 `DiffTest` 提交零偏差、18 端点 HTTP 服务、`simcore tui` 终端座舱、`simcore fuzz`、GDB RSP (`$bs`/`$bc`) 与 6 项基准套件 |

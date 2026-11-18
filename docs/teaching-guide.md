@@ -1,4 +1,4 @@
-# SimCore 十阶贯通式操作系统与计算机系统实验教学指导书
+# SimCore 十一阶贯通式操作系统与计算机系统实验教学指导书
 
 > **适用课程**：《操作系统原理与实验》《计算机体系结构》《编译原理与系统实践》《计算机系统基础（ICS）》  
 > **开发高校与团队**：复旦大学 `SimCore` 团队（`T2026102469913154`）  
@@ -9,7 +9,7 @@
 ## 目录
 
 1. [实验教学设计理念：破解传统系统实验三大痛点](#1-实验教学设计理念破解传统系统实验三大痛点)
-2. [十阶递进式实验课程体系总览与学时规划](#2-十阶递进式实验课程体系总览与学时规划)
+2. [十一阶递进式实验课程体系总览与学时规划](#2-十一阶递进式实验课程体系总览与学时规划)
 3. [实验环境准备与通用实验工具链指南](#3-实验环境准备与通用实验工具链指南)
 4. [Lab 1：裸机启动与 NS16550A 串口驱动 (`lab1_hello_uart`)](#4-lab-1裸机启动与-ns16550a-串口驱动-lab1_hello_uart)
 5. [Lab 2：M/S 特权级切换、异常委托与 CLINT 时钟中断 (`lab2_trap_timer`)](#5-lab-2ms-特权级切换异常委托与-clint-时钟中断-lab2_trap_timer)
@@ -21,9 +21,10 @@
 11. [Lab 8：SysC 优化编译器内核诊断终端与交叉编译剖析 (`lab8_sysc_shell`)](#11-lab-8sysc-优化编译器内核诊断终端与交叉编译剖析-lab8_sysc_shell)
 12. [Lab 9：RVA23 位操作/条件选择扩展与 Sstc 零陷入定时器 (`lab9_rva23_sstc`)](#12-lab-9rva23-位操作条件选择扩展与-sstc-零陷入定时器-lab9_rva23_sstc)
 13. [Lab 10：Sv39 按需调页与写时复制 (CoW) 缺页异常恢复 (`lab10_cow_demand_paging`)](#13-lab-10sv39-按需调页与写时复制-cow-缺页异常恢复-lab10_cow_demand_paging)
-14. [教师自动化评测、差分防作弊与高阶拓展方案](#14-教师自动化评测差分防作弊与高阶拓展方案)
-15. [学生常见内核缺陷排障实战图谱（Time-Travel + TUI + GDB RSP）](#15-学生常见内核缺陷排障实战图谱time-travel--tui--gdb-rsp)
-16. [实验成绩量化评分矩阵与多课程衔接建议](#16-实验成绩量化评分矩阵与多课程衔接建议)
+14. [Lab 11：Sv48 四级页表虚存、Zbs 位图页框分配与 VirtIO-RNG 熵源 (`lab11_sv48_virtio_rng`)](#14-lab-11sv48-四级页表虚存zbs-位图页框分配与-virtio-rng-熵源-lab11_sv48_virtio_rng)
+15. [教师自动化评测、差分防作弊与高阶拓展方案](#15-教师自动化评测差分防作弊与高阶拓展方案)
+16. [学生常见内核缺陷排障实战图谱（Time-Travel + TUI + GDB RSP）](#16-学生常见内核缺陷排障实战图谱time-travel--tui--gdb-rsp)
+17. [实验成绩量化评分矩阵与多课程衔接建议](#17-实验成绩量化评分矩阵与多课程衔接建议)
 
 ---
 
@@ -42,34 +43,35 @@
 
 ---
 
-## 2. 十阶递进式实验课程体系总览与学时规划
+## 2. 十一阶递进式实验课程体系总览与学时规划
 
 ```mermaid
 flowchart TB
-    subgraph STAGE1["第一模块：裸机基座、特权中断与虚拟内存 (第 1-5 周)"]
+    subgraph MOD1["第一模块：裸机基座、特权中断与虚拟内存 (第 1-5 周)"]
         L1["Lab 1: 裸机启动与 NS16550A 串口\n(栈帧 ABI + MMIO 轮询 + SimSBI 关机)"]
         L2["Lab 2: M/S 特权委托与 CLINT 时钟\n(medeleg/mideleg + mtimecmp + 跨级 ecall)"]
         L3["Lab 3: Sv39 三级页表与高半核激活\n(恒等与高半核双映射 + satp + sfence.vma)"]
         L1 --> L2 --> L3
     end
 
-    subgraph STAGE2["第二模块：微内核进程调度、块存储与多核同步 (第 6-10 周)"]
+    subgraph MOD2["第二模块：微内核进程调度、块存储与多核同步 (第 6-10 周)"]
         L4["Lab 4: SimOS 多任务抢占调度器\n(136B PCB + swtch + TrapFrame + 系统调用)"]
         L5["Lab 5: VirtIO-MMIO v2 块设备 DMA\n(状态握手 + Split Virtqueue 三段描述符链)"]
         L6["Lab 6: 双核 SMP 唤醒与原子自旋锁\n(SBI HSM + amoswap.aq/rl + MESI 乒乓剖析)"]
         L3 --> L4 --> L5 --> L6
     end
 
-    subgraph STAGE3["第三模块：乱序微架构、RVA23 系统编译与 CoW 高级虚存 (第 11-16 周)"]
+    subgraph MOD3["第三模块：乱序微架构、RVA23 系统编译与 Sv39/Sv48 高级虚存 (第 11-16 周)"]
         L7["Lab 7: 分支相关性与缓存局部性剖析\n(LFSR + Stride-64B + TAGE/RPT/Roofline)"]
         L8["Lab 8: SysC -O3 优化编译内核诊断终端\n(-O0..-O3 CSE/Zba/Zicond + 4-Wide OoO)"]
         L9["Lab 9: RVA23 扩展与 Sstc 零陷入定时器\n(Zba/Zbb/Zicond + stimecmp 0 M-Trap)"]
         L10["Lab 10: Sv39 按需调页与写时复制 CoW\n(LoadPF=13 惰性零页 + StorePF=15 分裂)"]
-        L6 --> L7 --> L8 --> L9 --> L10
+        L11["Lab 11: Sv48 四级页表与 VirtIO-RNG\n(Zbs 位图分配 + MODE=9 高虚址 + 熵源)"]
+        L6 --> L7 --> L8 --> L9 --> L10 --> L11
     end
 ```
 
-### 十阶实验教学参数与核心能力映射表
+### 十一阶实验教学参数与核心能力映射表
 
 | 阶次 | 实验目录 (`labs/*`) | 建议学时 | 所需核数 | 周期上限 | 支撑课程模块 | 核心能力培养产出 |
 | :---: | :--- | :---: | :---: | :---: | :--- | :--- |
@@ -82,32 +84,33 @@ flowchart TB
 | **Lab 7** | [`lab7_branch_locality`](../labs/lab7_branch_locality) | 4 学时 | 1 Hart | `200,000` | 计算机体系结构高阶 | 定量剖析 `TAGE` MPKI、`RPT` 硬件预取与 `Berkeley Roofline` 屋顶图 |
 | **Lab 8** | [`lab8_sysc_shell`](../labs/lab8_sysc_shell) | 4 学时 | 1 Hart | `120,000` | 编译原理 × 乱序核 | 用高级语言编写诊断内核，透视 `-O0..-O3 (RVA23)` 与 `4-Wide OoO` |
 | **Lab 9** | [`lab9_rva23_sstc`](../labs/lab9_rva23_sstc) | 4 学时 | 1 Hart | `120,000` | 现代 RVA23 × 特权时钟 | 掌握 `Zba/Zbb/Zicond` 无分支指令与 `Sstc` 零 M 态陷入定时器编程 |
-| **Lab 10** | [`lab10_cow_demand_paging`](../labs/lab10_cow_demand_paging) | 6 学时 | 1 Hart | `180,000` | **OS 高级虚存压轴** | 实现惰性堆按需调页（`LoadPF=13`）与 `fork` 写时复制（`StorePF=15`） |
+| **Lab 10** | [`lab10_cow_demand_paging`](../labs/lab10_cow_demand_paging) | 6 学时 | 1 Hart | `180,000` | OS 高级虚存管理 | 实现惰性堆按需调页（`LoadPF=13`）与 `fork` 写时复制（`StorePF=15`） |
+| **Lab 11** | [`lab11_sv48_virtio_rng`](../labs/lab11_sv48_virtio_rng) | 4 学时 | 1 Hart | `150,000` | 服务器虚存 / 硬件熵源 | 掌握 `Sv48` 四级页表（`MODE=9`）、`Zbs` 位图页框管理与 `VirtIO-RNG` 采样 |
 
 ---
 
 ## 3. 实验环境准备与通用实验工具链指南
 
-所有十阶实验均内置于仓库 [`labs/`](../labs) 目录与 `simcore` 二进制中，无需安装外部交叉编译器即可在浏览器或纯 SSH 终端启动：
+所有十一阶实验均内置于仓库 [`labs/`](../labs) 目录与 `simcore` 二进制中，无需安装外部交叉编译器即可在浏览器或纯 SSH 终端启动：
 
 ```bash
 # 1. 编译 SimCore 工作空间
 cargo build --workspace --release
 
-# 2. 查看全部 10 个内置实验清单
+# 2. 查看全部 11 个内置实验清单
 ./target/release/simcore lab --list
 
-# 3. 单独验证某一实验（例如压轴 Lab 10），并同时开启 DiffTest 黄金锁步校验
-./target/release/simcore lab lab10_cow_demand_paging --difftest
+# 3. 单独验证某一实验（例如 Lab 11），并同时开启 DiffTest 黄金锁步校验
+./target/release/simcore lab lab11_sv48_virtio_rng --difftest
 
 # 4. 方式 A：启动浏览器可视化实验台 SimCore Studio
 ./target/release/simcore serve --addr 127.0.0.1:8080 --lab lab10_cow_demand_paging
 
 # 5. 方式 B：在无图形界面的 openEuler SSH 终端直接启动多窗格 ANSI 交互座舱
-./target/release/simcore tui lab10_cow_demand_paging
+./target/release/simcore tui lab11_sv48_virtio_rng
 ```
 
-打开浏览器访问 `http://127.0.0.1:8080`，学生可在左侧选择 **Lab 1 .. Lab 8**、在线编辑汇编或 `SysC` 源码，在顶部控制栏执行 **单步 (`Step`) / 连续运行 (`Run`) / 时间旅行倒退 (`⏪`) / 多核切换 (`Hart 0..N`)**，并在中央与右侧面板同步观测寄存器、反汇编、UART 终端、Sv39 页表、超标量流水线瀑布图与火焰图。
+打开浏览器访问 `http://127.0.0.1:8080`，学生可在左侧选择 **Lab 1 .. Lab 11**、在线编辑汇编或 `SysC` 源码，在顶部控制栏执行 **单步 (`Step`) / 连续运行 (`Run`) / 时间旅行倒退 (`Step Back`) / 多核切换 (`Hart 0..N`)**，并在中央与右侧面板同步观测寄存器、反汇编、UART 终端、`Sv39/Sv48` 页表、流水线瀑布图与火焰图。
 
 ---
 
@@ -145,11 +148,11 @@ cargo build --workspace --release
 ### 5.2 理论背景与软硬件交互关键点
 RISC-V 规范中，CLINT 硬件定时器直连 M 态定时器中断位 `mip.MTIP (bit 7)`。现代操作系统内核（如 Linux / rCore）运行在 S 态，通常采用两种方式处理时钟：
 1. **M 态中继转发模式**：CLINT 到期触发 M 态中断（`mcause = 0x8000_0000_0000_0007`），M 态陷阱向量更新下一次 `mtimecmp = mtime + delta` 以撤销硬件 `MTIP` 电平，同时置位 `mip.SSIP`（委托给 S 态的软中断）或通过 `SimSBI TIME` 接口重装定时；
-2. **跨特权级系统调用**：配置 `medeleg` 将 `EnvCallFromU (bit 8)` 委托至 S 态处理（`stvec`），而 S 态发出的 `ecall`（`bit 9` 未委托）陷入 M 态或 `SimSBI`。注意同步异常返回前必须手动执行 `sepc = sepc + 4`（或根据压缩指令长度 `+2`）跳过 `ecall` 本身，而异步时钟中断返回必须原样恢复 `epc` 重新执行被抢占指令！
+2. **跨特权级系统调用**：配置 `medeleg` 将 `EnvCallFromU (bit 8)` 委托至 S 态处理（`stvec`），而 S 态发出的 `ecall`（`bit 9` 未委托）陷入 M 态或 `SimSBI`。注意同步异常返回前必须手动执行 `sepc = sepc + 4`（或根据压缩指令长度 `+2`）跳过 `ecall` 本身，而异步时钟中断返回必须原样恢复 `epc` 重新执行被抢占指令。
 
 ### 5.3 `SimCore Studio` 白盒观测与实操步骤
 1. 加载 `Lab 2` 并点击 **运行**，在右侧 **Trap 生命周期日志面板** 观察 3 次时钟中断（`is_interrupt = true, bit 63 = 1`）与同步 `ecall` 异常交替出现的完整轨迹；
-2. 点击顶部 **`⏪ 回退至上次Trap`** 按钮！模拟器借助 4KB 脏页快照瞬间停在最近一次陷阱触发前最后一条指令，此时逐步点击 **单步**，亲眼观察硬件在单拍内同时完成：`mepc/sepc <- pc`、`mcause/scause <- cause`、`MPIE <- MIE`、`MIE <- 0`、`PrivMode` 跃迁与 `PC <- mtvec/stvec`！
+2. 点击顶部 **`回退至上次Trap`** 按钮，模拟器借助 4KB 脏页快照停在最近一次陷阱触发前最后一条指令，此时逐步点击 **单步**，观察硬件在单拍内同时完成：`mepc/sepc <- pc`、`mcause/scause <- cause`、`MPIE <- MIE`、`MIE <- 0`、`PrivMode` 跃迁与 `PC <- mtvec/stvec`。
 
 ### 5.4 自动评测准则与拓展思考
 - **自动评分判定**：`100,000` 周期内完成 3 次时钟中断响应与 U->S / S->M 跨级 `ecall` 往返，输出 `[PASS] Lab2: Timer IRQ x3 & Trap Delegation Verified!` 且 `exit_code == 0`。
@@ -165,19 +168,19 @@ RISC-V 规范中，CLINT 硬件定时器直连 M 态定时器中断位 `mip.MTIP
 3. 掌握 `satp` 寄存器（`MODE = 8`）写入与 `sfence.vma` 刷新地址转换快表（TLB）及译码缓存的硬件同步要求。
 
 ### 6.2 理论背景与软硬件交互关键点
-`Lab 3` 在 `.bss` 段静态分配 4KiB 对齐的三级页表页（`pt_root`、`pt_l1_mmio`、`pt_l0_mmio`、`pt_l1_dram`、`pt_l0_dram`），首先从 M 态通过 `mret` 降权进入 S 态（因为 M 态在非 `MPRV` 下永远绕过 `satp` 分页！），随后建立三组核心映射：
+`Lab 3` 在 `.bss` 段静态分配 4KiB 对齐的三级页表页（`pt_root`、`pt_l1_mmio`、`pt_l0_mmio`、`pt_l1_dram`、`pt_l0_dram`），首先从 M 态通过 `mret` 降权进入 S 态（因为 M 态在非 `MPRV` 下绕过 `satp` 分页），随后建立三组核心映射：
 
 | 虚拟地址区间 (Canonical VA) | `VPN[2]` | `VPN[1]` | `VPN[0]` | 目标物理地址 (PA) | 页表项权限标志 (`DAGUXWRV`) | 映射用途 |
 | :--- | :---: | :---: | :---: | :--- | :---: | :--- |
 | `0x0000_0000_1000_0000` | `0` | `128` | `0` | `0x1000_0000` | `0xC7` (`DA---WRV`) | S 态开启分页后继续访问 `UART0` |
 | `0x0000_0000_8000_0000` | `2` | `0` | `0..63` | `0x8000_0000` | `0xCF` (`DA--XWRV`) | **过渡期低地址恒等映射**（支撑 `csrw satp` 后下一条顺序取指） |
-| `0xFFFF_FFC0_8000_0000` | `258` | `0` | `0..63` | `0x8000_0000` | `0xCF` (`DA--XWRV`) | **高半核虚拟地址别名**（共享 `pt_l1_dram` 子树！） |
+| `0xFFFF_FFC0_8000_0000` | `258` | `0` | `0..63` | `0x8000_0000` | `0xCF` (`DA--XWRV`) | **高半核虚拟地址别名**（共享 `pt_l1_dram` 子树） |
 
-当执行 `csrw satp, t0` 紧接着执行 `sfence.vma` 时，当前 `PC` 仍处于 `0x8000_00xx`；由于 `pt_root[2]` 提供了恒等映射，CPU 得以平滑取出后续 `li t0, HIGH_VA_DELTA; la t1, high_va_entry; add t1, t1, t0; jr t1` 指令序列，一举跃入 `0xFFFF_FFC0_8000_xxxx` 高端内核空间运行！
+当执行 `csrw satp, t0` 紧接着执行 `sfence.vma` 时，当前 `PC` 仍处于 `0x8000_00xx`；由于 `pt_root[2]` 提供了恒等映射，CPU 得以顺利取出后续 `li t0, HIGH_VA_DELTA; la t1, high_va_entry; add t1, t1, t0; jr t1` 指令序列，跳转进入 `0xFFFF_FFC0_8000_xxxx` 高端内核空间运行。
 
 ### 6.3 `SimCore Studio` 白盒观测与实操步骤
 1. 加载 `Lab 3`，在 `s_paging_setup` 中的 `csrw satp` 处设置断点并运行至此处：此时右侧 **Sv39 页表透视面板** 显示 `Mode: Bare`；
-2. 单步跨过 `csrw satp` 与 `sfence.vma`：页表面板立即自动刷新为 `Mode: Sv39`，无副作用重构器清晰列出合并后的 3 条映射区间（`4 KiB` UART0 + 两段 `256 KiB` 低/高内核空间）！
+2. 单步跨过 `csrw satp` 与 `sfence.vma`：页表面板自动刷新为 `Mode: Sv39`，无副作用重构器列出合并后的 3 条映射区间（`4 KiB` UART0 + 两段 `256 KiB` 低/高内核空间）；
 3. 在 **Sv39 虚拟地址位域拆解计算器** 中输入当前高半核 `PC`（如 `0xFFFFFFC080000110`），实时查看高 25 位全 `1` 符号扩展校验、`VPN[2]=258`、`VPN[1]=0`、`VPN[0]=0` 及 `Offset=0x110` 的硬件拆解图。
 
 ### 6.4 自动评测准则与拓展思考
@@ -213,7 +216,7 @@ sequenceDiagram
 
 ### 7.3 `SimCore Studio` 白盒观测与实操步骤
 1. 加载 `Lab 4` 并点击 **运行**，在 UART 终端观察 `Task A`、`Task B`、`Task C` 交替打印各自进度直至全部调用 `SYS_EXIT` 被调度器回收；
-2. 切换至中央面板 **`火焰图与轨迹导出 (#tabFlamegraph)`** 标签页：内嵌 SVG 火焰图直观展示 `scheduler`、`s_trap_entry`、`sys_write` 与三个用户任务各自消耗的 CPU 周期比例；点击下载 `Perfetto Trace (.json)` 拖入 `ui.perfetto.dev` 可在时间轴上放大查看每一次时间片切换跨度！
+2. 切换至中央面板 **`火焰图与轨迹导出 (#tabFlamegraph)`** 标签页：内嵌 SVG 火焰图直观展示 `scheduler`、`s_trap_entry`、`sys_write` 与三个用户任务各自消耗的 CPU 周期比例；点击下载 `Perfetto Trace (.json)` 拖入 `ui.perfetto.dev` 可在时间轴上放大查看每一次时间片切换跨度。
 
 ### 7.4 自动评测准则与拓展思考
 - **自动评分判定**：`250,000` 周期内 3 个并发 U 态任务全部正常走完系统调用与抢占轮转并安全退出，输出 `[PASS] Lab4: SimOS Multitasking Scheduler & Syscalls Verified!`。
@@ -268,11 +271,11 @@ sequenceDiagram
 ### 9.3 `SimCore Studio` 白盒观测与实操步骤
 1. 加载 `Lab 6`（工作台自动切换为双核 SMP 模式，顶部选择器出现 **`Hart 0` / `Hart 1`**）；
 2. 单步或分段运行，随时切换 `Hart 0` 与 `Hart 1` 观察两核拥有各自独立的栈指针 `sp` 与程序计数器 `PC`，却共享同一物理内存中的 `spinlock_word`；
-3. 切换至中央面板 **`微架构流水线 & 前沿剖析 (#tabMicroarch)`**，查看底部 **多核 SMP MESI 侦听一致性矩阵**：清晰看到 `spinlock_word` 所在 64B 缓存行在 Hart 0 与 Hart 1 之间经历 `M <-> I` 状态交替与 `ping_pong_events` 计数增长！
+3. 切换至中央面板 **`微架构流水线 & 前沿剖析 (#tabMicroarch)`**，查看底部 **多核 SMP MESI 侦听一致性矩阵**：观察 `spinlock_word` 所在 64B 缓存行在 Hart 0 与 Hart 1 之间经历 `M <-> I` 状态交替与 `ping_pong_events` 计数增长。
 
 ### 9.4 自动评测准则与拓展思考
 - **自动评分判定**：双核配置（`--harts 2`）下受锁保护计数与原子计数均严格等于 `200`，输出 `[PASS] Lab6: SMP Dual-Hart Atomic Spinlock Counter = 200 Verified!`。
-- **拓展练习**：对比“直接 `amoswap` 紧密自旋”与“Test-and-Test-and-Set（先用普通 `lw` 在 `Shared` 状态只读轮询，观察到 `0` 后再发 `amoswap`）”两种锁实现下的 `MESI BusRdX` 总线事务次数差异！
+- **拓展练习**：对比“直接 `amoswap` 紧密自旋”与“Test-and-Test-and-Set（先用普通 `lw` 在 `Shared` 状态只读轮询，观察到 `0` 后再发 `amoswap`）”两种锁实现下的 `MESI BusRdX` 总线事务次数差异。
 
 ---
 
@@ -301,21 +304,21 @@ sequenceDiagram
 ### 11.1 实验学习目标
 1. 贯通“编译原理 + 操作系统”全链路：使用高级系统语言 **SysC** 编写直接运行在裸机 M 态上的嵌入式内核诊断终端（[`labs/lab8_sysc_shell/kernel.sc`](../labs/lab8_sysc_shell/kernel.sc)）。
 2. 综合运用自然对齐结构体（`struct ShellContext`、`struct DiagRecord`）、全局签名数组 `g_signature[4]`、指针缩放算术、`csr_read`（自省 `mhartid`、`misa`、`mcycle`）与 `mmio_read8/write8` 串口驱动。
-3. 定量剖析 `-O0`、`-O1`、`-O2` 三档编译优化在三地址码（TAC IR）层与 RV64 汇编层对指令条数及真实模拟执行周期的消减效果。
+3. 定量剖析 `-O0`、`-O1`、`-O2`、`-O3 (RVA23)` 四档编译优化在三地址码（TAC IR）层与 RV64 汇编层对指令条数及真实模拟执行周期的消减效果。
 
 ### 11.2 理论背景与优化焦点
-`kernel.sc` 专门构造了富含系统编译优化机会的诊断函数与哈希核验循环：
-- 编译期地址常量表达式 `UART_THR = UART0_BASE + 0`、`LSR_THR_EMPTY = 1 << 5` 在 `-O1/-O2` 下被完全常量折叠；
-- 结构体字段寻址 `ctx->passed_cnt` 与数组偏移在 `-O2` 跨块地址传播中被合并为单条带立即数偏移的 `lw/sw` 指令；
-- 校验和计算中的 2 的幂次乘除与掩码运算经**强度削减**转换为单周期 `slli` / `srli` / `andi`，且无用中间临时变量被死代码消除（DCE）彻底裁剪。
+`kernel.sc` 构造了包含系统编译优化特征的诊断函数与哈希核验循环：
+- 编译期地址常量表达式 `UART_THR = UART0_BASE + 0`、`LSR_THR_EMPTY = 1 << 5` 在 `-O1..-O3` 下被常量折叠；
+- 结构体字段寻址 `ctx->passed_cnt` 与数组偏移在 `-O2` 跨块地址传播中被合并为单条带立即数偏移的 `lw/sw` 指令；`-O3` 进一步激活局部 `CSE`、`Zba` 变址寻址与 `Zicond` 无分支条件转换；
+- 校验和计算中的 2 的幂次乘除与掩码运算经**强度削减**转换为单周期 `slli` / `srli` / `andi`，且无用中间临时变量被死代码消除（DCE）裁剪。
 
 ### 11.3 `SimCore Studio` 与 CLI 编译对比实操步骤
-1. 使用命令行对比 `-O0` 与 `-O2` 的中间表示与汇编产出：
+1. 使用命令行对比 `-O0` 与 `-O3` 的中间表示与汇编产出：
    ```bash
    ./target/release/simcore cc labs/lab8_sysc_shell/kernel.sc -O0 --emit-ir --emit-asm
    ./target/release/simcore cc labs/lab8_sysc_shell/kernel.sc -O3 --emit-ir --emit-asm
    ```
-2. 在 `SimCore Studio` 左侧切换至 **`SysC 编译器 (#tabSysC)`** 面板：依次切换 `-O0`、`-O1`、`-O2` 与 **`-O3 (RVA23)`** 并点击 **`⚙ 编译 SysC 并加载`**，界面立即并排展示 TAC IR 从 `444` 条降至 `372` 条（`-16.2%`）、生成包含 `sh2add/sh3add` 与 `czero.eqz/nez` 的精简汇编（`.text` 缩减 `-26.9%`），并在 **`#tabMicroarch`** 观察 `4-Wide OoO` 将有效 IPC 推升至 `2.729`（`3.27x` 加速）！
+2. 在 `SimCore Studio` 左侧切换至 **`SysC 编译器 (#tabSysC)`** 面板：依次切换 `-O0`、`-O1`、`-O2` 与 **`-O3 (RVA23)`** 并点击 **`编译 SysC 并加载`**，界面并排展示 TAC IR 从 `444` 条降至 `372` 条（`-16.2%`）、生成包含 `sh2add/sh3add` 与 `czero.eqz/nez` 的汇编代码（`.text` 缩减 `-26.9%`），并在 **`#tabMicroarch`** 观察 `4-Wide OoO` 将有效 IPC 提升至 `2.729`（`3.27x` 加速）。
 
 ### 11.4 自动评测准则与拓展思考
 - **自动评分判定**：`SysC` 源码零错误编译汇编，裸机执行完成全部硬件 CSR 探针与内存哈希自检，输出 `[PASS] Lab8: SysC Optimizing Compiler Kernel Shell & Diagnostics Verified!` 且 `exit_code == 0`。
@@ -325,82 +328,101 @@ sequenceDiagram
 ## 12. Lab 9：RVA23 位操作/条件选择扩展与 Sstc 零陷入定时器 (`lab9_rva23_sstc`)
 
 ### 12.1 实验学习目标
-1. 掌握现代 **RISC-V RVA22 / RVA23 Application Profile** 核心标量扩展：**`Zba` 地址生成**（`sh1add/sh2add/sh3add/add.uw/slli.uw`）与 **`Zbb` 高性能位操作**（`rev8` 大端序设备树魔数翻转、`orc.b` 字节并行非零扫描、`clz/cpop/andn/max`）。
-2. 掌握 **`Zicond` v1.0 无分支条件清零扩展**（`czero.eqz` / `czero.nez`），学会将高误预测代价的条件跳转改写为纯算术数据流三元选择（`cond ? A : B`）。
-3. 深入对比 Lab 2 传统 M 态转发时钟与现代 **`Sstc`（Supervisor-mode Timer Interrupts）扩展**：开启 `menvcfg.STCE (bit 63)` 后由 S 态直写 `stimecmp (CSR 0x14D)`，实现 **全程 0 次 M 态陷入** 的低开销内核时钟滴答！
+1. 掌握 **RISC-V RVA22 / RVA23 Application Profile** 核心标量扩展：**`Zba` 地址生成**（`sh1add/sh2add/sh3add/add.uw/slli.uw`）与 **`Zbb` 基础位操作**（`rev8` 大端序设备树魔数翻转、`orc.b` 字节并行非零扫描、`clz/cpop/andn/max`）。
+2. 掌握 **`Zicond` v1.0 无分支条件清零扩展**（`czero.eqz` / `czero.nez`），将易产生误预测的条件跳转改写为算术数据流三元选择（`cond ? A : B`）。
+3. 对比 Lab 2 传统 M 态转发时钟与 **`Sstc`（Supervisor-mode Timer Interrupts）扩展**：开启 `menvcfg.STCE (bit 63)` 后由 S 态直写 `stimecmp (CSR 0x14D)`，实现全程 `0` 次 M 态陷入的内核时钟中断处理。
 
 ### 12.2 理论背景与软硬件交互关键点
-- **16 项硬件 PMP 初始化与 `andn` 降权**：`_start` 首先设置 `pmpaddr0 = -1`、`pmpcfg0 = 0x1F`（全地址空间 NAPOT `R/W/X` 授权），开启 `mcounteren = 0x07` 与 `menvcfg.STCE = 1 << 63`，并使用 `Zbb` 指令 `andn t0, t0, t1` 一步清除 `mstatus.MPP` 位降权进入 S 态；
-- **`Sstc` 零陷入硬件闭环**：M 态在 `mtvec` 注册监控计数器 `m_trap_count`；S 态直接读取 `time` 并写入 `csrw stimecmp, t0` 设定阈值。当 `CLINT.mtime >= stimecmp` 时，硬件直通拉高 `mip.STIP (bit 5)` 直接进入 S 态 `stvec`，在 S 态内重装下一次 `stimecmp` 即可立即撤销中断请求，连续响应 3 次时钟中断后核验 **`m_trap_count == 0`**！
+- **16 项硬件 PMP 初始化与 `andn` 降权**：`_start` 首先设置 `pmpaddr0 = -1`、`pmpcfg0 = 0x1F`（全地址空间 NAPOT `R/W/X` 授权），开启 `mcounteren = 0x07` 与 `menvcfg.STCE = 1 << 63`，并使用 `Zbb` 指令 `andn t0, t0, t1` 清除 `mstatus.MPP` 位降权进入 S 态；
+- **`Sstc` 零陷入硬件闭环**：M 态在 `mtvec` 注册监控计数器 `m_trap_count`；S 态直接读取 `time` 并写入 `csrw stimecmp, t0` 设定阈值。当 `CLINT.mtime >= stimecmp` 时，硬件直通拉高 `mip.STIP (bit 5)` 进入 S 态 `stvec`，在 S 态内重装下一次 `stimecmp` 即可撤销中断请求，连续响应 3 次时钟中断后核验 **`m_trap_count == 0`**。
 
 ### 12.3 `SimCore Studio` 与 `simcore tui` 观测步骤
 1. 在终端运行无头座舱批处理观察 RVA23 执行与乱序流水线：`./target/release/simcore tui lab9 --cmds "s 10; b 2; ooo; q"`；
-2. 在 `SimCore Studio` 加载 `Lab 9` 运行完毕后查看右侧 **CSR 面板** 与 **Trap 日志**：确认 3 条 `SupervisorTimer` 中断记录目标特权级全为 `S`，且 `M` 态周期仅占上电初始化的极小固定常数。
+2. 在 `SimCore Studio` 加载 `Lab 9` 运行完毕后查看右侧 **CSR 面板** 与 **Trap 日志**：确认 3 条 `SupervisorTimer` 中断记录目标特权级全为 `S`，且 `M` 态周期仅占上电初始化阶段。
 
 ### 12.4 自动评测准则与拓展思考
-- **自动评分判定**：`7,400` 周期内通过 `Zba/Zbb/Zicond` 全套向量自检与 3 次 `Sstc` 直通定时中断（M 态陷入数严格为 `0`），输出 `[PASS] Lab9: RVA23 Zba/Zbb/Zicond & Sstc Zero-Trap Timer Verified!`。
+- **自动评分判定**：`7,400` 周期内通过 `Zba/Zbb/Zicond` 向量自检与 3 次 `Sstc` 直通定时中断（M 态陷入数严格为 `0`），输出 `[PASS] Lab9: RVA23 Zba/Zbb/Zicond & Sstc Zero-Trap Timer Verified!`。
 
 ---
 
 ## 13. Lab 10：Sv39 按需调页与写时复制 (CoW) 缺页异常恢复 (`lab10_cow_demand_paging`)
 
 ### 13.1 实验学习目标
-1. 攻克现代操作系统虚拟内存子系统的皇冠实验：在真实 `U <-> S` 特权隔离与硬件 `Sv39` 页表上实现 **惰性按需调页（Lazy / Demand Paging）**。
-2. 掌握 Unix/Linux `fork()` 零拷贝进程创建的核心技术——**写时复制（Copy-on-Write, CoW）**：利用 Sv39 页表项第 8 位软件保留位 **`RSW (PTE_COW_BIT = 0x100)`** 区分真正的只读权限违规与待分裂的共享 CoW 页。
-3. 完整走通“`StorePageFault (scause = 15)` 捕获 -> 读取故障虚址 `stval` -> 分配新 4KiB 物理帧 -> 拷贝父页 4096 字节数据 -> 重映射叶 PTE 为 `R|W|U|A|D|V` 并清除 `COW` 位 -> 执行精确 `sfence.vma va, zero` 击落旧快表 -> `sret` 无缝重执行原 `sd` 指令”的工业级闭环！
+1. 在真实 `U <-> S` 特权隔离与硬件 `Sv39` 页表上实现 **惰性按需调页（Lazy / Demand Paging）**。
+2. 掌握 Unix/Linux `fork()` 进程创建的核心机制——**写时复制（Copy-on-Write, CoW）**：利用 Sv39 页表项第 8 位软件保留位 **`RSW (PTE_COW_BIT = 0x100)`** 区分只读权限违规与待分裂的共享 CoW 页。
+3. 走通“`StorePageFault (scause = 15)` 捕获 -> 读取故障虚址 `stval` -> 分配新 4KiB 物理帧 -> 拷贝父页 4096 字节数据 -> 重映射叶 PTE 为 `R|W|U|A|D|V` 并清除 `COW` 位 -> 执行 `sfence.vma va, zero` 击落旧快表 -> `sret` 重执行原 `sd` 指令”的完整流程。
 
 ### 13.2 理论背景与用户虚存布局设计
-`Lab 10` 为 U 态测试进程构建了四段语义鲜明的虚拟页（位于 `VPN[2] = 1`）：
+`Lab 10` 为 U 态测试进程构建了四段虚拟页（位于 `VPN[2] = 1`）：
 - `VA 0x4000_0000`：U 态代码页（`PTE_USER_RX = 0x5B`）；
 - `VA 0x4000_1000`：U 态用户栈（`PTE_USER_RW = 0xDF`）；
-- **`VA 0x4000_2000`（惰性堆页）**：初始叶 PTE `V = 0`；当 U 态首次执行 `ld` 读取该页时触发 **`LoadPageFault (13)`**，`s_vm_trap_handler` 从物理页池分配清零新页、填入 `PTE_USER_RW` 并刷新 `sfence.vma` 后直接 `sret`（注意：**缺页异常返回绝不能给 `sepc` 加 4**，必须重新执行原访存指令！）；
-- **`VA 0x4000_3000`（共享只读 CoW 页）**：初始指向预填魔数的共享父物理页，标志为 `PTE_USER_COW_RO = 0x153`（`W = 0` 且置位 `RSW bit 8`）。U 态首次只读 `ld` 直接命中零异常；随后执行 `sd` 写入新值触发 **`StorePageFault (15)`**，内核分配独立私有物理页、完整复制 4KiB 内容并升级可写权限，最终严格验证：**虚拟地址读出新写入值，而原父物理页内容保持分毫未损**！
+- **`VA 0x4000_2000`（惰性堆页）**：初始叶 PTE `V = 0`；当 U 态首次执行 `ld` 读取该页时触发 **`LoadPageFault (13)`**，`s_vm_trap_handler` 从物理页池分配清零新页、填入 `PTE_USER_RW` 并刷新 `sfence.vma` 后直接 `sret`（注意缺页异常返回不能给 `sepc` 加 4，需重新执行原访存指令）；
+- **`VA 0x4000_3000`（共享只读 CoW 页）**：初始指向预填魔数的共享父物理页，标志为 `PTE_USER_COW_RO = 0x153`（`W = 0` 且置位 `RSW bit 8`）。U 态首次只读 `ld` 直接命中；随后执行 `sd` 写入新值触发 **`StorePageFault (15)`**，内核分配独立私有物理页、完整复制 4KiB 内容并升级可写权限，验证虚拟地址读出新写入值而原父物理页内容保持不变。
 
 ### 13.3 `SimCore Studio` 白盒观测步骤
-1. 在 `SimCore Studio` 加载 `Lab 10` 并点击运行，随后点击 **`⏪ 回退至上次Trap`** 定位到 `StorePageFault (scause=15, stval=0x40003000)` 现场；
-2. 对比异常处理前后的右侧 **Sv39 页表透视面板**：亲眼见证 `0x4000_3000` 对应的物理页帧基址 `pa_start` 从共享父页跃迁至新分配私有页，同时权限标志由 `DAGU--RV` 升级为 `DAGU-WRV`！
+1. 在 `SimCore Studio` 加载 `Lab 10` 并点击运行，随后点击 **`回退至上次Trap`** 定位到 `StorePageFault (scause=15, stval=0x40003000)` 现场；
+2. 对比异常处理前后的右侧 **Sv39 页表透视面板**：观察 `0x4000_3000` 对应的物理页帧基址 `pa_start` 从共享父页切换至新分配私有页，同时权限标志由 `DAGU--RV` 升级为 `DAGU-WRV`。
 
 ### 13.4 自动评测准则与拓展思考
 - **自动评分判定**：`10,579` 周期内依次完成惰性调页恢复、CoW 写时复制分裂与父子物理页隔离校验，输出 `[PASS] Lab10: Sv39 Demand Paging & Copy-on-Write Page Fault Recovery Verified!`。
-- **拓展练习**：为每个物理页帧引入引用计数数组 `refcnt[ppn]`，实现“当最后一个共享进程触发 CoW 时无需拷贝直接原地升级 `PTE_W`”的进阶优化。
+- **拓展练习**：为每个物理页帧引入引用计数数组 `refcnt[ppn]`，实现“当最后一个共享进程触发 CoW 时无需拷贝直接原地升级 `PTE_W`”的优化策略。
 
 ---
 
-## 14. 教师自动化评测、差分防作弊与高阶拓展方案
+## 14. Lab 11：Sv48 四级页表虚存、Zbs 位图页框分配与 VirtIO-RNG 熵源 (`lab11_sv48_virtio_rng`)
 
-为减轻百人规模教学班的实验批改负担并提升评测严谨度，SimCore 为授课教师与助教提供了三层自动化评测机制：
+### 14.1 实验学习目标
+1. 掌握服务器级 256 TiB 虚拟地址空间 **`Sv48`（`SATP.MODE = 9`）** 四级页表（`L3 -> L2 -> L1 -> L0`）构建方法及 Bit-47 符号扩展规范地址校验。
+2. 掌握完整 RISC-V `B` 扩展中的 **`Zbs` 单比特操作指令集**（`bset[i]`、`bclr[i]`、`binv[i]`、`bext[i]`），编写单周期无掩码物理页框位图分配器。
+3. 掌握 VirtIO-MMIO v2 硬件随机源设备 **`VirtIO-RNG`（基址 `0x1000_2000`，`DeviceID = 4`，PLIC `IRQ 2`）** 的设备探测与内核地址空间随机化（KASLR）熵种子采样流程。
 
-1. **秒级批量回归与 `DiffTest` 双重核验**：
-   执行 `simcore lab --verify-all --difftest` 可在毫秒级内完成全部 **10 个实验**（共 `87,891` 条指令、`87,939` 次锁步状态帧比对）的编译/汇编、全系统执行、UART 通关标识核对与零偏差认证。
+### 14.2 理论背景与软硬件交互关键点
+- **`Zbs` 物理页框位图管理**：传统内核页框分配器标记第 $k$ 号页框需要 `li + sll + or/andnot` 多条指令；借助 `Zbs` 扩展，分配页框置位直接写 `bset a0, a0, a1`，测试空闲状态写 `bext t0, a0, a1`，释放页框清零写 `bclr a0, a0, a1`，配合 `Zbb` `cpop` 单指令统计已分配总页框数。
+- **`Sv48` 四级页表与 48 位规范高半核跳转**：在 S 态构建四级页表映射 `UART0 (0x1000_0000)`、`VirtIO-RNG (0x1000_2000)`、内核恒等区 `0x8000_0000` 以及 48 位规范高半核别名 **`0xFFFF_8000_8000_0000`**（`VPN[3] = 256`，高 16 位全为 `1` 等于第 47 位），写入 `satp (MODE = 9)` 并执行 `sfence.vma` 后跳转至高端虚拟地址验证 `(pc >> 32) == 0xFFFF8000`，再从 `VirtIO-RNG` `+0x100` 熵窗口读取连续不重复的 64 位非零随机种子。
+
+### 14.3 `SimCore Studio` 与 `simcore tui` 观测步骤
+1. 在终端运行 `simcore tui lab11 --cmds "c; pt; q"`，直接观察终端页表窗格输出 `mode=Sv48 | satp=0x9000000000080002` 与 `0xffff800080000000 -> 0x80000000` 区间合并结果；
+2. 在 `SimCore Studio` 加载 `Lab 11` 运行后打开虚存面板，检视 `Sv48` 四级转换卡片（`VPN[3]..VPN[0]`）并通过内存面板快捷按钮跳转检视 `0x10002000 RNG` 寄存器状态。
+
+### 14.4 自动评测准则与综合进阶衔接（`SimOS v1.0`）
+- **自动评分判定**：`3,827` 周期内完成 `Zbs` 位图分配自检、`Sv48` 高半核取指与 `VirtIO-RNG` 熵读取，输出 `[PASS] Lab11: Sv48 4-Level Paging, Zbs Bitmap & VirtIO-RNG Entropy Verified!`。
+- **综合系统进阶**：完成全部 11 阶基础实验后，学生可进一步研读仓库 [`simos/`](../simos/README.md) 目录下的 **`SimOS v1.0` 微内核与三大 `SysC -O3` 系统应用**（矩阵局部性 `matrix_roofline.sc`、恒定时间密码哈希 `rva23_crypto_hash.sc`、伙伴分配器 `buddy_alloc_sim.sc` 及 `SimFS` 磁盘镜像工具），开展期末综合课程设计。
+
+---
+
+## 15. 教师自动化评测、差分防作弊与高阶拓展方案
+
+为减轻大班教学的实验批改工作量并保证评测客观性，SimCore 提供了三层自动化验证机制：
+
+1. **批量回归与 `DiffTest` 锁步核验**：
+   执行 `simcore lab --verify-all --difftest` 可在短时间内完成全部 **11 个实验**（共 `91,718` 条指令、`91,766` 次锁步状态帧比对）的编译/汇编、全系统执行、UART 通关标识核对与零偏差验证；同时可通过 `simcore fuzz --cases 25 --steps 300` 对模拟器本身做随机指令差分自检。
 2. **基于 `SimProbe` 的非侵入式过程性评分**：
-   传统仅检查串口输出字符串容易被学生硬编码 `puts("[PASS]...")` 绕过。助教可通过 `simcore-frontier::SimProbeVm` 在宿主侧挂载零侵入探针：例如在 `Lab 3` 中挂载 `OnPc(0xFFFF_FFC0_8000_0000)` 验证高半核入口确被执行；在 `Lab 9` 核查 M 态陷阱计数为 `0`；在 `Lab 10` 挂载 `OnTrap` 核验 `scause = 13` 与 `scause = 15` 确被真实触发并恢复。
-3. **基于 `FaultInjector` 的高阶内核韧性加分赛**：
-   针对拔尖班学生，教师可启用 `simcore-trace::FaultInjector` 注入周期性虚假外部中断（`InjectSpuriousIrq`）或磁盘扇区比特翻转（`CorruptVirtioSector`），考核学生编写的 PLIC 驱动与块设备校验重试逻辑的工业级鲁棒性。
+   针对硬编码串口输出字符串的投机做法，助教可通过 `simcore-frontier::SimProbeVm` 在宿主侧挂载零侵入探针：例如在 `Lab 3` / `Lab 11` 挂载 `OnPc` 验证 `Sv39/Sv48` 高半核入口确被执行；在 `Lab 9` 核查 M 态陷阱计数为 `0`；在 `Lab 10` 挂载 `OnTrap` 核验 `scause = 13` 与 `scause = 15` 确被触发并恢复。
+3. **基于 `FaultInjector` 的内核容错拓展实验**：
+   教师可启用 `simcore-trace::FaultInjector` 注入周期性虚假外部中断（`InjectSpuriousIrq`）或磁盘扇区比特翻转（`CorruptVirtioSector`），考察学生 PLIC 驱动与块设备校验重试逻辑的健壮性。
 
 ---
 
-## 15. 学生常见内核缺陷排障实战图谱（Time-Travel + TUI + GDB RSP）
+## 16. 学生常见内核缺陷排障实战图谱（Time-Travel + TUI + GDB RSP）
 
-在历年操作系统实验教学中，初学者往往将超过 70% 的实验时间耗费在定位几类极具隐蔽性的底层系统缺陷上。本节总结十阶实验中最典型的 **10 类内核 Bug 模式**，并给出利用 **SimCore 时间旅行逆向调试**、**`simcore tui`** 与 **GDB RSP 逆向指令流** 的标准秒级诊断闭环。
+本节归纳十一阶实验中常见的 **10 类底层内核缺陷模式**，并给出利用 **SimCore 时间旅行逆向调试**、**`simcore tui`** 与 **GDB RSP 逆向单步** 的定位方法。
 
-### 15.1 十类典型实验缺陷与 SimCore 白盒排障对照表
+### 16.1 十类常见实验缺陷与 SimCore 白盒排障对照表
 
-| 关联实验 | 典型学生代码缺陷模式 | 传统模拟器（QEMU）表现 | SimCore 白盒排障与定位路径 |
+| 关联实验 | 常见学生代码缺陷模式 | 传统模拟器（QEMU）表现 | SimCore 白盒排障与定位路径 |
 | :--- | :--- | :--- | :--- |
-| **Lab 1** | 忘记初始化 `sp` 或在子函数中覆盖 `ra` 后执行 `ret` | 跳入 `0x0000_0000` 触发访问异常静默卡死 | 点击 `⏪ 回退至上次Trap`，直接看到 `jalr zero, 0(ra)` 执行前 `ra == 0` 或指向自身造成死循环 |
-| **Lab 2** | 同步 `ecall` 异常处理未给 `sepc` 加 4，或时钟中断误给 `sepc` 加 4 | 无限重复陷入同一条 `ecall`，或漏执行被抢占的用户态指令导致计算结果偶发偏差 | 在 Trap 日志核对连续两条记录的 `epc`；用 GDB 连接 `:1234` 执行 `reverse-stepi` (`$bs`) 检查 `sret` 前一瞬 `sepc` 写入值 |
-| **Lab 3** | 在 Machine 态直接写 `satp` 以为分页已生效，或 S 态写 `satp` 前遗漏 `0x8000_0000` 恒等映射 | 前者高地址跳转直接报 `InstructionAccessFault`；后者写 `satp` 下一拍立刻死循环陷入 `stvec` | 右侧 **Sv39 页表面板** 实时标注生效特权级与合并映射表，一眼看出缺失 `0x8000_0000` 区间或当前仍处 `M` 态 |
-| **Lab 3/10** | 修改内存中页表项（如 CoW 升级 `PTE_W`）后漏写 `sfence.vma` | 旧只读映射残留在 `SoftTLB` 中导致无限触发 `StorePageFault` | 查看硬件剖析面板中 `TLB Flush` 计数，或在 `simcore tui` 中执行 `trap` 回退单步检查 `sfence.vma` |
+| **Lab 1** | 忘记初始化 `sp` 或在子函数中覆盖 `ra` 后执行 `ret` | 跳入 `0x0000_0000` 触发访问异常卡死 | 点击 `回退至上次Trap`，直接看到 `jalr zero, 0(ra)` 执行前 `ra == 0` 或指向自身造成死循环 |
+| **Lab 2** | 同步 `ecall` 异常处理未给 `sepc` 加 4，或时钟中断误给 `sepc` 加 4 | 重复陷入同一条 `ecall`，或漏执行被抢占的用户态指令 | 在 Trap 日志核对连续两条记录的 `epc`；用 GDB 连接 `:1234` 执行 `reverse-stepi` (`$bs`) 检查 `sret` 前 `sepc` 值 |
+| **Lab 3/11** | 在 Machine 态直接写 `satp` 以为分页已生效，或 S 态写 `satp` 前遗漏 `0x8000_0000` 恒等映射 | 前者高地址跳转报 `InstructionAccessFault`；后者写 `satp` 下一拍死循环陷入 `stvec` | 右侧虚存面板实时标注生效模式（`Bare/Sv39/Sv48`）与合并映射表，直观定位缺失的恒等区间 |
+| **Lab 3/10** | 修改内存中页表项（如 CoW 升级 `PTE_W`）后漏写 `sfence.vma` | 旧只读映射残留在 `SoftTLB` 中导致重复触发 `StorePageFault` | 查看硬件剖析面板中 `TLB Flush` 计数，或在 `simcore tui` 中执行 `trap` 回退单步检查 `sfence.vma` |
 | **Lab 4** | `s_trap_entry` 出口在恢复通用寄存器后忘记再次执行 `csrrw sp, sscratch, sp` | 第 1 次进入用户态正常，第 2 次系统调用将用户栈指针当作内核栈覆写代码段 | 利用 `Time-Travel` 倒退 10 步对比进出 `s_trap_entry` 前后的 `sp` 与 `sscratch` 对偶性 |
 | **Lab 5** | VirtIO 读扇区请求忘记给第 1 个数据描述符设置 `VRING_DESC_F_WRITE (2)` | 设备拒绝向只读描述符做 DMA 写回，缓冲区全为 `0` 且状态字节返回 `IOERR` | 在内存查看器检视 `QueueDesc` 物理地址处的 16B 结构体 `flags` 字段与 `UsedRing` 返回值 |
-| **Lab 6** | 从核 `hart1_entry` 误与主核共用同一个 `boot_stack_top` 栈顶地址 | 双核并发函数调用互相踩踏栈帧保存的 `ra`，随机跳飞崩溃 | 切换顶部 `Hart 0` 与 `Hart 1` 视图，立即发现两核 `sp (x2)` 落在同一 4KB 栈帧区间 |
-| **Lab 8** | SysC 指针运算对 `u64* p` 手动多乘了一次 `* 8`（写成 `p + i * 8`） | 实际跨过 64 字节越界读写相邻全局变量 | 在 `#tabSysC` 打开 `-O0` TAC IR 视图，清晰看到前端已自动生成 `i * 8` 指针步长缩放指令 |
-| **Lab 9** | S 态直接读写 `stimecmp` 前忘记在 M 态置位 `menvcfg.STCE` 与 `mcounteren.TM` | S 态访问 `0x14D` 立即触发 `IllegalInstruction (scause=2)` | 在 Trap 日志观察 `tval` 编码并回退检查 `menvcfg` 第 63 位状态 |
-| **Lab 10** | 缺页异常处理完毕执行 `sret` 前习惯性写了 `addi sepc, sepc, 4` | 跳过触发缺页的 `ld/sd` 指令，导致寄存器未加载数据而后续逻辑全错 | 在 `simcore tui` 输入 `trap` + `s` 观察 `sret` 返回地址是否精确重指原访存指令 |
+| **Lab 6** | 从核 `hart1_entry` 误与主核共用同一个 `boot_stack_top` 栈顶地址 | 双核并发函数调用互相覆盖栈帧保存的 `ra`，引发异常跳转 | 切换顶部 `Hart 0` 与 `Hart 1` 视图，发现两核 `sp (x2)` 落在同一 4KB 栈帧区间 |
+| **Lab 8** | SysC 指针运算对 `u64* p` 手动多乘了一次 `* 8`（写成 `p + i * 8`） | 实际跨过 64 字节越界读写相邻全局变量 | 在 `#tabSysC` 打开 `-O0` TAC IR 视图，看到前端已自动生成 `i * 8` 指针步长缩放指令 |
+| **Lab 9** | S 态直接读写 `stimecmp` 前忘记在 M 态置位 `menvcfg.STCE` 与 `mcounteren.TM` | S 态访问 `0x14D` 触发 `IllegalInstruction (scause=2)` | 在 Trap 日志观察 `tval` 编码并回退检查 `menvcfg` 第 63 位状态 |
+| **Lab 10** | 缺页异常处理完毕执行 `sret` 前多写了 `addi sepc, sepc, 4` | 跳过触发缺页的 `ld/sd` 指令，导致寄存器未加载数据而后续校验失败 | 在 `simcore tui` 输入 `trap` + `s` 检查 `sret` 返回地址是否重指原访存指令 |
 
-### 15.2 使用 `gdb-multiarch` 与 `simcore tui` 进行时间旅行逆向联合调试
-
-除浏览器工作台外，学生可在纯 SSH 终端直接使用 `simcore tui` 交互式多窗格调试器，或使用标准 GDB 接入：
+### 16.2 使用 `gdb-multiarch` 与 `simcore tui` 进行时间旅行逆向联合调试
 
 ```bash
 # 方式 A：纯终端 ANSI 多窗格交互座舱（支持 s 单步 / b N 逆向倒退 / trap 回退异常 / pt 页表 / ooo 乱序视图）
@@ -412,31 +434,31 @@ sequenceDiagram
 
 ---
 
-## 16. 实验成绩量化评分矩阵与多课程衔接建议
+## 17. 实验成绩量化评分矩阵与多课程衔接建议
 
-### 16.1 单实验百分制推荐评分细则（供课程教学大纲直接采纳）
+### 17.1 单实验百分制推荐评分细则
 
 | 评价维度 | 分值权重 | 考核内容与验证手段 |
 | :--- | :---: | :--- |
-| **1. 基础功能通关（自动化评测）** | **50 分** | 通过 `simcore lab <id>` 验证：在规定 `max_cycles` 内正常退出（`exit_code == 0`），无未处理异常，UART 输出完全匹配标准验证标志 |
-| **2. 锁步语义严谨性（`DiffTest`）** | **15 分** | 通过 `simcore lab <id> --difftest`：确保未依赖未初始化内存或非法特权级副作用，获得 `100% Lockstep Equivalence` 认证 |
-| **3. 过程性行为审计（`SimProbe`）** | **15 分** | 助教脚本通过 `SimProbeVm` 核查关键内核函数调用次数、高半核 PC 覆盖、缺页恢复次数与双核真实并发度 |
-| **4. 微架构与性能剖析实验报告** | **20 分** | 学生提交导出的 **SVG 火焰图**、**Berkeley Roofline 屋顶图**、**Perfetto 时序图** 或 **OoO / TAGE / RPT / MESI / TAC IR 对比报告** |
+| **1. 基础功能通关（自动化评测）** | **50 分** | 通过 `simcore lab <id>` 验证：在规定 `max_cycles` 内正常退出（`exit_code == 0`），无未处理异常，UART 输出匹配验证标志 |
+| **2. 锁步语义严谨性（`DiffTest`）** | **15 分** | 通过 `simcore lab <id> --difftest`：确保未依赖未初始化内存或非法特权级副作用，通过锁步一致性检查 |
+| **3. 过程性行为审计（`SimProbe`）** | **15 分** | 助教脚本通过 `SimProbeVm` 核查关键内核函数调用次数、高半核 PC 覆盖、缺页恢复次数与双核并发度 |
+| **4. 微架构与性能剖析实验报告** | **20 分** | 学生提交导出的 **SVG 火焰图**、**Berkeley Roofline 屋顶图**、**Perfetto 时序图** 或 **OoO / TAGE / RPT / MESI / TAC IR 分析报告** |
 
-### 16.2 面向不同专业课程的模块化裁剪组合方案
+### 17.2 面向不同专业课程的模块化裁剪组合方案
 
-1. **《操作系统原理实验》（核心选配：Lab 1 + Lab 2 + Lab 3 + Lab 4 + Lab 5 + Lab 6 + Lab 10）**：
-   完整覆盖裸机引导、中断委托、Sv39 分页、抢占式多任务调度、VirtIO 块驱动、多核 SMP 自旋锁以及压轴的 **按需调页与写时复制（CoW）**。
-2. **《计算机体系结构实验》（核心选配：Lab 1 + Lab 3 + Lab 6 + Lab 7 + Lab 9）**：
-   完整覆盖 RV64IMAC + **RVA23 (`Zba/Zbb/Zicond/Sstc`)**、5 级 / 双发射 / **`4-Wide OoO (ROB/PRF/LSQ)`**、Seznec `TAGE`、Chen & Baer `RPT`、多核 `MESI` 与 **Berkeley `Roofline`** 瓶颈归因。
-3. **《编译原理课程设计》（核心选配：Lab 1 + Lab 8 + Lab 9）**：
-   剖析并扩展 `SysC` 前端与 `-O0..-O3 (RVA23)` 优化器（局部 `CSE`、`Zba` 变址合成、`Zicond` 无分支 `If-Conversion` 与寄存器活性窥孔）。
+1. **《操作系统原理实验》（推荐选配：Lab 1 + Lab 2 + Lab 3 + Lab 4 + Lab 5 + Lab 6 + Lab 10 + Lab 11 + `SimOS`）**：
+   覆盖裸机引导、中断委托、Sv39/Sv48 分页、抢占式多任务调度、VirtIO-Blk/RNG 驱动、多核 SMP 自旋锁以及按需调页与写时复制（CoW）。
+2. **《计算机体系结构实验》（推荐选配：Lab 1 + Lab 3 + Lab 6 + Lab 7 + Lab 9）**：
+   覆盖 RV64IMAC + **RVA23 (`B + Zicond + Sstc`)**、5 级 / 双发射 / **`4-Wide OoO (ROB/PRF/LSQ)`**、Seznec `TAGE`、Chen & Baer `RPT`、多核 `MESI` 与 **Berkeley `Roofline`** 瓶颈归因。
+3. **《编译原理课程设计》（推荐选配：Lab 1 + Lab 8 + Lab 9）**：
+   剖析并扩展 `SysC` 前端与 `-O0..-O3 (RVA23)` 优化器（局部 `CSE`、`Zba` 变址合成、`Zicond` 无分支选择、`Zbb/Zbs` 位操作与寄存器活性窥孔）。
 
 ---
 
-## 附录：十阶实验源码文件、入口约定与评测命令速查表
+## 附录：十一阶实验源码文件、入口约定与评测命令速查表
 
-| 实验编号与 ID | 核心源码路径 | 实验元数据配置 | 入口地址与核数 | 单实验一键评测与剖析推荐命令 |
+| 实验编号与 ID | 核心源码路径 | 实验元数据配置 | 入口地址与核数 | 单实验评测与剖析命令 |
 | :--- | :--- | :--- | :---: | :--- |
 | **`lab1_hello_uart`** | [`labs/lab1_hello_uart/kernel.S`](../labs/lab1_hello_uart/kernel.S) | [`lab.toml`](../labs/lab1_hello_uart/lab.toml) | `0x8000_0000` (1H) | `simcore lab lab1_hello_uart --difftest` |
 | **`lab2_trap_timer`** | [`labs/lab2_trap_timer/kernel.S`](../labs/lab2_trap_timer/kernel.S) | [`lab.toml`](../labs/lab2_trap_timer/lab.toml) | `0x8000_0000` (1H) | `simcore lab lab2_trap_timer --difftest` |
@@ -448,5 +470,6 @@ sequenceDiagram
 | **`lab8_sysc_shell`** | [`labs/lab8_sysc_shell/kernel.sc`](../labs/lab8_sysc_shell/kernel.sc) | [`lab.toml`](../labs/lab8_sysc_shell/lab.toml) | `0x8000_0000` (1H) | `simcore cc labs/lab8_sysc_shell/kernel.sc -O3 --emit-ir --emit-asm` |
 | **`lab9_rva23_sstc`** | [`labs/lab9_rva23_sstc/kernel.S`](../labs/lab9_rva23_sstc/kernel.S) | [`lab.toml`](../labs/lab9_rva23_sstc/lab.toml) | `0x8000_0000` (1H) | `simcore tui lab9_rva23_sstc --cmds "s 10; ooo; q"` |
 | **`lab10_cow_demand_paging`** | [`labs/lab10_cow_demand_paging/kernel.S`](../labs/lab10_cow_demand_paging/kernel.S) | [`lab.toml`](../labs/lab10_cow_demand_paging/lab.toml) | `0x8000_0000` (1H) | `simcore lab lab10_cow_demand_paging --difftest` |
+| **`lab11_sv48_virtio_rng`** | [`labs/lab11_sv48_virtio_rng/kernel.S`](../labs/lab11_sv48_virtio_rng/kernel.S) | [`lab.toml`](../labs/lab11_sv48_virtio_rng/lab.toml) | `0x8000_0000` (1H) | `simcore tui lab11_sv48_virtio_rng --cmds "c; pt; q"` |
 
-> **提示**：每个实验子目录下均附有面向学生分步自学的独立说明文件（`labs/lab*/README.md`），可与本指导书配合用于课前预习、课堂白盒演示与课后扩展实验。
+> **说明**：每个实验子目录下均附有独立实验说明文件（`labs/lab*/README.md`），综合微内核实践位于 [`simos/README.md`](../simos/README.md)。
