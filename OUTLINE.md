@@ -1,4 +1,4 @@
-# SimCore：面向操作系统教学与全栈系统剖析的 RISC-V 多核全系统模拟器总体大纲
+# SimCore：面向操作系统教学与全栈微架构剖析的 RISC-V 多核全系统模拟器总体大纲
 
 > **赛事名称**：2026 全国大学生计算机系统能力大赛 · 操作系统设计赛（华东区域赛）  
 > **参赛赛道**：操作系统应用开发赛道 — 方向 1（基于 openEuler 等开源操作系统开发系统模拟器工具）  
@@ -16,106 +16,104 @@
 
 > **OS 应用开发赛道方向（1）**：基于开源操作系统（如 openEuler 等）开发系统工具，包括但不限于：系统性能测试工具、系统功能测试工具、系统漏洞分析工具、系统软件调试工具、**系统模拟器工具**、系统移植工具等。鼓励各参赛队综合运用各种知识（包括但不局限于**编译技术、操作系统、计算机体系结构**等），展示面向特定需求的系统工具开发能力。
 
-在当前高校系统能力培养（“编译原理 + 计算机体系结构 + 操作系统”贯通式课程体系）与底层内核研发中，现有模拟器与调试剖析工具存在四大突出痛点：
+在高校系统能力贯通式培养（“编译原理 + 计算机体系结构 + 操作系统”）与底层内核工程研发中，传统模拟与剖析工具面临四大核心挑战：
 
-1. **特权级与分页开启瞬间的“黑盒盲区”**：在传统全系统模拟器中，内核执行 `csrw satp` 开启 Sv39 分页、多核 SMP 唤醒或 `sret`/`mret` 切换特权级时，一旦页表项（PTE）标志位或栈帧布局出错，往往直接陷入连环异常死循环，缺乏非侵入式的页表映射实时透视与**时间旅行逆向回退调试（Time-Travel Debugging）**能力。
-2. **微架构行为与多核一致性不可观测**：传统功能级模拟器无法展示指令级流水线冒险（Load-Use Stall / 分支预测冲刷）、超标量双发射配对以及多核 SMP 下的 **MESI 缓存一致性风暴与伪共享（False Sharing）**，导致操作系统课程中的自旋锁优化、`SFENCE.VMA` ASID 刷新策略沦为纸面概念。
-3. **内核性能剖析与可靠性测试割裂**：传统模拟环境难以零成本导出内核级调用栈 **SVG 火焰图（FlameGraph）**、**Chrome/Perfetto 时序追踪轨**，且缺乏可控的**硬件故障注入（DRAM 位翻转、虚假中断、磁盘扇区损坏）**手段来验证操作系统的容错韧性。
-4. **交叉编译环境沉重**：初学者往往受困于宿主机 `riscv64-unknown-elf-gcc` 工具链配置。若模拟器能原生内嵌一款**支持裸机/OS 内建原语的 C 子集优化交叉编译器（SysC）与双遍汇编器**，即可在任意环境（乃至浏览器端）实现“C/汇编源码 -> IR 优化透视 -> 多核全系统运行 -> 可视化剖析”的零门槛闭环。
+1. **仿真快路径优化与指令级正确性的验证盲区**：全系统模拟器引入基本块译码缓存（Decode Cache）与快路径后，极易在特权级切换、CSR 副作用或跨页异常边界产生隐蔽语义偏差；同时学生在编写 Sv39 页表切换与多核唤醒代码时，缺乏实时页表映射透视与**时间旅行逆向回退（Time-Travel Debugging）**机制。
+2. **前沿微架构算法在系统教学与剖析中的缺位**：现有教学工具多停留在静态或 2-bit 饱和计数预测，缺乏国际顶会级 **Seznec TAGE 几何历史分支预测器**、**Chen & Baer RPT 硬件步长预取器（含量化缓存污染率）**、**超标量双发射流水线瀑布流**与多核 **SMP MESI 缓存一致性伪共享分析**。
+3. **非侵入式内核动态观测与容错压测能力割裂**：在客户机 OS 内插入 `printk` 会改变指令流与缓存状态（Heisenbug 效应），传统模拟器缺乏无需修改客户机二进制的 **类 eBPF 安全字节码动态探针（SimProbe）**、零依赖 **SVG 火焰图 / Perfetto / Konata (`Kanata v0004`) 轨迹导出**及可控**硬件故障注入**。
+4. **外部交叉工具链配置沉重**：初学者受困于宿主机 `riscv64-unknown-elf-gcc` 构建环境。原生内嵌**支持裸机/OS 原语的 C 子集优化交叉编译器（SysC）与双遍汇编器**，可实现浏览器与命令行一体化的零配置全栈闭环。
 
-### 1.2 与主流同类系统模拟器的全方位对比
+### 1.2 与主流模拟器及开源验证架构的全方位横向对比
 
-**SimCore** 定位于打造**旗舰级全栈白盒 RISC-V 多核全系统模拟器与系统剖析平台**——在零第三方外部依赖的纯 Rust 架构上，将**多核全系统模拟（Multi-Hart SMP + SimSBI + Sv39）**、**优化型系统语言编译器（SysC）**、**周期精确超标量流水线与 MESI 一致性仿真**、**时间旅行逆向调试与火焰图剖析**融为一体，并深度适配 **openEuler 24.03 LTS**。
+**SimCore** 定位于打造**科研与竞赛旗舰级全栈白盒 RISC-V 多核全系统模拟器与非侵入式剖析平台**——在 **9 大纯标准库零外部依赖 Rust Crate** 之上，贯通多核全系统模拟、SysC 优化编译器、超标量微架构与前沿预测/预取器、香山/NEMU 风格 `DiffTest` 锁步验证、类 eBPF 动态探针及时间旅行逆向调试，并原生适配 **openEuler 24.03 LTS**（详细学术综述与推导见 `docs/frontier-research.md`）。
 
-| 对比维度 | QEMU (`qemu-system-riscv64`) | Spike (`riscv-isa-sim`) | Ripes | **SimCore（本项目旗舰架构）** |
-| :--- | :--- | :--- | :--- | :--- |
-| **核心定位** | 工业级动态二进制翻译虚拟化 | RISC-V 官方指令集参考模型 | 单核用户态流水线教学 GUI | **面向 OS 教学、编译优化与微架构剖析的多核全系统白盒平台** |
-| **实现语言与依赖** | C（百万行级，重度依赖 GLib 等） | C++（依赖外部构建脚本与 DTC） | C++（重度依赖 Qt6 图形栈） | **纯 Rust 2021（8 大 Crate 全栈 100% 零第三方外部依赖）** |
-| **多核与特权固件** | M/S/U + 多核 SMP（需外部 OpenSBI） | M/S/U + 多核（命令行黑盒） | **仅单核用户态**（无特权级） | **1..8 核 SMP + 内置 SimSBI 固件（Timer/Console/IPI/HSM）** |
-| **虚拟内存 MMU** | Sv39/48/57（TCG 隐藏转换过程） | Sv39/48（无可视化透视） | **不支持 MMU 与硬件页表** | **硬件级 Sv39 三级页表遍历 + 实时 VA 位域拆解与页表可视化** |
-| **系统外设与总线** | 完整 `virt` 外设 | 最小 CLINT / HTIF | 简单内存映射 LED | **QEMU-`virt` 兼容：CLINT + PLIC + 16550A UART + VirtIO-Blk + FDT** |
-| **内置编译工具链** | 无（强依赖外部 GCC/LLVM） | 无（强依赖外部 GCC/LLVM） | 仅用户态基础汇编器 | **内置 SysC 优化交叉编译器 (`-O0/-O1/-O2`) + 双遍汇编器 + ELF64** |
-| **微架构时序与多核缓存** | 无原生流水线/MESI 教学模型 | 仅基础单核 Cache 计数 | 单发射五级流水线（无多核 MESI） | **五级/双发射超标量时序 + 5 种分支预测器 + L1/L2/TLB + 多核 MESI** |
-| **逆向调试与剖析容错** | 逆向录制重放配置极其繁琐 | 无火焰图、无逆向回退 | 仅短步回退，无系统级剖析 | **4KB 脏页增量时间旅行逆向调试 + SVG 火焰图/Perfetto + 故障注入** |
-| **openEuler 深度适配** | 多库构建复杂 | 手动编译安装 | 服务器环境缺图形库难部署 | **原生 `--offline` 离线构建 + 标准 RPM Spec + 容器 + `perf` 双层剖析** |
+| 对比维度 | QEMU (`TCG` + Plugin) | Spike (`riscv-isa-sim`) | gem5 (`O3` / `Ruby`) | Ripes | 香山 / NEMU `DiffTest` | **SimCore（本项目 9-Crate 旗舰平台）** |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **核心定位** | 动态二进制翻译虚拟化 | RISC-V 官方功能参考模型 | 离散事件微架构科研模拟 | 单核用户态流水线 GUI | 乱序核 RTL 锁步验证框架 | **编译 × 体系结构 × OS 全栈教学与系统剖析平台** |
+| **实现与依赖** | C（百万行级，依赖 GLib） | C++（依赖外部构建链） | C++/Python 混合庞大构建 | C++（重度依赖 Qt6） | Chisel/C++ 跨语言动态库 | **纯 Safe Rust 2021（9 大 Crate 100% 零第三方依赖）** |
+| **多核与固件** | 多核 SMP（需外部固件） | 多核（纯命令行黑盒） | 多核（全系统启动极慢） | **仅单核用户态** | 面向 RTL 验证负载 | **1..8 核 SMP + 内置 SimSBI（Timer/IPI/RFENCE/HSM/SRST）** |
+| **虚存 MMU** | Sv39/48/57（黑盒转换） | Sv39/48（无图形内省） | Sv39/48（配置繁琐） | **无硬件页表与 MMU** | RTL 页表遍历 | **硬件级 Sv39 三级页表遍历 + 实时 VA 位域拆解可视化** |
+| **内置编译链** | 无（需外部 GCC/LLVM） | 无（需外部 GCC/LLVM） | 无（需外部交叉工具链） | 仅基础用户态汇编器 | 无内置编译器 | **内置 SysC 优化交叉编译器 (`-O0/-O1/-O2`) + 双遍汇编 + ELF64** |
+| **分支与预取** | 无微架构预测/预取模型 | 无预测器与硬件预取 | LTAGE / Stride（笨重） | 仅静态/2-bit 简单预测 | RTL TAGE-SC + SMS 预取 | **5 类经典预测器 + Seznec TAGE `[4,12,32,96]` + Chen & Baer RPT 预取** |
+| **流水线与一致性** | 无原生时序与 MESI 模型 | 仅基础单核 Cache 计数 | O3PipeView + Ruby MESI | 单发射五级（无多核） | 依赖重型波形查看器 | **5 级/双发射超标量时序 + 多核 SMP MESI + 原生 `Kanata v0004` 导出** |
+| **锁步验证与探针** | C 插件需编译 `.so`，无锁步 | 常作被动参考端 | Python Probe 耦合深 | 无系统探针与锁步验证 | **原生逐指令 `DiffTest`** | **内置 `DiffTest` 等价性证书 + 类 eBPF 安全字节码探针 `SimProbe`** |
+| **逆向与剖析容错** | 录制重放配置繁重 | 无火焰图、无逆向回退 | 无时间旅行与内置火焰图 | 仅短步回退，无系统剖析 | GB 级波形转储 | **4KB 脏页增量时间旅行逆向调试 + SVG 火焰图/Perfetto + 故障注入** |
+| **openEuler 适配** | 多库构建复杂 | 需手动编译适配 | 编译耗时数十分钟以上 | 服务器端缺图形栈难部署 | 工具链庞杂 | **原生 `--offline` 秒级构建 + 标准 RPM Spec + 容器 + `perf` 协同** |
 
 ---
 
 ## 二、核心设计理念：编译技术 × 计算机体系结构 × 操作系统原理 三维贯通
 
-紧扣华东区域赛技术方案对“综合运用编译技术、操作系统、计算机体系结构知识”的高阶要求，SimCore 构建了横向贯通底层软硬件栈的**三维一体协同架构**：
+SimCore 构建了从高级系统语言编译优化到微架构前沿预测预取、再到多核操作系统非侵入式可观测性的**全栈三维闭环架构**：
 
 ```mermaid
 flowchart TB
-    subgraph COMP["第一维：编译技术 (simcore-compiler + simcore-asm)"]
-        C1["SysC 系统级 C 子集词法/语法/语义类型检查 (指针/结构体/OS内建原语)"]
-        C2["三地址中间表示 (TAC IR) 与多级优化器 (-O0/-O1/-O2 常量折叠/强度削减/DCE/窥孔)"]
-        C3["双遍 RISC-V 64 汇编器 (伪指令展开/跨段重定位) 与 ELF64 加载器"]
-        C4["基本块译码缓存 (Basic-Block Decode Cache) 消除重复取指解码开销"]
+    subgraph COMP["第一维：编译技术与二进制工具链 (simcore-compiler + simcore-asm)"]
+        C1["SysC 系统级 C 子集前端 (指针缩放/自然对齐结构体/裸机 MMIO 与 CSR 原语)"]
+        C2["三地址码 (TAC IR) 与多级优化器 (-O0/-O1/-O2 常量折叠传播/强度削减/DCE/窥孔活性分析)"]
+        C3["双遍 RV64IMAC 汇编器 (宏伪指令展开/%hi/%lo/%pcrel 重定位) 与双向 ELF64 生成解析"]
+        C4["基本块译码缓存 (Basic-Block Decode Cache) 与 FENCE.I / 写代码页精确一致性维护"]
     end
 
-    subgraph ARCH["第二维：计算机体系结构 (simcore-isa + simcore-hw + simcore-pipeline)"]
-        A1["RV64IMAC (含 16 位 RVC 压缩指令与原子扩展) + M/S/U 特权架构"]
-        A2["5 级顺序 / 双发射超标量周期精确流水线 + ASCII 瀑布流可视化"]
-        A3["硬件分支预测套件 (AlwaysNT / BTFNT / Bimodal / GShare / Tournament + BTB + RAS)"]
-        A4["L1-I/L1-D/L2 组相联 Cache + ASID-TLB + 1..8 核 SMP MESI 侦听一致性与伪共享检测"]
+    subgraph ARCH["第二维：计算机体系结构与前沿微架构 (simcore-isa + simcore-hw + simcore-pipeline + simcore-frontier)"]
+        A1["RV64IMAC (16 位 RVC 透明归一化 + A 原子扩展) + M/S/U 特权规范 + QEMU-virt 外设总线"]
+        A2["5 级顺序 / 双发射超标量时序流水线 + SMP 多核 MESI 侦听一致性与伪共享检测"]
+        A3["Seznec TAGE 几何历史分支预测器 L=[4,12,32,96] + Chen & Baer 四状态 RPT 步长预取器"]
+        A4["香山/NEMU 风格 DiffTest 逐退休指令锁步黄金比对 + Konata (Kanata v0004) 轨迹导出"]
     end
 
-    subgraph OS["第三维：操作系统原理与系统可靠性 (simcore-core + simcore-trace + labs)"]
-        O1["多核 SMP 调度、SimSBI 固件服务 (HSM/IPI/Timer) 与 CLINT/PLIC 中断委托"]
-        O2["Sv39 三级页表硬件遍历、缺页异常精确报告与 VirtIO-MMIO 描述符链 DMA"]
+    subgraph OS["第三维：操作系统原理与非侵入式观测 (simcore-core + simcore-trace + simcore-frontier + labs)"]
+        O1["1..8 核 SMP 协同调度、内置 SimSBI 固件 (HSM/IPI/Timer/SRST) 与 Sv39 三级页表遍历"]
+        O2["类 eBPF 静态验证字节码内核探针虚拟机 (SimProbe: CounterMap + Log2 延迟直方图)"]
         O3["4KB 脏页增量快照时间旅行逆向调试 (step_back / reverse_to_last_trap)"]
-        O4["内核调用栈 SVG 火焰图、Perfetto 时序导出与硬件故障注入韧性评测"]
+        O4["纯 Rust 原生交互式 SVG 火焰图、Perfetto 多轨时序导出与硬件故障注入韧性评测"]
     end
 
-    COMP -->|"产出可透视 IR 与 RV64 机器码"| ARCH
-    ARCH -->|"暴露精确周期、流水线停顿与 MESI 事件"| OS
-    OS -->|"驱动裸机内建函数设计与系统级压力验证"| COMP
+    COMP -->|"生成可对照 IR 与带符号表 ELF64"| ARCH
+    ARCH -->|"提供周期/MPKI/预取覆盖率/DiffTest 证明"| OS
+    OS -->|"驱动系统级负载验证与非侵入动态插桩"| COMP
 ```
-
-1. **编译技术全链路白盒化**：从高级类 C 系统语言 **SysC** 源码出发，完整呈现 AST、优化前后三地址码（`ir_before_opt` vs `ir_after_opt`）、RV64 汇编生成、双遍符号重定位、ELF64 段装载直至运行期基本块译码缓存（Decode Cache）的全生命周期，使学生能够定量观察 `-O2` 编译优化（如强度削减 `x * 8 -> x << 3`、窥孔指令合并）如何直接转化为流水线停顿减少与 IPC 提升。
-2. **体系结构微架构级透明仿真**：突破传统全系统模拟器“有特权级无微架构”与教学流水线模拟器“有流水线无操作系统”的对立，将功能模拟主循环与周期精确超标量时序引擎、GShare/Tournament 锦标赛分支预测器及多核 MESI 缓存一致性总线无缝桥接，连多核自旋锁引发的 64B 缓存行乒乓效应（Ping-Pong / False Sharing）都能精准捕获量化。
-3. **操作系统可观测性与工程韧性升级**：内置轻量级 **SimSBI** 固件与多核 Hart 状态管理（HSM），提供基于 4KB 脏页写时差分的时间旅行逆向调试器、纯 Rust 原生渲染的交互式 **SVG 火焰图**、兼容 Chrome `about://tracing` 与 **Perfetto** 的 JSON 追踪导出，以及面向 DRAM 位翻转与磁盘损坏的故障注入框架，达到科研与竞赛级系统剖析工具水准。
 
 ---
 
-## 三、系统总体架构与八大模块划分
+## 三、系统总体架构与九大模块划分
 
-### 3.1 八大 Crate 模块分层架构图
+### 3.1 九大 Crate 模块分层架构图
 
-SimCore 工作空间由 **8 个职责正交的纯标准库 Rust Crate**、**零外部 CDN 前端工作台 (`web/`)**、**八阶递进式实验套件 (`labs/`)** 与 **openEuler 打包工程 (`packaging/openeuler/`)** 组成，模块依赖关系构成严格无环图（DAG）：
+SimCore 由 **9 个零第三方外部依赖的纯 Safe Rust Crate**、**离线自包含 Web 驾驶舱 (`web/`)**、**八阶贯通式教学实验 (`labs/`)** 及 **openEuler 打包工程 (`packaging/openeuler/`)** 构成严格有向无环图（DAG）：
 
 ```mermaid
 flowchart TD
-    subgraph FRONTEND["交互、可视化与外部生态接入层"]
-        WEB["Web 全栈系统剖析驾驶舱 (web/index.html + style.css + app.js)"]
-        GDB["GDB 远程调试客户端 (gdb-multiarch / VS Code)"]
-        PERF["Perfetto UI / 浏览器 SVG 火焰图 / openEuler Linux perf"]
+    subgraph CLIENTS["可视化驾驶舱与外部标准工具接入层"]
+        WEB["Web 全栈系统剖析工作台 (web/index.html + style.css + app.js)"]
+        GDB["标准 GDB 客户端 (gdb-multiarch / VS Code)"]
+        EXT["Konata 流水线查看器 / Perfetto UI / SVG 火焰图 / openEuler perf"]
     end
 
-    subgraph ENTRY["统一门户与协议服务层 (crates/simcore-cli)"]
-        CLI["simcore CLI 入口 (run / compile / asm / disasm / serve / gdb / trace / grade / bench)"]
+    subgraph SERVICE["统一命令门户与协议网关层 (crates/simcore-cli)"]
+        CLI["simcore CLI (run / compile / asm / disasm / serve / gdb / difftest / probe / grade / bench)"]
         HTTP["零依赖 HTTP/1.1 RESTful API 服务 (/api/*)"]
         RSP["GDB Remote Serial Protocol 调试桩 (:1234)"]
     end
 
-    subgraph CORE_LAYER["多核全系统引擎与高阶工具链层"]
-        CORE["多核全系统核心引擎 (crates/simcore-core)\n1..8 Hart SMP | SimSBI 固件 | Sv39 MMU | Trap 委托 | 基本块译码缓存 | OS 语义内省"]
-        COMP_CRATE["SysC 优化交叉编译器 (crates/simcore-compiler)\nLexer/Parser/Sema | TAC IR | O0/O1/O2 优化器 | OS Intrinsics | RV64 Codegen"]
-        ASM["双遍汇编器与加载器 (crates/simcore-asm)\n伪指令展开 | 双遍重定位 | ELF64 解析"]
+    subgraph ENGINE_TOOLCHAIN["多核全系统引擎与自研编译工具链层"]
+        CORE["多核全系统核心引擎 (crates/simcore-core)\n1..8 Hart SMP | SimSBI | Sv39 MMU | Decode Cache | 快路径与黄金路径"]
+        COMP_CRATE["SysC 优化交叉编译器 (crates/simcore-compiler)\nLexer/Parser/Sema | TAC IR | O0/O1/O2 优化与窥孔活性检查 | RV64 Codegen"]
+        ASM["双遍汇编器与 ELF64 工具链 (crates/simcore-asm)\n伪指令展开 | %hi/%lo/%pcrel 重定位 | ELF64 构建与符号表解析"]
     end
 
-    subgraph MICROARCH_TRACE["微架构时序仿真与时间旅行剖析层"]
-        PIPE["超标量流水线与一致性引擎 (crates/simcore-pipeline)\n5级/双发射时序 | Bimodal/GShare/Tournament+BTB+RAS | ASCII 瀑布图 | 多核 MESI"]
+    subgraph FRONTIER_TRACE_PIPE["微架构仿真、前沿研究子系统与时间旅行层"]
+        FRONT["前沿微架构与非侵入探针 (crates/simcore-frontier)\nSeznec TAGE | Chen & Baer RPT 预取 | DiffTest 引擎 | SimProbe VM | Kanata v0004"]
+        PIPE["超标量流水线与多核一致性 (crates/simcore-pipeline)\n5级/双发射时序 | Bimodal/GShare/Tournament+BTB+RAS | SMP MESI"]
         TRACE["时间旅行、火焰图与故障注入 (crates/simcore-trace)\n4KB 脏页增量快照回退 | SVG FlameGraph | Chrome/Perfetto JSON | FaultInjector"]
     end
 
-    subgraph BASE_LAYER["底层硬件外设总线与指令集基座层"]
+    subgraph BASE["底层硬件外设总线与指令集基座层"]
         HW["系统总线与设备模型 (crates/simcore-hw)\nSystemBus | DRAM | CLINT | PLIC | UART16550 | VirtIO-Blk | L1/L2/TLB | FDT(.dtb)"]
-        ISA["RISC-V 架构规范层 (crates/simcore-isa)\nRV64IMAC+Zicsr+Zifencei+Priv | 16位 RVC 解码 | 32位编码 | 反汇编 | CSR/Trap"]
+        ISA["RISC-V 架构规范层 (crates/simcore-isa)\nRV64IMAC+Zicsr+Zifencei+Priv | 16位 RVC 归一化 | 32位编码 | 反汇编 | CSR/Trap"]
     end
 
-    LABS["八阶递进式 OS / 编译 / 体系结构实验套件 (labs/lab1..lab8)"]
+    LABS["八阶递进式 OS / 体系结构 / 编译优化实验套件 (labs/lab1..lab8)"]
 
     WEB <-->|"REST JSON"| HTTP
     GDB <-->|"TCP RSP"| RSP
@@ -124,130 +122,126 @@ flowchart TD
     CLI --> CORE
     CLI --> COMP_CRATE
     CLI --> ASM
+    CLI --> FRONT
+    CLI --> PIPE
+    CLI --> TRACE
     CLI --> LABS
-    CLI --> PERF
+    CLI --> EXT
     CORE --> HW
     CORE --> ISA
-    CORE --> PIPE
-    CORE --> TRACE
     ASM --> ISA
     HW --> ISA
 ```
 
-### 3.2 八大核心 Crate 与工程目录职责详表
+### 3.2 九大核心 Crate 与工程目录职责详表
 
-| 模块路径 | 模块名称 | 核心技术内容与职责边界 | 第三方依赖 |
+| 模块路径 | 模块名称 | 核心技术内容与工程职责 | 第三方依赖 |
 | :--- | :--- | :--- | :--- |
-| `crates/simcore-isa` | 指令集与特权规范基座 | 完整定义 RV64IMAC + Zicsr + Zifencei + M/S/U 特权级 `Instr` AST、`PrivMode`、`Trap`（异步中断精确置位 bit 63）、全量标准 CSR/PMP 地址与掩码、16 位 RVC 压缩指令透明扩展解码器、`encode_u32` 编码器及符号友好反汇编器 | **0（纯 `std`）** |
-| `crates/simcore-hw` | 硬件总线、外设与设备树 | 实现 QEMU-`virt` 地址空间 `SystemBus`、`Dram`、标准 `Uart16550`、多核兼容 `Clint`、`Plic`、`VirtioBlk`（Virtqueue 描述符链 DMA 扇区读写）、L1-I/L1-D/L2 LRU Cache + 32 项 ASID-TLB 剖析器，以及大端序 FDT v17 `.dtb`（`0xd00dfeed`）生成器 | **0（纯 `std`）** |
-| `crates/simcore-pipeline` | 周期精确流水线与多核 MESI | 实现经典 5 级顺序与双发射超标量时序仿真器（建模 RAW/Load-Use/乘除多周期/结构与控制冒险，输出 ASCII 流水线瀑布图）、5 种硬件分支预测器（含 BTB 与 16 项 RAS）以及 1..8 核 SMP MESI 侦听一致性与伪共享（Ping-Pong）分析器 | **0（纯 `std`）** |
-| `crates/simcore-compiler` | SysC 优化型交叉编译器 | 实现面向裸机与 OS 开发的 C 语言子集编译器：支持指针、数组、`struct`、完整算术逻辑表达式及 `mmio_*`/`csr_*`/`ecall`/`asm` 原语；包含三地址码 `TAC IR` 与 `-O0/-O1/-O2` 多遍优化（常量折叠传播、代数化简与强度削减、死代码消除、RV64 窥孔优化） | **0（纯 `std`）** |
-| `crates/simcore-asm` | 双遍汇编器与 ELF64 加载器 | 支持 `.text`/`.data`/`.globl`/`.align`/`.quad`/`.word`/`.byte`/`.asciz` 等伪操作、标准 RISC-V 伪指令自动展开、前后向符号重定位解析，以及原生 `ELF64`（`EM_RISCV = 243`）程序段加载与符号提取 | **0（纯 `std`）** |
-| `crates/simcore-trace` | 时间旅行、火焰图与故障注入 | 基于 4KB 脏页差分快照实现 O(1) 检查点恢复与确定性重放（支持逆向单步 `step_back` 与逆向跳至异常点）；内置影子调用栈剖析器，纯 Rust 直出交互式 **SVG 火焰图**与 **Chrome/Perfetto JSON**；提供周期/单次硬件故障注入与韧性审计引擎 | **0（纯 `std`）** |
-| `crates/simcore-core` | 多核 SMP 全系统引擎与 SimSBI | 驱动 `1..8` 个 RISC-V Hart 协同执行，内置 **SimSBI** 机器态固件（Legacy + Base/TIME/IPI/RFENCE/HSM 多核启停扩展）、硬件级 Sv39 三级页表遍历器、基本块译码缓存（Decode Cache）及无副作用页表/Trap/特权级内省接口 | **0（纯 `std`）** |
-| `crates/simcore-cli` | CLI、Web 后端、GDB 桩与评测 | 聚合命令行工具链、零依赖 HTTP JSON API 服务器、GDB RSP 远程硬件调试桩、八阶教学实验自动化评分器（`grade`）以及面向 openEuler `perf` 的性能基准套件（`bench`） | **0（纯 `std`）** |
-| `web/` | 可视化全系统剖析工作台 | 零外部 CDN 原生前端（支持离线演示降级模式）：集成反汇编断点调试、在线汇编/SysC 编译加载、Sv39 虚拟地址位域计算与页表透视、内存 Hex 视图、Trap 时间轴、寄存器闪烁高亮、16550A 交互串口终端与微架构命中率面板 | **0（零外部 CDN）** |
-| `labs/` | 八阶跨学科贯通式教学实验 | 覆盖裸机驱动、特权中断、Sv39 虚存、多任务微内核、VirtIO 块驱动、SysC 内核编译优化、超标量分支预测/MESI 一致性、多核 SMP 与故障容错逆向调试的八阶完整实验 | 自包含可编译运行 |
+| `crates/simcore-isa` | 指令集与特权规范基座 | 定义 RV64IMAC + Zicsr + Zifencei + M/S/U 特权级 `Instr` AST、`PrivMode`、`Trap`（中断置位 bit 63）、全量 CSR/PMP 掩码、16 位 RVC 压缩指令透明展开解码器、`encode_u32` 编码器与反汇编器 | **0（纯 `std`）** |
+| `crates/simcore-hw` | 硬件总线、外设与设备树 | 实现 QEMU-`virt` 多核兼容 `SystemBus`、`Dram`、`Uart16550`、`Clint`（8 核定时器/IPI）、`Plic`（16 上下文）、`VirtioBlk`（Virtqueue 描述符链 DMA 扇区读写）、L1/L2/ASID-TLB 剖析器及大端序 FDT v17 `.dtb` 生成器 | **0（纯 `std`）** |
+| `crates/simcore-pipeline` | 超标量流水线与多核 MESI | 实现经典 5 级顺序与双发射超标量周期精确时序仿真器（建模 RAW/Load-Use/乘除/结构与控制冲刷，渲染 ASCII 瀑布图）、5 种分支预测器（含 BTB 与 16 项 RAS）及 1..8 核 SMP MESI 侦听一致性与伪共享检测器 | **0（纯 `std`）** |
+| `crates/simcore-compiler` | SysC 优化型交叉编译器 | 面向裸机与 OS 开发的 C 子集编译器：支持指针缩放、结构体、全局数组及 `mmio_*`/`csr_*`/`ecall`/`asm` 原语；含 `TAC IR` 与 `-O0/-O1/-O2` 多遍优化（常量折叠传播、强度削减、DCE、带前向活性检查的 RV64 窥孔优化） | **0（纯 `std`）** |
+| `crates/simcore-asm` | 双遍汇编器与 ELF64 工具链 | 支持全套段伪操作、任意 64 位立即数 `li` 与 `la`/`call` 伪指令展开、`%hi`/`%lo`/`%pcrel` 重定位，内置双向 `ELF64`（含 `.symtab`/`.strtab` 符号表生成与外部 GCC/Rust ELF 解析） | **0（纯 `std`）** |
+| `crates/simcore-trace` | 时间旅行、火焰图与故障注入 | 基于 4KB 脏页增量快照实现 O(1) 检查点恢复与确定性重放（`step_back` / `reverse_to_last_trap`）；纯 Rust 渲染交互式 **SVG 火焰图**与 **Chrome/Perfetto JSON**；提供周期/单次硬件故障注入与恢复审计引擎 | **0（纯 `std`）** |
+| `crates/simcore-frontier` | 前沿微架构与非侵入式观测 | 实现 **Seznec TAGE `[4,12,32,96]` 预测器**、**Chen & Baer 四状态 RPT 步长预取器**、**香山/NEMU 风格 `DiffTest` 锁步验证引擎**、类 eBPF 静态验证字节码内核探针虚拟机 **`SimProbe`** 及 **`Kanata v0004` Konata 导出/解析器** | **0（纯 `std`）** |
+| `crates/simcore-core` | 多核 SMP 全系统引擎与 SimSBI | 驱动 `1..8` 个 RISC-V Hart 轮转协同执行，内置 **SimSBI** 机器态固件（Legacy + Base/TIME/IPI/RFENCE/HSM/SRST）、硬件级 Sv39 三级页表遍历器、基本块译码缓存及无副作用页表/Trap 内省器 | **0（纯 `std`）** |
+| `crates/simcore-cli` | CLI、Web 后端、GDB 桩与评测 | 提供单一 `simcore` 可执行入口：集成命令行批处理、HTTP JSON API 服务、GDB RSP 远程调试桩、DiffTest 与微架构基准评测（`bench`）及八阶教学实验自动评分器（`grade`） | **0（纯 `std`）** |
+| `web/` | SimCore Studio 可视化驾驶舱 | 零外部 CDN 原生工作台：覆盖时间旅行倒退控制、多核 Hart 切换、在线汇编与 **SysC 编译 IR 对比**、Sv39 虚存计算器、**流水线瀑布流 & TAGE/RPT/MESI/DiffTest 前沿仪表盘**、内嵌 SVG 火焰图预览与一键轨迹下载 | **0（零外部 CDN）** |
+| `labs/` | 八阶跨学科贯通式教学实验 | 从裸机 UART、时钟中断、Sv39 分页、SimOS 抢占多任务、VirtIO 块驱动、多核 SMP 原子自旋锁、分支与缓存局部性微架构剖析，直至 SysC 高级语言诊断内核的八阶完整可评测实验 | 自包含可编译运行 |
 
-### 3.3 全系统物理内存映射规范（QEMU `virt` 兼容多核布局）
+### 3.3 全系统物理内存映射规范（QEMU `virt` 多核兼容布局）
 
 | 物理起始地址 | 物理结束地址 | 大小 | 设备模块 | 中断与多核特性 | 功能说明 |
 | :--- | :--- | :--- | :--- | :--- | :--- |
-| `0x0000_1000` | `0x0000_1FFF` | 4 KiB | Boot ROM / FDT | `a0 = hartid`, `a1 = dtb_pa` | 复位引导序列与自动生成的 Flattened Device Tree (`.dtb`) 存放区 |
-| `0x0200_0000` | `0x0200_FFFF` | 64 KiB | **CLINT** | 每核独立 `MSIP` / `MTIP` | 核内中断器：支持多核软件中断 IPI (`msip`) 与独立比较器 `mtimecmp` |
-| `0x0C00_0000` | `0x0CFF_FFFF` | 4 MiB | **PLIC** | 每核 `MEIP` / `SEIP` 上下文 | 平台级中断控制器：管理外部中断优先级、阈值与 Claim/Complete 仲裁 |
-| `0x1000_0000` | `0x1000_00FF` | 256 B | **UART0 (16550A)** | PLIC `IRQ 10` | 标准异步串口控制器，对接 CLI 标准输入输出与 Web 终端面板 |
-| `0x1000_1000` | `0x1000_1FFF` | 4 KiB | **VIRTIO0 (Blk)** | PLIC `IRQ 1` | VirtIO-MMIO v2 块设备，支持标准三环描述符链 DMA 扇区读写 |
-| `0x8000_0000` | `0x80FF_FFFF+` | 默认 16 MiB（可配） | **DRAM** | 受 Cache / MESI / 脏页快照监控 | 主物理内存（支持裸机 `0x8000_0000` 入口或 SimSBI 引导 S 态内核） |
+| `0x0000_1000` | `0x0000_1FFF` | 4 KiB | Boot ROM / FDT | `a0 = hartid`, `a1 = dtb_pa` | 复位引导序列与自动生成的大端序 FDT (`.dtb`, `0xd00dfeed`) 存放区 |
+| `0x0200_0000` | `0x0200_FFFF` | 64 KiB | **CLINT** | 8 核独立 `MSIP` / `MTIP` | 核内中断器：管理多核核间软件中断 IPI (`msip`) 与定时器比较 `mtimecmp` |
+| `0x0C00_0000` | `0x0CFF_FFFF` | 4 MiB | **PLIC** | 16 个 M/S 态中断上下文 | 平台级中断控制器：支持 IRQ 1..31 优先级、阈值过滤及 Claim/Complete |
+| `0x1000_0000` | `0x1000_00FF` | 256 B | **UART0 (16550A)** | PLIC `IRQ 10` | 标准字节寻址异步串口，对接 CLI 终端与 Web 交互控制台 |
+| `0x1000_1000` | `0x1000_1FFF` | 4 KiB | **VIRTIO0 (Blk)** | PLIC `IRQ 1` | VirtIO-MMIO v2 块设备，支持三段式 Virtqueue 描述符链 DMA 扇区读写 |
+| `0x8000_0000` | `0x80FF_FFFF+` | 默认 16 MiB（可配） | **DRAM** | 受 Cache / RPT / MESI / 脏页快照监控 | 主物理内存（默认内核加载基址 `0x8000_0000`） |
 
 ---
 
-## 四、核心技术与六大标志性创新点
+## 四、核心技术与七大标志性创新点
 
-### 4.1 零外部依赖八模块纯 Rust 架构（100% Zero-Dependency System Engineering）
+### 4.1 100% 零外部依赖纯 Safe Rust 九模块架构
 
-SimCore 全仓 8 个 Rust Crate 的 `[dependencies]` 均严格为空，完全依托 Rust `std` 标准库自主构建了从 **C 子集优化编译器、双遍汇编器、ELF64 加载器、FDT 二进制生成器、多核 Sv39 模拟引擎、超标量时序与 MESI 仿真器、SVG 火焰图渲染器、4KB 增量时间旅行引擎到 HTTP/1.1 与 GDB RSP 服务器**的全部底层代码。这一架构不仅实现了极致的供应链安全与代码自主可控，更使其在断网隔离的 openEuler RPM 构建环境中具备天然的零配置离线编译优势。
+全仓 9 个 Rust Crate 均严格启用 `#![forbid(unsafe_code)]` 且 `[dependencies]` 第三方库数量为 **0**。从编译器词法/IR 优化器、ELF64 与 FDT 二进制打包、多核 Sv39 执行核、TAGE/RPT/MESI 微架构模型、类 eBPF 字节码校验虚拟机、SVG 火焰图生成器到 HTTP/1.1 与 GDB RSP 协议栈全部自主手写实现，兼顾内存安全、教学可读性与 openEuler 断网沙箱一键离线构建。
 
-### 4.2 自研 SysC 系统级优化交叉编译器与双遍工具链
+### 4.2 自研 SysC 优化交叉编译器与双遍 ELF64 工具链
 
-为真正体现“编译技术与操作系统深度融合”，`simcore-compiler` 设计并实现了专为裸机与微内核定制的高级系统语言 **SysC**：
-- 原生内建 `mmio_read*/write*`、`csr_read/write/set/clear`、`ecall` 与内联 `asm(...)` 原语，无需繁琐的外部链接器脚本即可直接编写串口驱动、页表构建器与系统调用处理函数；
-- 内置可观测的**三地址码（TAC IR）多遍优化器**（支持常量折叠与传播、2 的幂乘除强度削减、代数恒等式化简、死临时变量消除与 RV64 立即数窥孔合并），并同步导出 AST 与优化前后 IR 对比报告，使编译器后端优化效果一目了然。
+`simcore-compiler` 与 `simcore-asm` 构成自给自足的裸机编译流水线：
+- **SysC 语言与优化器**：支持多级指针缩放、结构体自然对齐与 `mmio_*`/`csr_*`/`ecall`/`asm` 系统内建原语；内置 `TAC IR` 多遍优化（常量折叠传播、2 的幂乘除强度削减、死代码消除及带寄存器前向活性验证的 RV64 窥孔优化），并通过锁步执行测试严格证明 `-O0 == -O1 == -O2` 语义等价；
+- **双向 ELF64 符号闭环**：双遍汇编器直接产出带 `.symtab`/`.strtab` 符号表的标准 `ELF64` 镜像，使后续 `ExecutionProfiler` 火焰图与 `SimProbe` 符号挂载无需外部 `nm`/`objdump` 即可自动解析函数名。
 
-### 4.3 基本块译码缓存（Decode Cache）加速与多核 SMP + SimSBI 架构
+### 4.3 多核 SMP + 内置 SimSBI 固件 + 基本块译码缓存与 `DiffTest` 黄金锁步验证
 
-- **执行加速**：在 `simcore-core` 中引入基本块译码缓存，将热点物理页内的 16 位 RVC / 32 位 RV64 混合指令流预译码为紧凑中间结构，并在 `FENCE.I`、自修改代码写入或页表变更时执行精确失效，兼顾高吞吐连续运行与单步透明可观测性；
-- **多核 SMP 与内置 SimSBI**：支持 `1..8` 个对等 Hart 并发轮转调度，严格实现 `LR.W/D` 与 `SC.W/D` 核间保留集互斥失效语义，并内置无需外部固件镜像的 **SimSBI** 服务层（支持 `sbi_set_timer`、`sbi_send_ipi`、`sbi_hart_start/status`），大幅简化多核教学 OS 引导流程。
+- **多核 SMP 与 SimSBI**：支持 `1..8` 个 Hart 协同运行，内置 **SimSBI** 固件完整覆盖 Legacy 控制台及标准 Base / TIME / IPI / RFENCE / HSM（`hart_start`/`stop`/`status`）/ SRST 扩展，支撑多核自旋锁与核间中断实验；
+- **快路径与 `DiffTest` 闭环验证**：引入基本块译码缓存（Decode Cache）加速连续执行，同时借鉴**香山处理器与南大 NEMU 的 `DiffTest` 架构**，在 `simcore-frontier` 中提供逐退休指令比对 `ArchStateFrame`（32 个 GPR + 核心特权 CSR + PC + 特权级）的锁步差分引擎与 `EquivalenceCertificate` 形式化等价性证明报告，确保快路径优化零语义偏差。
 
-### 4.4 周期精确双发射超标量流水线、锦标赛分支预测与 MESI 伪共享剖析
+### 4.4 国际顶会级微架构建模：Seznec TAGE 预测器、Chen & Baer RPT 预取器与多核 MESI
 
-`simcore-pipeline` 为全系统内核提供了精细到周期级的微架构显微镜：
-- 支持**单发射 5 级流水线**与**双发射超标量流水线**动态对比，精确统计数据冒险停顿、Load-Use 停顿、结构冲突、访存延迟与控制冲刷代价，并可渲染直观的 **ASCII 指令流水线时空瀑布图**；
-- 内置 5 类分支预测器（`AlwaysNotTaken`、`BTFNT`、`Bimodal`、`GShare`、`Tournament` 锦标赛混合预测 + BTB + 16 项返回地址栈 RAS）；
-- 内置多核侦听总线 **MESI 缓存一致性模拟器**，自动追踪 `BusRd`/`BusRdX`/`BusUpgr`/Intervention 状态跃迁，并精准识别不同核心频繁写同一 64B 缓存行引发的**伪共享（False Sharing / Ping-Pong）热点**。
+突破传统教学模拟器的微架构深度上限：
+- **Seznec TAGE 分支预测器**：实现基础 Bimodal 表 `T0` 叠加 4 组几何历史长度标记表 `L = [4, 12, 32, 96]`（循环移位折叠全局历史哈希 CSR、最长匹配 Provider 与次长 AltPred 仲裁、3-bit 预测计数与 2-bit `u` 有用位周期老化），实时对比 TAGE 与 Bimodal 的 **MPKI（每千条指令误预测数）**；
+- **Chen & Baer 四状态 RPT 步长预取器**：按访存指令 PC 维护 `Init -> Transient -> Steady / NoPred` 四状态转移，支持可配置预取度（Degree）与紧邻行回退策略，精确统计**预取准确率、缺失覆盖率与缓存污染率（Pollution Rate）**；
+- **超标量时序与多核 MESI 侦听一致性**：支持单发射 5 级与双发射超标量对比、导出兼容东京大学 **Konata** 可视化器的 `Kanata v0004` 标准流水线轨迹，并实时捕获多核写同一 64B 缓存行的 **MESI 伪共享乒乓事件**。
 
-### 4.5 4KB 脏页增量时间旅行逆向调试（Time-Travel Reverse Debugging）
+### 4.5 类 eBPF 安全字节码动态内核探针虚拟机（`SimProbe`）
 
-针对操作系统并发竞态与页表异常“复现难、定位难”的顽疾，`simcore-trace` 实现了低开销确定性时间旅行引擎：
-- 以基线物理内存为参照，仅对发生修改的 **4KiB 脏物理页（Dirty Pages）** 进行增量快照存储（内存压缩率通常达数十倍以上）；
-- 通过 `TimeTravelLog::plan_rewind(target_instret)` 计算最近检查点与前向确定性重放步数，实现毫秒级**逆向单步（`step_back`）**、**逆向回退至指定 PC** 以及**一键回退至最近一次 Trap 发生前一拍（`reverse_to_last_trap`）**，让内核崩溃现场瞬间重现。
+为解决内核观测的侵入性难题，`simcore-frontier` 创新设计了运行于模拟器宿主侧的 **`SimProbe` 非侵入式探针虚拟机**：
+- 支持在任意 `PC`、内核符号入口、Trap 陷入、系统调用或 TLB 缺失事件上动态挂载探针程序，对客户机指令流与缓存状态实现**零扰动（Zero Guest Overhead）**；
+- 内置加载期**静态字节码校验器（`verify_bytecode`）**，严格验证无后向跳转（有界步数终止保证）与操作数栈深度上界，安全驱动键值聚合表 `CounterMap` 与 64 桶 `Log2LatencyHistogram` 延迟分布直方图。
 
-### 4.6 纯 Rust 原生 SVG 火焰图、Perfetto 时序追踪与硬件故障注入
+### 4.6 4KB 脏页增量时间旅行逆向调试与原生 SVG 火焰图 / 故障注入
 
-- **零依赖可视化剖析导出**：通过跟踪每核影子调用栈（Shadow Call Stack）与 Trap 嵌套区间，直接生成无需第三方脚本转换的交互式 **SVG 火焰图（FlameGraph）** 及标准 **Chrome Tracing / Perfetto JSON** 多轨时序文件；
-- **硬件故障注入与 OS 韧性评测**：支持按指令退休数触发单次或周期性硬件故障（DRAM 比特翻转 `FlipDramBit`、虚假外部中断 `InjectSpuriousIrq`、VirtIO 磁盘扇区静默损坏 `CorruptVirtioSector`、强制 TLB 抖动与总线延迟），自动生成操作系统容错审计报告。
+`simcore-trace` 将现代系统级排障利器引入教学与竞赛环境：
+- **4KB 脏页写时差分快照**：仅记录相对基线发生修改的 4KiB 物理页帧，结合 `plan_rewind` O(1) 检查点恢复与确定性前向重放，支持毫秒级**逆向单步**与**一键回退至上次异常触发点**；
+- **全栈剖析与韧性压测**：零外部脚本直出交互式 **SVG 火焰图**与 **Chrome/Perfetto JSON** 追踪文件，并配套支持 DRAM 比特翻转、VirtIO 扇区损坏、虚假中断等确定性硬件故障注入。
 
 ---
 
 ## 五、八阶贯通式教学实验体系设计（OS × 体系结构 × 编译原理）
 
-SimCore 打破传统单一课程实验边界，构建了从裸机汇编一路延伸至多核微内核、C 编译器优化、超标量微架构调优与容错逆向调试的**八阶贯通式教学实验矩阵（`labs/`）**：
+紧扣“有助于操作系统教学（10%）”指标，SimCore 构建了从裸机汇编、虚拟内存、多任务微内核、块驱动，延伸至多核 SMP 同步、分支/缓存局部性微架构剖析与高级语言 SysC 优化编译的**八阶贯通式教学实验套件（`labs/`）**：
 
 ```mermaid
 flowchart LR
-    subgraph STAGE_BASE["基础篇：硬件交互与特权机制"]
-        L1["Lab 1: 裸机启动与 UART 驱动"] --> L2["Lab 2: 特权级切换与 CLINT 时钟中断"]
-        L2 --> L3["Lab 3: Sv39 三级页表与虚存激活"]
+    subgraph P1["第一阶梯：裸机驱动与特权虚存"]
+        L1["Lab 1: 裸机启动与 UART"] --> L2["Lab 2: 时钟中断与异常委托"]
+        L2 --> L3["Lab 3: Sv39 三级页表与高半核跳转"]
     end
-    subgraph STAGE_KERNEL["内核篇：多任务与存储驱动"]
-        L3 --> L4["Lab 4: 多任务切换与系统调用 (SimOS)"]
-        L4 --> L5["Lab 5: VirtIO-MMIO 块设备驱动"]
+    subgraph P2["第二阶梯：微内核调度与存储 I/O"]
+        L3 --> L4["Lab 4: SimOS 多任务抢占与系统调用"]
+        L4 --> L5["Lab 5: VirtIO-MMIO 块设备 DMA 读写"]
     end
-    subgraph STAGE_ADV["高阶篇：编译优化、多核微架构与容错剖析"]
-        L5 --> L6["Lab 6: SysC 高级语言内核与编译优化"]
-        L6 --> L7["Lab 7: 超标量流水线、分支预测与 MESI"]
-        L7 --> L8["Lab 8: 多核 SMP 调度、故障注入与时间旅行"]
+    subgraph P3["第三阶梯：多核同步、微架构与编译优化"]
+        L5 --> L6["Lab 6: 双核 SMP 唤醒与原子自旋锁"]
+        L6 --> L7["Lab 7: 分支相关性与缓存局部性剖析"]
+        L7 --> L8["Lab 8: SysC 优化编译内核诊断 Shell"]
     end
 ```
 
-| 实验编号与标识 | 实验名称 | 贯通知识域 | 实验核心内容与自动评测（`simcore grade`）检验点 |
+| 实验目录与标识 | 实验名称 | 贯通知识域 | 实验核心机制与 `simcore grade` 自动评测通过准则 |
 | :--- | :--- | :--- | :--- |
-| **Lab 1**<br>`lab1_hello_uart` | 裸机启动与 NS16550A 串口驱动 | 体系结构 / I/O | 初始化栈指针 `sp`，轮询 `0x1000_0000` LSR/THR 寄存器输出启动横幅并处理串口输入回显 |
-| **Lab 2**<br>`lab2_timer_trap` | M/S 特权级切换与 CLINT 时钟中断 | 体系结构 / OS | 配置 `medeleg`/`mideleg` 与 Trap 上下文帧，`mret` 降权进入 S 态，响应周期性时钟中断 |
-| **Lab 3**<br>`lab3_sv39_paging` | Sv39 三级页表构建与虚拟内存激活 | 体系结构 / OS | 构建三级页表映射内核代码段与外设 MMIO，写入 `satp` 并执行 `sfence.vma`，验证缺页异常捕获 |
-| **Lab 4**<br>`lab4_multitask_syscall` | 分时多任务上下文切换与系统调用 | 操作系统核心 | 实现任务控制块（TCB）、内核栈切换、U/S 态隔离与 `ecall` 系统调用网关，运行多任务协作/抢占调度 |
-| **Lab 5**<br>`lab5_virtio_blk` | VirtIO-MMIO v2 块设备驱动 | 操作系统 / 存储 | 完成 VirtIO 状态机握手，组织三段式 Virtqueue 描述符链执行磁盘扇区 DMA 读写与 PLIC 中断应答 |
-| **Lab 6**<br>`lab6_sysc_c_kernel` | 基于 SysC 编译器的 C 微内核与优化实验 | **编译技术 × OS** | 使用 SysC 语言及 `mmio_*`/`csr_*` 原语编写内核组件，定量对比 `-O0` 与 `-O2` 的生成指令数与执行周期 |
-| **Lab 7**<br>`lab7_pipeline_branch_mesi` | 流水线冒险、分支预测与多核 MESI 伪共享 | **体系结构 × OS** | 对比顺序/双发射与 GShare/Tournament 分支预测准确率；通过缓存行填充消除多核计数器 MESI 伪共享乒乓 |
-| **Lab 8**<br>`lab8_smp_fault_timetravel` | 多核 SMP 核间协同、故障容错与逆向调试 | **多核 OS × 可靠性** | 利用 SimSBI HSM/IPI 启动从核并基于 `amoswap`/`lr.d/sc.d` 实现自旋锁，结合故障注入与时间旅行回退定位异常 |
+| **`lab1_hello_uart`** | 裸机启动与 NS16550A 串口驱动 | 体系结构 / MMIO | 初始化栈指针，轮询 `0x1000_0000` LSR/THR 寄存器输出 `[PASS] Lab1: Hello UART16550A from SimCore!` 并经 SimSBI SRST 关机 |
+| **`lab2_trap_timer`** | M/S 特权级委托与 CLINT 时钟中断 | 特权架构 / 中断 | 配置 `medeleg`/`mideleg`，编程 `mtimecmp` 完成 3 次周期时钟中断与 S 态 `ecall` 往返，输出 `[PASS] Lab2` 验证标志 |
+| **`lab3_sv39_paging`** | Sv39 三级页表构建与高地址虚存映射 | 体系结构 / 虚存 | 构建三级页表建立恒等映射、UART 映射及高半核别名 `0xFFFF_FFC0_8000_0000`，写 `satp` + `sfence.vma` 并跨高地址跳转 |
+| **`lab4_preempt_sched`** | SimOS 多任务调度器与系统调用 | 操作系统核心 | 维护 3 个并发任务上下文帧（`ra`/`sp`/`s0..s11`/`sepc`），通过 `sys_write`/`sys_yield`/`sys_exit` 完成多任务交替调度 |
+| **`lab5_virtio_blk`** | VirtIO-MMIO 块设备描述符链驱动 | 操作系统 / 存储 | 配置三段式 Split Virtqueue 将魔数数据块写入第 0 扇区再读回独立内存缓冲区，逐字节校验和比对通过 |
+| **`lab6_smp_spinlock`** | 双核 SMP 唤醒与原子自旋锁同步 | **多核 OS × 一致性** | 主核调用 SimSBI HSM `sbi_hart_start` 唤醒从核，双核基于 RV64A 原子指令并发累加共享计数器各 100 次，验证精确和为 `200` 及 MESI 状态跃迁 |
+| **`lab7_branch_locality`** | 分支可预测性与缓存步长局部性剖析 | **前沿微架构剖析** | 运行规律分支 vs 伪随机分支及行优先 vs 跨缓存行（Stride-64）数组遍历，定量对比 TAGE vs Bimodal MPKI、RPT 预取收益与 L1-D 命中率 |
+| **`lab8_sysc_shell`** | 基于 SysC 编译器的高级语言诊断内核 | **编译技术 × OS** | 使用 SysC 语言结构体、指针、数组及 `csr_read`/`mmio_write8` 编写嵌入式内核诊断与校验 Shell，对比 `-O0/-O1/-O2` IR 消减率与运行周期 |
 
 ---
 
 ## 六、openEuler 开源操作系统深度适配方案
 
-围绕“基于 openEuler 等开源操作系统开发系统模拟器工具”的赛题主旨，SimCore 提供了面向 **openEuler 24.03 LTS** 的全套生产级工程适配：
+SimCore 从编译依赖、软件包规范、安全容器到内核性能子系统四个维度与 **openEuler 24.03 LTS** 深度融合：
 
-1. **openEuler 原生跨架构零依赖编译**：
-   - 同时支持 openEuler **`x86_64`** 与 **鲲鹏 `aarch64` / `riscv64`** 原生架构，严格区分宿主字节序与客户机小端序（及 FDT 大端序）；
-   - 全栈零第三方依赖确保在全新 openEuler 环境中仅需 `dnf install rust cargo gcc` 即可通过 `cargo build --workspace --release --offline` 离线构建成功。
-2. **符合 EulerMaker / OBS 规范的 RPM 打包体系（`packaging/openeuler/simcore.spec`）**：
-   - 采用 openEuler 生态推荐的 `MulanPSL-2.0` 许可证声明；
-   - `%build` 与 `%check` 全程启用 `--offline` 离线构建并自动执行 8 大 Crate 回归测试；
-   - 按 FHS 标准将可执行程序安装至 `/usr/bin/simcore`，将 `web/` 与 `labs/` 资源部署至 `/usr/share/simcore`。
-3. **openEuler 24.03 LTS 安全容器化交付（`packaging/openeuler/Dockerfile.openeuler`）**：
-   - 基于 `openeuler/openeuler:24.03-lts` 两阶段构建轻量运行时镜像，运行于最小权限非特权用户 `simcore`，支持高校云实训平台一键部署 Web 教学驾驶舱与 GDB 远程调试服务。
-4. **openEuler Linux `perf` 宿主—客户机双层协同剖析（`install_openeuler.sh perf-bench`）**：
-   - 联动 openEuler 内核 `perf stat` 采集宿主机硬件 PMU 计数器（宿主 IPC、LLC 缺失、分支预测失误），并与 SimCore 导出的客户机超标量 IPC、Decode Cache 命中率、多核 MESI 事件及 SVG 火焰图形成跨层对照分析。
+1. **openEuler 原生多架构零依赖离线构建**：同时兼容 openEuler 主力架构 **`x86_64`** 与 **鲲鹏 `aarch64` / `riscv64`**；依托 9 大 Crate 零第三方外部依赖特性，在断网隔离的 openEuler 环境中仅凭系统源 `dnf install rust cargo gcc` 即可通过 `cargo build --workspace --release --offline` 秒级编译。
+2. **标准 openEuler RPM 打包规范（`packaging/openeuler/simcore.spec`）**：采用木兰宽松许可证 v2（`MulanPSL-2.0`），在 `%build` 与 `%check` 中全程启用 `--offline` 构建并自动运行全量单元与集成测试，将可执行文件与 `web/`、`labs/` 标准化安装至 `/usr/bin/simcore` 与 `/usr/share/simcore`。
+3. **openEuler 24.03 LTS 容器化交付（`packaging/openeuler/Dockerfile.openeuler`）**：基于官方 `openeuler/openeuler:24.03-lts` 两阶段构建最小化运行镜像，配置非特权 `simcore` 账户与 HTTP 健康探针，一键暴露 `:8080` Web 工作台与 `:1234` GDB 调试服务。
+4. **openEuler Linux `perf` 宿主—客户机双层协同剖析（`install_openeuler.sh perf-bench`）**：联合采集宿主机 Linux `perf stat` 硬件 PMU 指标与 SimCore 内部 Decode Cache、TAGE MPKI、RPT 预取覆盖率及客户机火焰图，实现从宿主硬件到客户机内核的全栈性能透视。
 
 ---
 
@@ -255,11 +249,11 @@ flowchart LR
 
 | 阶段 | 里程碑名称 | 核心交付内容 | 质量门禁（Verification Gate） |
 | :--- | :--- | :--- | :--- |
-| **Stage 1** | 需求分析、总体架构与合规基建 | `.gitignore` 隐私防线、`OUTLINE.md`、`LICENSE`、`LICENSE-DOCS`、`packaging/openeuler/*`、`docs/process/01-*.md` | 暂存区零隐私文件核验、8-Crate 架构契约冻结、推送远端主干 |
-| **Stage 2** | 基础硬件底座与高阶子系统并行研发 | `simcore-isa`、`simcore-hw`、`simcore-pipeline`、`simcore-compiler`、`simcore-trace`、`web/` 前端工作台 | 各 Crate 独立 `cargo test` 零警告全绿、`node --check web/app.js` 零错误 |
-| **Stage 3** | 双遍汇编器、ELF64 与多核 SMP 核心引擎 | `simcore-asm`、`simcore-core`（1..8 Hart SMP + SimSBI + Sv39 MMU + Decode Cache + 内省引擎） | 多核原子操作、Sv39 缺页边界、汇编—反汇编往返一致性测试全绿 |
-| **Stage 4** | 全栈 CLI/HTTP/GDB 集成与八阶教学实验 | 根 `Cargo.toml`、`simcore-cli`（含 `/api/*`、GDB RSP、火焰图/逆向调试命令、自动评测器）、`labs/` 八阶实验 | `simcore grade --all` 八阶实验全部通过、Web 与 CLI 端到端联调 |
-| **Stage 5** | 性能基准评测、完整设计文档与答辩交付 | `README.md`、`docs/` 架构手册与实验指导书、分阶段过程文档、openEuler 性能对比报告 | 全工作空间零警告构建、文档链接完整性检查与赛事合规终审 |
+| **Stage 1** | 需求分析、总体大纲与合规基建 | `.gitignore` 隐私防线、`OUTLINE.md`、`LICENSE`、`LICENSE-DOCS`、`packaging/openeuler/*`、`docs/process/01-*.md` | 暂存区零隐私文件校验、双开源协议合规 |
+| **Stage 2–4** | ISA 基座、QEMU-virt 外设与 Web 原型 | `simcore-isa`（31 项测试）、`simcore-hw`（28 项测试）、`web/` 工作台、`docs/process/02-*.md` | 零警告、零外部依赖、`node --check` 与离线隔离验证 |
+| **Stage 5–7** | 超标量流水线、时间旅行与前沿微架构研究 | `simcore-pipeline`（29 项测试）、`simcore-trace`（26 项测试）、`simcore-frontier`（30 项测试）、`docs/frontier-research.md`、`docs/process/03-*.md` | TAGE/RPT/MESI/DiffTest/SimProbe/Kanata/SVG 火焰图全量单测通过 |
+| **Stage 8–9** | SysC 编译器、双遍汇编器、多核引擎与八阶实验 | `simcore-compiler`（38+ 项锁步测试）、`simcore-asm`、`simcore-core`（多核 SMP + SimSBI + Sv39）、`labs/lab1..lab8`、升级版 `web/` | `-O0/-O1/-O2` 锁步等价、多核原子与 Sv39 测试全绿 |
+| **Stage 10** | 统一 CLI/HTTP/GDB 集成、文档终审与基准报告 | 根 `Cargo.toml`、`simcore-cli`、完整架构文档与八阶实验指导手册、`README.md` 与基准评测报告 | `cargo test --workspace` 全绿、`simcore grade --all` 八阶实验 100% 通关 |
 
 ---
 
@@ -267,23 +261,20 @@ flowchart LR
 
 | 评分维度 | 官方权重 | 核心评审关注点 | SimCore 旗舰级技术实现与得分亮点 | 仓库核心交付物路径 |
 | :--- | :---: | :--- | :--- | :--- |
-| **1. 代码实现**<br>（工具实现与实验设计） | **30%** | 系统规模、技术含金量、跨学科融合度与测试完备性 | 纯 Rust 零依赖构建 **8 大核心 Crate**：涵盖多核 RV64IMAC+Sv39+SimSBI 引擎、SysC 优化编译器、双遍汇编器+ELF64、5 级/双发射流水线+分支预测+MESI、4KB 增量时间旅行调试、SVG 火焰图/Perfetto 导出、硬件故障注入、GDB RSP 及 HTTP 服务，配套百余项自动化测试 | `crates/simcore-*/`<br>`web/`<br>`labs/` |
-| **2. 设计文档**<br>（设计方案与实验指导） | **30%** | 架构深度、创新点提炼、与 QEMU/Spike/Ripes 对比及实验指导质量 | 提供详尽总体大纲、系统架构设计文档、编译优化与微架构量化评测报告、同类项目深度横向对比及八阶完整实验指导书 | `OUTLINE.md`<br>`README.md`<br>`docs/**` |
-| **3. 有助于操作系统教学** | **10%** | 对教学痛点的化解效果、可视化直观性与课程覆盖广度 | 零配置浏览器在线编写汇编/SysC、Sv39 虚存位域实时计算与页表透视、逆向单步回退崩溃现场、流水线瀑布图与火焰图直观教学，配合覆盖“OS + 编译 + 体系结构”的八阶实验与 `simcore grade` 自动评分器 | `web/`<br>`labs/`（Labs 1–8）<br>实验指导手册 |
-| **4. 软件工程规范**<br>（文档撰写与代码注释） | **10%** | 模块解耦、代码文档注释（`//!`/`///`）、Git 历史、过程资料与协议合规 | 严格的 8-Crate 无环分层；公开 API 全量中英文文档注释；零编译警告；完整阶段性过程记录；严格遵守代码 `MulanPSL-2.0` + 文档 `CC-BY-SA 4.0` 开源规范 | `LICENSE`、`LICENSE-DOCS`<br>`docs/process/**`<br>`packaging/openeuler/*` |
-| **5. 现场演示 + 答辩** | **20%** | 交互视觉表现力、系统稳定性与实时剖析演示冲击力 | 现场一键启动 Web 驾驶舱演示页表可视化、串口交互运行 SimOS、实时生成内核 SVG 火焰图、逆向时间旅行定位故障注入异常，以及 `simcore grade --all` 八阶实验秒级通关 | `simcore serve`<br>`simcore grade --all`<br>`simcore bench` |
+| **1. 代码实现**<br>（工具实现与实验设计） | **30%** | 系统工程体量、跨学科创新深度、算法含金量与测试覆盖率 | 纯 Safe Rust 零依赖实现 **9 大核心 Crate**：涵盖多核 RV64IMAC+Sv39+SimSBI 引擎、SysC 优化编译器、双遍汇编器+ELF64、双发射流水线+MESI、Seznec TAGE+Chen&Baer RPT、香山风格 DiffTest、类 eBPF SimProbe 探针、4KB 时间旅行调试、SVG 火焰图/Perfetto/Kanata 导出及 GDB/HTTP 服务，逾 **200+ 项自动化测试**保驾护航 | `crates/simcore-*/`<br>`web/`<br>`labs/lab1..lab8/` |
+| **2. 设计文档**<br>（设计方案与实验指导） | **30%** | 架构论证深度、前沿算法数学推导、同类模拟器横向对比与实验手册完备度 | 提供总体大纲、前沿微架构与非侵入观测研究报告（`docs/frontier-research.md`）、系统架构详述、量化对比实验数据及八阶实验指导手册 | `OUTLINE.md`<br>`docs/frontier-research.md`<br>`docs/**`、`README.md` |
+| **3. 有助于操作系统教学** | **10%** | 对教学痛点的解决力度、白盒可视化体验与跨课程实验闭环 | 浏览器在线编写汇编与 SysC 并对比优化前后 IR、Sv39 虚存位域实时拆解、一键时间旅行倒退定位内核崩溃、流水线瀑布流与 TAGE/MESI 直观实验，配套 `simcore grade` 一键自动评分 | `web/`<br>`labs/lab1..lab8/`<br>实验指导书 |
+| **4. 软件工程规范**<br>（文档撰写与代码注释） | **10%** | 模块边界清晰度、`#![forbid(unsafe_code)]`、中英文文档注释、Git 历史与开源合规 | 9-Crate 严格 DAG 分层；公开接口配备详尽文档注释且 `cargo doc -D warnings` 零警告；完整多阶段过程文档；代码 `MulanPSL-2.0` + 文档 `CC-BY-SA 4.0` 合规声明 | `LICENSE`、`LICENSE-DOCS`<br>`docs/process/01..*`<br>`packaging/openeuler/*` |
+| **5. 现场演示 + 答辩** | **20%** | 现场交互视觉冲击力、前沿指标实时呈现与自动化验证流畅度 | 现场通过 SimCore Studio 演示 SysC 在线编译加载、Sv39 页表透视、时间旅行逆向回退、内嵌 SVG 火焰图与 DiffTest 等价性徽标，配合命令行秒级跑通八阶实验评测 | `simcore serve`<br>`simcore grade --all`<br>`simcore bench` |
 
 ---
 
 ## 九、GitLab 仓库命名与提交指引
 
-依据《2026 全国大学生计算机系统能力大赛操作系统设计赛华东区域赛技术方案》第三条第 2 款及第四条第 1 款规定，项目线上托管与仓库设置指引如下：
+依据《2026 全国大学生计算机系统能力大赛操作系统设计赛华东区域赛技术方案》第三条第 2 款及第四条第 1 款规定，项目托管与元数据设置指引如下：
 
-### 9.1 GitLab 仓库元数据配置规范
-
-- **官方赛事网站**：`https://os.educg.net`
-- **团队 GitLab 远程仓库地址**：
-  `https://gitlab.eduxiji.net/T2026102469913154/project3331747-425893.git`
+- **官方赛事平台**：`https://os.educg.net`
+- **团队 GitLab 远程仓库地址**：`https://gitlab.eduxiji.net/T2026102469913154/project3331747-425893.git`
 - **GitLab 项目名称建议修改为**（`Settings -> General -> Project name`）：
   ```text
   系统模拟器工具-SimCore
@@ -292,11 +283,4 @@ flowchart LR
   ```text
   复旦大学，T2026102469913154，SimCore，操作系统应用开发-系统模拟器工具，SimCore教学与系统剖析RISC-V全系统模拟器
   ```
-
-### 9.2 提交物完整性核查清单
-
-1. **完整工程源码与编译环境**：包含 `crates/` 八大核心模块、`web/` 可视化工作台、`labs/` 八阶实验、`Cargo.toml` 及 `packaging/openeuler/` 构建打包脚本。
-2. **设计文档与实验指导**：包含 `OUTLINE.md`、`README.md` 及 `docs/` 下的架构方案、测试对比分析与八阶实验指导手册。
-3. **过程性开发资料**：包含 `docs/process/` 分阶段工程记录及清晰的 Git 演进提交历史。
-4. **演示视频入口**：在根目录 `README.md` 显著位置附作品演示视频链接。
-5. **开源许可与隐私安全**：根目录配备 `LICENSE`（MulanPSL-2.0 / Apache-2.0）与 `LICENSE-DOCS`（CC-BY-SA 4.0），且全仓公开历史不含任何个人敏感信息。
+- **提交合规核查要点**：确保包含完整源码与构建环境文件、设计文档与八阶实验指导、阶段性过程资料（`docs/process/`）、`README.md` 演示视频链接、`LICENSE` 与 `LICENSE-DOCS` 双开源协议，且全量提交历史严格通过隐私脱敏审查。
