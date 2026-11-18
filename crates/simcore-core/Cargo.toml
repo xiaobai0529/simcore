@@ -1,0 +1,10 @@
+[package]
+name = "simcore-core"
+version = "0.1.0"
+edition = "2021"
+description = "SimCore Multi-Hart SMP RV64GC/IMAC Full-System CPU, Sv39 MMU, SimSBI, Decode Cache & OS Introspector"
+license = "MulanPSL-2.0 OR Apache-2.0"
+
+[dependencies]
+simcore-isa = { path = "../simcore-isa" }
+simcore-hw = { path = "../simcore-hw" }
