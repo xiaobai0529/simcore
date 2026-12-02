@@ -50,44 +50,48 @@ pub const fn reg_abi_name(idx: u8) -> &'static str {
 /// ```
 pub fn parse_reg(name: &str) -> Option<u8> {
     let trimmed = name.trim();
-    if trimmed.is_empty() || trimmed.len() > 4 {
+    if trimmed.is_empty() || trimmed.len() > 4 || !trimmed.is_ascii() {
         return None;
     }
 
-    let lower = trimmed.to_ascii_lowercase();
-    match lower.as_str() {
-        "x0" | "zero" => Some(0),
-        "x1" | "ra" => Some(1),
-        "x2" | "sp" => Some(2),
-        "x3" | "gp" => Some(3),
-        "x4" | "tp" => Some(4),
-        "x5" | "t0" => Some(5),
-        "x6" | "t1" => Some(6),
-        "x7" | "t2" => Some(7),
-        "x8" | "s0" | "fp" => Some(8),
-        "x9" | "s1" => Some(9),
-        "x10" | "a0" => Some(10),
-        "x11" | "a1" => Some(11),
-        "x12" | "a2" => Some(12),
-        "x13" | "a3" => Some(13),
-        "x14" | "a4" => Some(14),
-        "x15" | "a5" => Some(15),
-        "x16" | "a6" => Some(16),
-        "x17" | "a7" => Some(17),
-        "x18" | "s2" => Some(18),
-        "x19" | "s3" => Some(19),
-        "x20" | "s4" => Some(20),
-        "x21" | "s5" => Some(21),
-        "x22" | "s6" => Some(22),
-        "x23" | "s7" => Some(23),
-        "x24" | "s8" => Some(24),
-        "x25" | "s9" => Some(25),
-        "x26" | "s10" => Some(26),
-        "x27" | "s11" => Some(27),
-        "x28" | "t3" => Some(28),
-        "x29" | "t4" => Some(29),
-        "x30" | "t5" => Some(30),
-        "x31" | "t6" => Some(31),
+    let mut buf = [0u8; 4];
+    let bytes = trimmed.as_bytes();
+    buf[..bytes.len()].copy_from_slice(bytes);
+    buf[..bytes.len()].make_ascii_lowercase();
+
+    match &buf[..bytes.len()] {
+        b"x0" | b"zero" => Some(0),
+        b"x1" | b"ra" => Some(1),
+        b"x2" | b"sp" => Some(2),
+        b"x3" | b"gp" => Some(3),
+        b"x4" | b"tp" => Some(4),
+        b"x5" | b"t0" => Some(5),
+        b"x6" | b"t1" => Some(6),
+        b"x7" | b"t2" => Some(7),
+        b"x8" | b"s0" | b"fp" => Some(8),
+        b"x9" | b"s1" => Some(9),
+        b"x10" | b"a0" => Some(10),
+        b"x11" | b"a1" => Some(11),
+        b"x12" | b"a2" => Some(12),
+        b"x13" | b"a3" => Some(13),
+        b"x14" | b"a4" => Some(14),
+        b"x15" | b"a5" => Some(15),
+        b"x16" | b"a6" => Some(16),
+        b"x17" | b"a7" => Some(17),
+        b"x18" | b"s2" => Some(18),
+        b"x19" | b"s3" => Some(19),
+        b"x20" | b"s4" => Some(20),
+        b"x21" | b"s5" => Some(21),
+        b"x22" | b"s6" => Some(22),
+        b"x23" | b"s7" => Some(23),
+        b"x24" | b"s8" => Some(24),
+        b"x25" | b"s9" => Some(25),
+        b"x26" | b"s10" => Some(26),
+        b"x27" | b"s11" => Some(27),
+        b"x28" | b"t3" => Some(28),
+        b"x29" | b"t4" => Some(29),
+        b"x30" | b"t5" => Some(30),
+        b"x31" | b"t6" => Some(31),
         _ => None,
     }
 }

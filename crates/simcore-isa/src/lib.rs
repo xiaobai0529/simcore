@@ -1290,4 +1290,146 @@ mod tests {
         assert!(encode_u32(&Instr::Binvi { rd: 1, rs1: 2, shamt: 64 }).is_err());
         assert!(encode_u32(&Instr::Bseti { rd: 1, rs1: 2, shamt: 64 }).is_err());
     }
+
+    #[test]
+    fn test_rvc_exhaustive_all_65536_encodings() {
+        let mut valid_count = 0usize;
+        let mut illegal_count = 0usize;
+
+        for raw16 in 0u16..=u16::MAX {
+            let res = decode_rvc(raw16);
+            if (raw16 & 0b11) == 0b11 || raw16 == 0 {
+                assert_eq!(res, Err(Exception::IllegalInstruction(raw16 as u32)));
+                illegal_count += 1;
+                continue;
+            }
+
+            match res {
+                Ok(op) => {
+                    valid_count += 1;
+                    if let Some(r) = op.rd() {
+                        assert!(r < 32, "invalid rd {r} for 0x{raw16:04x}");
+                    }
+                    if let Some(r) = op.rs1() {
+                        assert!(r < 32, "invalid rs1 {r} for 0x{raw16:04x}");
+                    }
+                    if let Some(r) = op.rs2() {
+                        assert!(r < 32, "invalid rs2 {r} for 0x{raw16:04x}");
+                    }
+
+                    let encoded32 = encode_u32(&op).expect("expanded RVC instruction must encode");
+                    assert_eq!(
+                        decode_u32(encoded32),
+                        Ok(op),
+                        "RVC 0x{raw16:04x} roundtrip mismatch"
+                    );
+
+                    let pkt = DecodedInstr {
+                        op,
+                        raw: raw16 as u32,
+                        len: 2,
+                    };
+                    assert!(pkt.is_compressed());
+                    assert!(!disassemble(0x8000_0000, &pkt).is_empty());
+                }
+                Err(Exception::IllegalInstruction(raw)) => {
+                    assert_eq!(raw, raw16 as u32);
+                    illegal_count += 1;
+                }
+                Err(other) => panic!("unexpected exception {other:?} for 0x{raw16:04x}"),
+            }
+        }
+
+        // Verify key reserved RVC encodings fault explicitly
+        assert_eq!(decode_rvc(0x0004), Err(Exception::IllegalInstruction(0x0004))); // C.ADDI4SPN nzimm=0
+        assert_eq!(decode_rvc(0x2005), Err(Exception::IllegalInstruction(0x2005))); // C.ADDIW rd=0
+        assert_eq!(decode_rvc(0x6101), Err(Exception::IllegalInstruction(0x6101))); // C.ADDI16SP nzimm=0
+        assert_eq!(decode_rvc(0x6501), Err(Exception::IllegalInstruction(0x6501))); // C.LUI nzimm=0
+        assert_eq!(decode_rvc(0x4002), Err(Exception::IllegalInstruction(0x4002))); // C.LWSP rd=0
+        assert_eq!(decode_rvc(0x6002), Err(Exception::IllegalInstruction(0x6002))); // C.LDSP rd=0
+        assert_eq!(decode_rvc(0x8002), Err(Exception::IllegalInstruction(0x8002))); // C.JR rs1=0
+        assert_eq!(decode_rvc(0x9c41), Err(Exception::IllegalInstruction(0x9c41))); // Q1 subop=10 bit12=1
+        assert_eq!(decode_rvc(0x9c61), Err(Exception::IllegalInstruction(0x9c61))); // Q1 subop=11 bit12=1
+
+        assert!(valid_count > 0 && illegal_count > 0);
+        assert_eq!(valid_count + illegal_count, 65_536);
+    }
+
+    #[test]
+    fn test_csr_and_reg_parsing_edge_cases() {
+        let pmp_consts = [
+            CSR_PMPADDR0,
+            CSR_PMPADDR1,
+            CSR_PMPADDR2,
+            CSR_PMPADDR3,
+            CSR_PMPADDR4,
+            CSR_PMPADDR5,
+            CSR_PMPADDR6,
+            CSR_PMPADDR7,
+            CSR_PMPADDR8,
+            CSR_PMPADDR9,
+            CSR_PMPADDR10,
+            CSR_PMPADDR11,
+            CSR_PMPADDR12,
+            CSR_PMPADDR13,
+            CSR_PMPADDR14,
+            CSR_PMPADDR15,
+        ];
+        for (i, &addr) in pmp_consts.iter().enumerate() {
+            assert_eq!(addr, 0x3B0 + i as u16);
+            let name = format!("pmpaddr{i}");
+            assert_eq!(csr_name(addr), Some(name.as_str()));
+            assert_eq!(parse_csr(&name), Some(addr));
+        }
+
+        assert_eq!(parse_csr("0X300"), Some(CSR_MSTATUS));
+        assert_eq!(parse_csr(" 0x0180 "), Some(CSR_SATP));
+        assert_eq!(parse_csr("0x+300"), None);
+        assert_eq!(parse_csr("0x-1"), None);
+        assert_eq!(parse_csr("0x"), None);
+        assert_eq!(parse_csr("0x1000"), None);
+        assert_eq!(parse_csr("x\u{00e9}"), None);
+
+        assert_eq!(parse_reg("  X31 "), Some(31));
+        assert_eq!(parse_reg("ZERO"), Some(0));
+        assert_eq!(parse_reg("s11"), Some(27));
+        assert_eq!(parse_reg("x\u{00e9}"), None);
+        assert_eq!(parse_reg("zero0"), None);
+    }
+
+    #[test]
+    fn test_rva23_and_system_illegal_boundaries() {
+        // RV32-only rev8 (0x6980_5013) must be rejected on RV64
+        assert_eq!(
+            decode_u32(0x6980_5013),
+            Err(Exception::IllegalInstruction(0x6980_5013))
+        );
+        // sfence.vma with non-zero rd (rd=1) must be rejected
+        assert_eq!(
+            decode_u32(0x1200_00f3),
+            Err(Exception::IllegalInstruction(0x1200_00f3))
+        );
+        // ecall / ebreak / mret / sret / wfi with non-zero rd or rs1 must be rejected
+        for bad_sys in [
+            0x0000_00f3u32, // ecall with rd=1
+            0x0010_8073u32, // ebreak with rs1=1
+            0x3020_00f3u32, // mret with rd=1
+            0x1020_8073u32, // sret with rs1=1
+            0x1050_00f3u32, // wfi with rd=1
+            0x3000_4073u32, // Zicsr funct3=0b100 (reserved)
+        ] {
+            assert_eq!(decode_u32(bad_sys), Err(Exception::IllegalInstruction(bad_sys)));
+        }
+
+        // Disassembler HINT and offset-jalr preservation
+        let mk = |op: Instr| DecodedInstr { op, raw: 0, len: 4 };
+        assert_eq!(
+            disassemble(0x8000_0000, &mk(Instr::Addi { rd: 0, rs1: 10, imm: 0 })),
+            "addi zero, a0, 0"
+        );
+        assert_eq!(
+            disassemble(0x8000_0000, &mk(Instr::Jalr { rd: 0, rs1: 1, offset: 4 })),
+            "jalr zero, 4(ra)"
+        );
+    }
 }

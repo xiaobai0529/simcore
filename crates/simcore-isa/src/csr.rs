@@ -75,6 +75,30 @@ pub const CSR_PMPADDR1: u16 = 0x3B1;
 pub const CSR_PMPADDR2: u16 = 0x3B2;
 /// Physical Memory Protection Address 3 (`pmpaddr3`)
 pub const CSR_PMPADDR3: u16 = 0x3B3;
+/// Physical Memory Protection Address 4 (`pmpaddr4`)
+pub const CSR_PMPADDR4: u16 = 0x3B4;
+/// Physical Memory Protection Address 5 (`pmpaddr5`)
+pub const CSR_PMPADDR5: u16 = 0x3B5;
+/// Physical Memory Protection Address 6 (`pmpaddr6`)
+pub const CSR_PMPADDR6: u16 = 0x3B6;
+/// Physical Memory Protection Address 7 (`pmpaddr7`)
+pub const CSR_PMPADDR7: u16 = 0x3B7;
+/// Physical Memory Protection Address 8 (`pmpaddr8`)
+pub const CSR_PMPADDR8: u16 = 0x3B8;
+/// Physical Memory Protection Address 9 (`pmpaddr9`)
+pub const CSR_PMPADDR9: u16 = 0x3B9;
+/// Physical Memory Protection Address 10 (`pmpaddr10`)
+pub const CSR_PMPADDR10: u16 = 0x3BA;
+/// Physical Memory Protection Address 11 (`pmpaddr11`)
+pub const CSR_PMPADDR11: u16 = 0x3BB;
+/// Physical Memory Protection Address 12 (`pmpaddr12`)
+pub const CSR_PMPADDR12: u16 = 0x3BC;
+/// Physical Memory Protection Address 13 (`pmpaddr13`)
+pub const CSR_PMPADDR13: u16 = 0x3BD;
+/// Physical Memory Protection Address 14 (`pmpaddr14`)
+pub const CSR_PMPADDR14: u16 = 0x3BE;
+/// Physical Memory Protection Address 15 (`pmpaddr15`)
+pub const CSR_PMPADDR15: u16 = 0x3BF;
 
 /// Machine Cycle Counter (`mcycle`)
 pub const CSR_MCYCLE: u16 = 0xB00;
@@ -192,22 +216,22 @@ const CSR_TABLE: &[(u16, &str)] = &[
     (CSR_MIP, "mip"),
     (CSR_PMPCFG0, "pmpcfg0"),
     (CSR_PMPCFG2, "pmpcfg2"),
-    (0x3B0, "pmpaddr0"),
-    (0x3B1, "pmpaddr1"),
-    (0x3B2, "pmpaddr2"),
-    (0x3B3, "pmpaddr3"),
-    (0x3B4, "pmpaddr4"),
-    (0x3B5, "pmpaddr5"),
-    (0x3B6, "pmpaddr6"),
-    (0x3B7, "pmpaddr7"),
-    (0x3B8, "pmpaddr8"),
-    (0x3B9, "pmpaddr9"),
-    (0x3BA, "pmpaddr10"),
-    (0x3BB, "pmpaddr11"),
-    (0x3BC, "pmpaddr12"),
-    (0x3BD, "pmpaddr13"),
-    (0x3BE, "pmpaddr14"),
-    (0x3BF, "pmpaddr15"),
+    (CSR_PMPADDR0, "pmpaddr0"),
+    (CSR_PMPADDR1, "pmpaddr1"),
+    (CSR_PMPADDR2, "pmpaddr2"),
+    (CSR_PMPADDR3, "pmpaddr3"),
+    (CSR_PMPADDR4, "pmpaddr4"),
+    (CSR_PMPADDR5, "pmpaddr5"),
+    (CSR_PMPADDR6, "pmpaddr6"),
+    (CSR_PMPADDR7, "pmpaddr7"),
+    (CSR_PMPADDR8, "pmpaddr8"),
+    (CSR_PMPADDR9, "pmpaddr9"),
+    (CSR_PMPADDR10, "pmpaddr10"),
+    (CSR_PMPADDR11, "pmpaddr11"),
+    (CSR_PMPADDR12, "pmpaddr12"),
+    (CSR_PMPADDR13, "pmpaddr13"),
+    (CSR_PMPADDR14, "pmpaddr14"),
+    (CSR_PMPADDR15, "pmpaddr15"),
     (CSR_MCYCLE, "mcycle"),
     (CSR_MINSTRET, "minstret"),
     (CSR_CYCLE, "cycle"),
@@ -240,18 +264,20 @@ pub fn parse_csr(name: &str) -> Option<u16> {
         return None;
     }
 
-    let lower = trimmed.to_ascii_lowercase();
     for &(addr, csr_str) in CSR_TABLE {
-        if lower == csr_str {
+        if trimmed.eq_ignore_ascii_case(csr_str) {
             return Some(addr);
         }
     }
 
-    if let Some(hex) = lower.strip_prefix("0x") {
-        if let Ok(val) = u16::from_str_radix(hex, 16) {
-            if val <= 0x0FFF {
-                return Some(val);
-            }
+    if let Some(hex) = trimmed
+        .strip_prefix("0x")
+        .or_else(|| trimmed.strip_prefix("0X"))
+    {
+        if !hex.is_empty() && hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+            return u16::from_str_radix(hex, 16)
+                .ok()
+                .filter(|&val| val <= 0x0FFF);
         }
     }
 
