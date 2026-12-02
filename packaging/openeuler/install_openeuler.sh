@@ -65,6 +65,10 @@ install_system() {
     install -d -m 0755 "${SHARE_DIR}/web" "${SHARE_DIR}/labs"
     cp -a web/. "${SHARE_DIR}/web/"
     cp -a labs/. "${SHARE_DIR}/labs/"
+    if [ -d simos ]; then
+        install -d -m 0755 "${SHARE_DIR}/simos"
+        cp -a simos/. "${SHARE_DIR}/simos/"
+    fi
     log_ok "SimCore 系统安装完成！可执行 'simcore serve --addr 127.0.0.1:8080' 启动工作台"
 }
 
