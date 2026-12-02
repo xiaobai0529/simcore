@@ -727,8 +727,8 @@ impl MesiCoherencySim {
         for &addr in addrs {
             let line = addr & !(CACHE_LINE_BYTES - 1);
             let _ = write!(out, "0x{:012x} |", line);
-            for h in 0..self.num_cores {
-                let st = self.caches[h].probe_state(line);
+            for cache in self.caches.iter().take(self.num_cores) {
+                let st = cache.probe_state(line);
                 let _ = write!(out, "  {} ", st.as_char());
             }
             let (pp, fs) = self

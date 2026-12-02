@@ -337,13 +337,12 @@ pub fn render_roofline_svg(model: &RooflineModel, title: &str) -> String {
     let y_log2_max = peak_log2 + 1.0;
 
     let map_x = |intensity: f64| -> f64 {
-        let lx = intensity.max(1.0 / 32.0).min(64.0).log2();
+        let lx = intensity.clamp(1.0 / 32.0, 64.0).log2();
         PAD_L + ((lx - x_log2_min) / (x_log2_max - x_log2_min)) * plot_w
     };
     let map_y = |perf: f64| -> f64 {
         let ly = perf
-            .max(2f64.powf(y_log2_min))
-            .min(2f64.powf(y_log2_max))
+            .clamp(2f64.powf(y_log2_min), 2f64.powf(y_log2_max))
             .log2();
         PAD_T + plot_h - ((ly - y_log2_min) / (y_log2_max - y_log2_min)) * plot_h
     };

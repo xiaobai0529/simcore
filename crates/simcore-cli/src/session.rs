@@ -197,7 +197,7 @@ impl SimSession {
             predictor: config.predictor,
             ..PipelineConfig::default()
         };
-        let mesi_cores = config.num_harts.max(4).min(8);
+        let mesi_cores = config.num_harts.clamp(4, 8);
 
         let mut session = Self {
             scalar_pipeline: PipelineSim::new(PipelineConfig::classic_5stage()),
@@ -518,7 +518,7 @@ impl SimSession {
         self.scalar_pipeline = PipelineSim::new(PipelineConfig::classic_5stage());
         self.pipeline = PipelineSim::new(pipe_cfg);
         self.ooo = OooCoreSim::default_4wide();
-        let mesi_cores = self.machine.harts.len().max(4).min(8);
+        let mesi_cores = self.machine.harts.len().clamp(4, 8);
         self.mesi = MesiCoherencySim::default_smp(mesi_cores);
         self.tage = TagePredictor::new();
         self.prefetcher = RptPrefetcher::new();
@@ -1048,10 +1048,11 @@ impl SimSession {
 
         let mut lines = Vec::with_capacity(count);
         for _ in 0..count {
-            if cur_pc > aligned_center && cur_pc.wrapping_sub(aligned_center) == 2 {
-                if lines.last().map_or(true, |l: &DisasmLine| l.pc != aligned_center) {
-                    cur_pc = aligned_center;
-                }
+            if cur_pc > aligned_center
+                && cur_pc.wrapping_sub(aligned_center) == 2
+                && lines.last().map_or(true, |l: &DisasmLine| l.pc != aligned_center)
+            {
+                cur_pc = aligned_center;
             }
 
             let paddr_opt =

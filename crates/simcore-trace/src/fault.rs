@@ -467,7 +467,7 @@ impl FaultInjector {
     /// Exports a valid JSON Fault Injection & Resilience Report.
     pub fn export_json_report(&self) -> String {
         let mut json = String::with_capacity(2048);
-        json.push_str("{");
+        json.push('{');
         json.push_str(&format!(
             "\"enabled\":{},\"lastPolledInstret\":{},\"configuredRules\":{},\"totalFires\":{},",
             self.enabled,

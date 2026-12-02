@@ -448,13 +448,14 @@ mod tests {
     #[test]
     fn difftest_detects_privileged_csr_and_pc_divergence_on_trap_delivery() {
         let mut engine = DiffTestEngine::new(12);
-        let mut golden = ArchStateFrame::default();
-
-        golden.instret = 1;
-        golden.priv_mode = 1; // S-mode trap entry
-        golden.pc = 0x8000_1000; // stvec
-        golden.sepc = 0x8000_0040;
-        golden.scause = 8; // EnvCallFromU
+        let golden = ArchStateFrame {
+            instret: 1,
+            priv_mode: 1, // S-mode trap entry
+            pc: 0x8000_1000, // stvec
+            sepc: 0x8000_0040,
+            scause: 8, // EnvCallFromU
+            ..ArchStateFrame::default()
+        };
 
         let mut dut = golden.clone();
         dut.pc = 0x8000_1004; // Wrong vectored trap offset bug!

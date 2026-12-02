@@ -177,7 +177,7 @@ const fn encode_c_addi(rd: u8, imm6: i8) -> u16 {
     let u = (imm6 as i32 as u32) & 0x3f;
     let bit5 = ((u >> 5) & 1) as u16;
     let bits4_0 = (u & 0x1f) as u16;
-    (0b000 << 13) | (bit5 << 12) | ((rd as u16 & 0x1f) << 7) | (bits4_0 << 2) | 0b01
+    (bit5 << 12) | ((rd as u16 & 0x1f) << 7) | (bits4_0 << 2) | 0b01
 }
 
 /// Encodes `c.li rd, imm6` (`rd != 0, imm6 in -32..=31`).
@@ -199,7 +199,6 @@ const fn encode_c_ld(rd_p: u8, rs1_p: u8, offset: u16) -> u16 {
         | ((rs1_p as u16 & 0x7) << 7)
         | (off7_6 << 5)
         | ((rd_p as u16 & 0x7) << 2)
-        | 0b00
 }
 
 /// Encodes `c.sd rs2', offset(rs1')` (`rs1', rs2' in 0..8` mapping to `x8..x15`, `offset` 8-byte aligned in `0..=248`).
@@ -212,7 +211,6 @@ const fn encode_c_sd(rs1_p: u8, rs2_p: u8, offset: u16) -> u16 {
         | ((rs1_p as u16 & 0x7) << 7)
         | (off7_6 << 5)
         | ((rs2_p as u16 & 0x7) << 2)
-        | 0b00
 }
 
 #[derive(Debug, Clone, Copy)]

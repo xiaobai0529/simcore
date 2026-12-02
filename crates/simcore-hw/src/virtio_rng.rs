@@ -369,10 +369,8 @@ impl VirtioRng {
                     self.used_addr = (self.used_addr & 0xFFFF_FFFF_0000_0000) | (val as u64);
                 }
             }
-            VIRTIO_MMIO_QUEUE_DEVICE_HIGH => {
-                if self.queue_sel == 0 {
-                    self.used_addr = (self.used_addr & 0x0000_0000_FFFF_FFFF) | ((val as u64) << 32);
-                }
+            VIRTIO_MMIO_QUEUE_DEVICE_HIGH if self.queue_sel == 0 => {
+                self.used_addr = (self.used_addr & 0x0000_0000_FFFF_FFFF) | ((val as u64) << 32);
             }
             _ => {}
         }

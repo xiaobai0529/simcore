@@ -3262,8 +3262,8 @@ mod tests {
             let pmpaddr0 = DRAM_BASE >> 2;
             let pmpaddr1 = (DRAM_BASE + 0x2000) >> 2;
             let pmpaddr2 = ((DRAM_BASE + 0x1_0000) >> 2) | ((4096 / 8) - 1);
-            let cfg0: u64 = (0u64) // Entry 0: OFF
-                | (((PMP_MODE_TOR | PMP_R | PMP_X) as u64) << 8) // Entry 1: TOR R|X
+            // Entry 0: OFF
+            let cfg0: u64 = (((PMP_MODE_TOR | PMP_R | PMP_X) as u64) << 8) // Entry 1: TOR R|X
                 | (((PMP_MODE_NAPOT | PMP_R | PMP_W) as u64) << 16); // Entry 2: NAPOT R|W
 
             let m_boot = assemble_words(&[

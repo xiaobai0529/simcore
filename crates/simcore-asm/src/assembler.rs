@@ -510,10 +510,10 @@ fn is_valid_ident(s: &str) -> bool {
     chars.all(|c| c.is_ascii_alphanumeric() || c == '_' || c == '.' || c == '$')
 }
 
+type SplitLabels = (Vec<(String, usize)>, String, usize);
+
 /// Splits leading labels (`foo:`, `.L1:`, `1:`) from the rest of a statement.
-fn split_leading_labels(
-    stmt: &RawStmt,
-) -> Result<(Vec<(String, usize)>, String, usize), AsmError> {
+fn split_leading_labels(stmt: &RawStmt) -> Result<SplitLabels, AsmError> {
     let mut labels = Vec::new();
     let mut rest = stmt.text.as_str();
     let mut col_offset = 0usize;
@@ -1716,12 +1716,11 @@ fn parse_csr_operand(op: &str, line: usize, col: usize, ctx: &EvalCtx<'_>) -> Re
 }
 
 fn compute_pc_rel_offset(ev: EvalVal, pc: u64, base_addr: u64) -> i64 {
-    if ev.has_addr {
-        (ev.val as u64).wrapping_sub(pc) as i64
-    } else if base_addr >= 0x1000
-        && ev.val >= 0
-        && (ev.val as u64) >= base_addr
-        && (ev.val as u64) < base_addr.saturating_add(0x1000_0000)
+    if ev.has_addr
+        || (base_addr >= 0x1000
+            && ev.val >= 0
+            && (ev.val as u64) >= base_addr
+            && (ev.val as u64) < base_addr.saturating_add(0x1000_0000))
     {
         (ev.val as u64).wrapping_sub(pc) as i64
     } else {
@@ -1816,7 +1815,7 @@ fn parse_amo_mnemonic(mnemonic: &str) -> Option<(&str, bool, bool)> {
     }
 }
 
-#[allow(clippy::too_many_lines)]
+#[allow(clippy::too_many_lines, clippy::too_many_arguments)]
 fn encode_instruction_bytes(
     mnemonic: &str,
     ops: &[String],
@@ -3250,7 +3249,7 @@ fn assemble_impl(source: &str, base_addr: u64) -> Result<AssembledProgram, AsmEr
                     current_order: item_order,
                 };
                 let count = eval_expr(&count_expr, raw.line, body_col, &ctx)?.val;
-                if count < 0 || count > 64 * 1024 * 1024 {
+                if !(0..=64 * 1024 * 1024).contains(&count) {
                     return Err(AsmError::new(
                         raw.line,
                         body_col,

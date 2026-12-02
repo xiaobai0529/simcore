@@ -254,7 +254,7 @@ impl GdbStub {
             hart.pc
         } else if reg_num == 33 {
             hart.priv_mode.as_u8() as u64
-        } else if reg_num >= 0x41 && reg_num < 0x41 + 0x1000 {
+        } else if (0x41..0x41 + 0x1000).contains(&reg_num) {
             let csr_addr = (reg_num - 0x41) as u16;
             let irq = self.session.machine.bus.irq_state_for_hart(h_idx);
             let mtime = self.session.machine.bus.clint.mtime();
@@ -297,7 +297,7 @@ impl GdbStub {
         } else if reg_num == 32 {
             self.set_active_pc(val);
             "OK".to_string()
-        } else if reg_num >= 0x41 && reg_num < 0x41 + 0x1000 {
+        } else if (0x41..0x41 + 0x1000).contains(&reg_num) {
             let csr_addr = (reg_num - 0x41) as u16;
             let mtime = self.session.machine.bus.clint.mtime();
             let _ = self.session.machine.harts[h_idx]

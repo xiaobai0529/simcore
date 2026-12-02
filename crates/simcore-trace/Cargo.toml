@@ -1,8 +1,9 @@
 [package]
 name = "simcore-trace"
-version = "0.1.0"
-edition = "2021"
-license = "MulanPSL-2.0 OR Apache-2.0"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
 description = "Time-Travel reverse debugging engine, interactive SVG FlameGraph & Perfetto trace exporter, and hardware fault injection framework for SimCore RISC-V OS simulator"
 
 [dependencies]

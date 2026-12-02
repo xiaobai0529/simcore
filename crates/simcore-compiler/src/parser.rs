@@ -315,11 +315,8 @@ impl Parser {
             TokenKind::KwLong => {
                 self.advance();
                 // 兼容 `long int` / `long long`
-                if self.eat(&TokenKind::KwLong) {
-                    let _ = self.eat(&TokenKind::KwInt);
-                } else {
-                    let _ = self.eat(&TokenKind::KwInt);
-                }
+                let _ = self.eat(&TokenKind::KwLong);
+                let _ = self.eat(&TokenKind::KwInt);
                 SysType::I64
             }
             TokenKind::KwU64 | TokenKind::KwUlong => {

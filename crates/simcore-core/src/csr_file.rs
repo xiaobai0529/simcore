@@ -263,16 +263,14 @@ impl CsrFile {
         if hw_irq.seip {
             mip |= MIE_SEIE;
         }
-        if ((self.menvcfg & MENVCFG_STCE) != 0 || self.sbi_timer_armed)
-            && clint_mtime >= self.stimecmp
-        {
-            mip |= MIE_STIE;
-        } else if enable_sbi
-            && !self.sbi_timer_armed
-            && self.stimecmp == u64::MAX
-            && self.mtvec == 0
-            && (self.mie & MIE_MTIE) == 0
-            && hw_irq.mtip
+        if (((self.menvcfg & MENVCFG_STCE) != 0 || self.sbi_timer_armed)
+            && clint_mtime >= self.stimecmp)
+            || (enable_sbi
+                && !self.sbi_timer_armed
+                && self.stimecmp == u64::MAX
+                && self.mtvec == 0
+                && (self.mie & MIE_MTIE) == 0
+                && hw_irq.mtip)
         {
             mip |= MIE_STIE;
         }
@@ -378,6 +376,7 @@ impl CsrFile {
     }
 
     /// Reads a CSR under architectural privilege & counter-enable checks.
+    #[allow(clippy::too_many_arguments)]
     pub fn read_checked(
         &self,
         csr: u16,
@@ -425,11 +424,11 @@ impl CsrFile {
             }
             CSR_SATP => {
                 let mode = val >> SATP_MODE_SHIFT;
-                if mode == SATP_MODE_BARE || mode == SATP_MODE_SV39 || mode == SATP_MODE_SV48 {
-                    if self.satp != val {
-                        self.satp = val;
-                        satp_changed = true;
-                    }
+                if (mode == SATP_MODE_BARE || mode == SATP_MODE_SV39 || mode == SATP_MODE_SV48)
+                    && self.satp != val
+                {
+                    self.satp = val;
+                    satp_changed = true;
                 }
             }
 

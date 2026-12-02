@@ -317,10 +317,10 @@ impl TypeChecker {
         Ok(())
     }
 
-    fn resolve_struct_layout<'a>(
+    fn resolve_struct_layout(
         &mut self,
         name: &str,
-        raw_map: &HashMap<String, &'a StructDef>,
+        raw_map: &HashMap<String, &StructDef>,
         visiting: &mut HashSet<String>,
     ) -> Result<StructLayout, CompileError> {
         if let Some(existing) = self.info.structs.get(name) {
@@ -381,11 +381,11 @@ impl TypeChecker {
         Ok(layout)
     }
 
-    fn resolve_field_type_metrics<'a>(
+    fn resolve_field_type_metrics(
         &mut self,
         ty: &SysType,
         span: Span,
-        raw_map: &HashMap<String, &'a StructDef>,
+        raw_map: &HashMap<String, &StructDef>,
         visiting: &mut HashSet<String>,
     ) -> Result<(usize, usize), CompileError> {
         match ty {

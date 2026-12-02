@@ -162,23 +162,12 @@ impl Default for BranchPredictorConfig {
     }
 }
 
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone, Copy, Default)]
 struct BtbEntry {
     valid: bool,
     tag: u64,
     target: u64,
     lru_tick: u64,
-}
-
-impl Default for BtbEntry {
-    fn default() -> Self {
-        Self {
-            valid: false,
-            tag: 0,
-            target: 0,
-            lru_tick: 0,
-        }
-    }
 }
 
 /// Set-associative LRU Branch Target Buffer.
@@ -840,7 +829,7 @@ mod tests {
         //      Choice table picks Global for `C_k` and Local for `A_m`!
         let mut lfsr: u32 = 0xACE1;
         let next_rand = |state: &mut u32| -> bool {
-            let bit = ((*state >> 0) ^ (*state >> 2) ^ (*state >> 3) ^ (*state >> 5)) & 1;
+            let bit = (*state ^ (*state >> 2) ^ (*state >> 3) ^ (*state >> 5)) & 1;
             *state = (*state >> 1) | (bit << 15);
             (*state & 1) != 0
         };

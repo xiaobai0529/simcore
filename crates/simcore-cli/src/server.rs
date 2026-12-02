@@ -170,10 +170,8 @@ pub fn run_studio_server_blocking(bind_addr: &str, initial_lab: Option<&str>) ->
     println!("========================================================================");
 
     let shared_session = Arc::new(Mutex::new(session));
-    for incoming in listener.incoming() {
-        if let Ok(stream) = incoming {
-            handle_client_stream(stream, &shared_session);
-        }
+    for stream in listener.incoming().flatten() {
+        handle_client_stream(stream, &shared_session);
     }
     Ok(())
 }

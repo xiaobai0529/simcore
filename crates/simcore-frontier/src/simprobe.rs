@@ -416,8 +416,7 @@ impl Log2LatencyHistogram {
         };
 
         let max_bucket = self.buckets[lo_b..=hi_b].iter().copied().max().unwrap_or(1);
-        for b in lo_b..=hi_b {
-            let cnt = self.buckets[b];
+        for (b, &cnt) in self.buckets.iter().enumerate().take(hi_b + 1).skip(lo_b) {
             let filled = if cnt == 0 {
                 0
             } else {
@@ -707,7 +706,7 @@ mod tests {
                 pc_idx: MAX_PROBE_STACK
             })
         );
-        let too_long = vec![ProbeOp::Const(1), ProbeOp::MapInc].repeat(MAX_PROBE_INSNS);
+        let too_long = [ProbeOp::Const(1), ProbeOp::MapInc].repeat(MAX_PROBE_INSNS);
         assert!(matches!(
             verify_bytecode(&too_long),
             Err(ProbeVerifyError::ProgramTooLong { .. })
@@ -803,12 +802,12 @@ mod tests {
         let latencies = [5u64, 6, 7, 6, 12, 14, 9, 130, 140]; // Bimodal fast path + slow page fault tail!
         let mut cycle = 1000u64;
         for &lat in &latencies {
-            let mut enter_ctx = ProbeContext {
+            let enter_ctx = ProbeContext {
                 cycle,
                 arg: 8,
                 ..ProbeContext::default()
             };
-            vm.on_trap(&mut enter_ctx);
+            vm.on_trap(&enter_ctx);
 
             cycle += lat;
             let exit_ctx = ProbeContext {

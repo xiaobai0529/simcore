@@ -377,9 +377,12 @@ pub fn parse_fdt_header(dtb: &[u8]) -> Result<FdtHeader, String> {
     Ok(header)
 }
 
+/// Parsed FDT header, discovered node paths, and `(node_path, property_name)` pairs.
+pub type FdtValidationResult = (FdtHeader, Vec<String>, Vec<(String, String)>);
+
 /// Walks and validates the entire FDT v17 structure block and strings block,
 /// returning `(header, discovered_node_paths, discovered_properties)`.
-pub fn validate_fdt(dtb: &[u8]) -> Result<(FdtHeader, Vec<String>, Vec<(String, String)>), String> {
+pub fn validate_fdt(dtb: &[u8]) -> Result<FdtValidationResult, String> {
     let hdr = parse_fdt_header(dtb)?;
     let struct_start = hdr.off_dt_struct as usize;
     let struct_end = struct_start

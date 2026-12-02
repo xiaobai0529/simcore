@@ -251,7 +251,7 @@ impl PmpUnit {
         for i in 0..8 {
             if !self.entry_locked(i) {
                 let shift = i * 8;
-                let byte = ((val >> shift) & 0x9F) as u64; // bits 5..6 are WIRI (0)
+                let byte = (val >> shift) & 0x9F; // bits 5..6 are WIRI (0)
                 next = (next & !(0xFFu64 << shift)) | (byte << shift);
             }
         }
@@ -264,7 +264,7 @@ impl PmpUnit {
         for i in 8..16 {
             if !self.entry_locked(i) {
                 let shift = (i - 8) * 8;
-                let byte = ((val >> shift) & 0x9F) as u64;
+                let byte = (val >> shift) & 0x9F;
                 next = (next & !(0xFFu64 << shift)) | (byte << shift);
             }
         }

@@ -344,6 +344,7 @@ mod tests {
     }
 
     /// Helper to program a 3-descriptor Split Virtqueue request into DRAM via SystemBus.
+    #[allow(clippy::too_many_arguments)]
     fn submit_virtio_req(
         bus: &mut SystemBus,
         q_base: u64,
@@ -1251,7 +1252,7 @@ mod tests {
         // Entry 1 = TOR | R | X (`(1 << 3) | 0x05 = 0x0D`) up to 0x8000_2000 >> 2
         pmpaddr[0] = 0x8000_1000 >> 2;
         pmpaddr[1] = 0x8000_2000 >> 2;
-        let pmpcfg0_tor = ((0x0Du64) << 8) | 0x00;
+        let pmpcfg0_tor = 0x0Du64 << 8;
         assert!(check_pmp_access(
             pmpcfg0_tor,
             0,

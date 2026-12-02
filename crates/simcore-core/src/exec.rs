@@ -642,6 +642,7 @@ fn is_sv39_active(eff_priv: PrivMode, satp: u64) -> bool {
 }
 
 #[inline]
+#[allow(clippy::too_many_arguments)]
 fn populate_soft_tlb(
     paddr: u64,
     vaddr: u64,
@@ -2338,7 +2339,7 @@ pub fn step_hart_once(
             Instr::Divu { rd, rs1, rs2 } => {
                 let a = harts[hart_id].read_gpr(rs1);
                 let b = harts[hart_id].read_gpr(rs2);
-                let res = if b == 0 { u64::MAX } else { a / b };
+                let res = a.checked_div(b).unwrap_or(u64::MAX);
                 harts[hart_id].write_gpr(rd, res);
             }
             Instr::Rem { rd, rs1, rs2 } => {
@@ -2379,11 +2380,7 @@ pub fn step_hart_once(
             Instr::Divuw { rd, rs1, rs2 } => {
                 let a = harts[hart_id].read_gpr(rs1) as u32;
                 let b = harts[hart_id].read_gpr(rs2) as u32;
-                let res = if b == 0 {
-                    u64::MAX
-                } else {
-                    ((a / b) as i32 as i64) as u64
-                };
+                let res = a.checked_div(b).map_or(u64::MAX, |q| (q as i32 as i64) as u64);
                 harts[hart_id].write_gpr(rd, res);
             }
             Instr::Remw { rd, rs1, rs2 } => {

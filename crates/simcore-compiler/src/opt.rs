@@ -1684,14 +1684,14 @@ fn is_scratch_dead_from(lines: &[String], start_idx: usize, reg: &str, depth: u8
                     return true;
                 }
                 return find_label_index(lines, target)
-                    .map_or(false, |t_idx| is_scratch_dead_from(lines, t_idx + 1, reg, depth + 1));
+                    .is_some_and(|t_idx| is_scratch_dead_from(lines, t_idx + 1, reg, depth + 1));
             }
             "beq" | "bne" | "blt" | "bge" | "bltu" | "bgeu" => {
                 if ops.first().copied() == Some(reg) || ops.get(1).copied() == Some(reg) {
                     return false;
                 }
                 if let Some(target) = ops.get(2).copied() {
-                    let target_dead = find_label_index(lines, target).map_or(false, |t_idx| {
+                    let target_dead = find_label_index(lines, target).is_some_and(|t_idx| {
                         is_scratch_dead_from(lines, t_idx + 1, reg, depth + 1)
                     });
                     if !target_dead {

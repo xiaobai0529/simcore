@@ -637,9 +637,9 @@ impl Machine {
         let start_cycles = self.cycles;
         let start_instret = self.total_instret;
         let num_harts = self.harts.len();
+        type BurstTail = (usize, u64, u64, PrivMode, DecodedInstr, Option<(u64, bool)>);
         let mut last_trace: Option<StepTrace> = None;
-        let mut last_burst: Option<(usize, u64, u64, PrivMode, DecodedInstr, Option<(u64, bool)>)> =
-            None;
+        let mut last_burst: Option<BurstTail> = None;
 
         let mut cycles_done = 0u64;
         while cycles_done < max_cycles {
@@ -772,7 +772,7 @@ impl Machine {
                     priv_mode,
                     decoded: Some(dec),
                     mem_paddr: mem.map(|(pa, _)| pa),
-                    mem_is_write: mem.map_or(false, |(_, w)| w),
+                    mem_is_write: mem.is_some_and(|(_, w)| w),
                     trap: None,
                     is_call,
                     is_ret,
@@ -879,10 +879,11 @@ impl Machine {
         let mut lines = Vec::with_capacity(count);
         for _ in 0..count {
             // Ensure `aligned_center` is never skipped by a preceding mis-phased 4-byte decode
-            if cur_pc > aligned_center && cur_pc.wrapping_sub(aligned_center) == 2 {
-                if lines.last().map_or(true, |l: &DisasmLine| l.pc != aligned_center) {
-                    cur_pc = aligned_center;
-                }
+            if cur_pc > aligned_center
+                && cur_pc.wrapping_sub(aligned_center) == 2
+                && lines.last().map_or(true, |l: &DisasmLine| l.pc != aligned_center)
+            {
+                cur_pc = aligned_center;
             }
 
             let paddr_opt = peek_translate_vaddr(&self.bus.dram, cur_pc, satp, priv_mode);

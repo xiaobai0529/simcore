@@ -1,8 +1,9 @@
 [package]
 name = "simcore-compiler"
-version = "0.1.0"
-edition = "2021"
-license = "MulanPSL-2.0 OR Apache-2.0"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
 description = "SysC: Self-contained optimizing Systems C-Subset to RV64IMAC / RVA23 (Zba/Zbb/Zbs/Zicond) cross-compiler for SimCore OS simulator"
 
 [dependencies]

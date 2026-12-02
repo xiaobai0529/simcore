@@ -546,7 +546,7 @@ impl SystemBus {
             return word.to_le_bytes()[(off & 3) as usize];
         }
         if let Some(off) = Self::in_region(paddr, 1, VIRTIO0_BASE, VIRTIO0_SIZE) {
-            if off >= VIRTIO_MMIO_CONFIG && off < VIRTIO_MMIO_CONFIG + 8 {
+            if (VIRTIO_MMIO_CONFIG..VIRTIO_MMIO_CONFIG + 8).contains(&off) {
                 return self.virtio_blk.read_config_byte(off - VIRTIO_MMIO_CONFIG);
             }
             let word = self.virtio_blk.peek_u32(off & !3);

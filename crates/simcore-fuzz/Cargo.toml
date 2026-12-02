@@ -1,8 +1,9 @@
 [package]
 name = "simcore-fuzz"
-version = "0.1.0"
-edition = "2021"
-license = "MulanPSL-2.0 OR Apache-2.0"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
 description = "RISCV-DV-inspired constrained-random differential fuzzer for SimCore"
 
 [dependencies]

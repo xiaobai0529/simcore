@@ -302,7 +302,7 @@ mod integration_tests {
                 .collect();
 
             for _iter in 0..20 {
-                for hart in 0..4usize {
+                for (hart, core) in cores.iter_mut().enumerate().take(4usize) {
                     let addr = 0x8001_0000 + (hart as u64) * stride_bytes;
                     let ld_ev = mesi.access(hart, addr, false);
                     let st_ev = mesi.access(hart, addr, true);
@@ -310,9 +310,9 @@ mod integration_tests {
                     let ld_extra = ld_ev.latency_cycles.saturating_sub(1);
                     let st_extra = st_ev.latency_cycles.saturating_sub(1);
 
-                    cores[hart].retire_trace(TraceInstr::load(0x1000, Some(5), Some(10), ld_extra));
-                    cores[hart].retire_trace(TraceInstr::alu(0x1004, Some(5), Some(5), None));
-                    cores[hart].retire_trace(TraceInstr::store(
+                    core.retire_trace(TraceInstr::load(0x1000, Some(5), Some(10), ld_extra));
+                    core.retire_trace(TraceInstr::alu(0x1004, Some(5), Some(5), None));
+                    core.retire_trace(TraceInstr::store(
                         0x1008,
                         Some(10),
                         Some(5),

@@ -572,8 +572,8 @@ fn cmd_lab(args: &[String]) -> Result<(), String> {
         println!("SimCore Built-in 11-Stage Progressive OS, Architecture, RVA23 & Compiler Labs:");
         println!("------------------------------------------------------------------------------------------");
         println!(
-            " {:<3} {:<26} {:<6} {:<8} {:<22} {}",
-            "#", "LAB ID", "HARTS", "LANG", "CATEGORY", "TITLE"
+            " {:<3} {:<26} {:<6} {:<8} {:<22} TITLE",
+            "#", "LAB ID", "HARTS", "LANG", "CATEGORY"
         );
         println!("------------------------------------------------------------------------------------------");
         for lab in all_builtin_labs() {

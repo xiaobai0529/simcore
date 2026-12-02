@@ -658,12 +658,10 @@ impl OooCoreSim {
                     self.next_fetch_floor = writeback_cycle + penalty - 1;
                 }
             }
-            OpClass::FenceFlush => {
-                if self.config.branch_mispred_penalty > 0 {
-                    let penalty = self.config.branch_mispred_penalty as u64;
-                    self.stats.control_flush_cycles += penalty;
-                    self.next_fetch_floor = writeback_cycle + penalty - 1;
-                }
+            OpClass::FenceFlush if self.config.branch_mispred_penalty > 0 => {
+                let penalty = self.config.branch_mispred_penalty as u64;
+                self.stats.control_flush_cycles += penalty;
+                self.next_fetch_floor = writeback_cycle + penalty - 1;
             }
             _ => {}
         }
