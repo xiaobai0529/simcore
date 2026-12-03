@@ -622,6 +622,15 @@ pub fn parse_elf64(bytes: &[u8]) -> Result<LoadedElf, ElfError> {
         }
         let phoff = usize::try_from(e_phoff)
             .map_err(|_| ElfError::CorruptSegment("e_phoff overflows usize".to_string()))?;
+        let ph_table_size = e_phnum
+            .checked_mul(e_phentsize)
+            .ok_or_else(|| ElfError::CorruptSegment("program header table size overflow".into()))?;
+        if phoff
+            .checked_add(ph_table_size)
+            .map_or(true, |end| end > bytes.len())
+        {
+            return Err(ElfError::Truncated("program header table"));
+        }
 
         for i in 0..e_phnum {
             let off = i
@@ -686,6 +695,15 @@ pub fn parse_elf64(bytes: &[u8]) -> Result<LoadedElf, ElfError> {
         }
         let shoff = usize::try_from(e_shoff)
             .map_err(|_| ElfError::CorruptSection("e_shoff overflows usize".into()))?;
+        let sh_table_size = e_shnum
+            .checked_mul(e_shentsize)
+            .ok_or_else(|| ElfError::CorruptSection("section header table size overflow".into()))?;
+        if shoff
+            .checked_add(sh_table_size)
+            .map_or(true, |end| end > bytes.len())
+        {
+            return Err(ElfError::Truncated("section header table"));
+        }
 
         #[derive(Clone, Copy)]
         struct RawShdr {

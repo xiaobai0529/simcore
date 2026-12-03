@@ -20,6 +20,8 @@ use crate::elf::{build_elf64, flatten_segments, AsmSymbol, LoadSegment, PF_R, PF
 /// SimCore 裸机与操作系统内核默认物理加载基址（QEMU `virt` DRAM 起始地址 `0x8000_0000`）。
 pub const DEFAULT_BASE_ADDR: u64 = 0x8000_0000;
 
+const MAX_PADDING_BYTES: u64 = 64 * 1024 * 1024;
+
 /// 汇编器语法、操作数范围或符号重定位错误（精确到 1-based 行列号）。
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct AsmError {
@@ -455,8 +457,7 @@ fn lex_statements(source: &str) -> Result<Vec<RawStmt>, AsmError> {
             i += 1;
             col += 1;
             if i < len && bytes[i] != b'\n' && bytes[i] != b'\r' {
-                let ch_str = std::str::from_utf8(&bytes[i..]).unwrap_or("");
-                if let Some(ch) = ch_str.chars().next() {
+                if let Some(ch) = source[i..].chars().next() {
                     cur.push(ch);
                     i += ch.len_utf8();
                     col += 1;
@@ -480,11 +481,14 @@ fn lex_statements(source: &str) -> Result<Vec<RawStmt>, AsmError> {
             continue;
         }
 
-        let rest = std::str::from_utf8(&bytes[i..])
-            .map_err(|_| AsmError::new(line, col, "invalid UTF-8 sequence in assembly source"))?;
-        let ch = rest.chars().next().unwrap();
-        cur.push(ch);
-        i += ch.len_utf8();
+        if b < 0x80 {
+            cur.push(b as char);
+            i += 1;
+        } else {
+            let ch = source[i..].chars().next().unwrap();
+            cur.push(ch);
+            i += ch.len_utf8();
+        }
         col += 1;
     }
 
@@ -731,6 +735,16 @@ impl<'a, 'c> ExprParser<'a, 'c> {
         self.src[self.pos..].starts_with(pat)
     }
 
+    fn starts_with_reloc(&self, pat: &str) -> bool {
+        let Some(after) = self.src[self.pos..].strip_prefix(pat) else {
+            return false;
+        };
+        match after.chars().next() {
+            None | Some('(') => true,
+            Some(c) => c.is_whitespace(),
+        }
+    }
+
     fn parse_all(&mut self) -> Result<EvalVal, AsmError> {
         let v = self.parse_bitor()?;
         self.skip_ws();
@@ -886,9 +900,10 @@ impl<'a, 'c> ExprParser<'a, 'c> {
                     pcrel_hi_delta: None,
                 };
             } else if self.starts_with("%")
-                && !self.starts_with("%hi")
-                && !self.starts_with("%lo")
-                && !self.starts_with("%pcrel_")
+                && !self.starts_with_reloc("%hi")
+                && !self.starts_with_reloc("%lo")
+                && !self.starts_with_reloc("%pcrel_hi")
+                && !self.starts_with_reloc("%pcrel_lo")
             {
                 self.pos += 1;
                 let rhs = self.parse_unary()?;
@@ -985,7 +1000,7 @@ impl<'a, 'c> ExprParser<'a, 'c> {
 
         // Relocation modifiers: %hi(x), %lo(x), %pcrel_hi(x), %pcrel_lo(x)
         if ch == '%' {
-            if self.starts_with("%hi") {
+            if self.starts_with_reloc("%hi") {
                 self.pos += 3;
                 let v = self.parse_paren_inner()?.val;
                 let hi20 = (((v.wrapping_add(0x800) as i32 as u32) >> 12) & 0xFFFFF) as i64;
@@ -995,7 +1010,7 @@ impl<'a, 'c> ExprParser<'a, 'c> {
                     pcrel_hi_delta: None,
                 });
             }
-            if self.starts_with("%lo") {
+            if self.starts_with_reloc("%lo") {
                 self.pos += 3;
                 let v = self.parse_paren_inner()?.val;
                 let lo12 = (((v as i32) << 20) >> 20) as i64;
@@ -1005,7 +1020,7 @@ impl<'a, 'c> ExprParser<'a, 'c> {
                     pcrel_hi_delta: None,
                 });
             }
-            if self.starts_with("%pcrel_hi") {
+            if self.starts_with_reloc("%pcrel_hi") {
                 self.pos += 9;
                 let pc = self.ctx.current_pc.ok_or_else(|| {
                     AsmError::new(self.line, self.col, "%pcrel_hi requires instruction PC")
@@ -1019,7 +1034,7 @@ impl<'a, 'c> ExprParser<'a, 'c> {
                     pcrel_hi_delta: Some(delta),
                 });
             }
-            if self.starts_with("%pcrel_lo") {
+            if self.starts_with_reloc("%pcrel_lo") {
                 self.pos += 9;
                 let pc = self.ctx.current_pc.ok_or_else(|| {
                     AsmError::new(self.line, self.col, "%pcrel_lo requires instruction PC")
@@ -1084,11 +1099,10 @@ impl<'a, 'c> ExprParser<'a, 'c> {
                 }
             }
             let tok = &self.src[start..self.pos];
-            // Check directional numeric label `1b` / `1f` (not `0b...` binary or `0x...` hex!)
+            // Check directional numeric label `0b`/`1b` or `0f`/`1f` (not `0x...` hex literals).
+            // `digits.chars().all(|d| d.is_ascii_digit())` below already excludes `0b101b` etc.
             if !tok.starts_with("0x")
                 && !tok.starts_with("0X")
-                && !tok.starts_with("0b")
-                && !tok.starts_with("0B")
                 && (tok.ends_with('b')
                     || tok.ends_with('B')
                     || tok.ends_with('f')
@@ -1441,7 +1455,10 @@ fn parse_stmt_body(
                 if n < 0 {
                     return Err(AsmError::new(line, col, "alignment cannot be negative"));
                 }
-                let align_bytes = if head_lower == ".align" && n > 20 && (n as u64).is_power_of_two()
+                let align_bytes = if head_lower == ".align"
+                    && n > 20
+                    && (n as u64).is_power_of_two()
+                    && (n as u64) <= MAX_PADDING_BYTES
                 {
                     n as u64
                 } else if n <= 20 {
@@ -1450,7 +1467,7 @@ fn parse_stmt_body(
                     return Err(AsmError::new(
                         line,
                         col,
-                        format!("{head_lower} exponent out of range (0..=20): {n}"),
+                        format!("{head_lower} alignment out of valid range (0..=20 or power-of-two <= 64MiB): {n}"),
                     ));
                 };
                 let fill = if let Some(fexpr) = args.get(1) {
@@ -1470,11 +1487,11 @@ fn parse_stmt_body(
                     return Err(AsmError::new(line, col, ".balign requires byte alignment"));
                 }
                 let b = eval_const(&args[0])?;
-                if b <= 0 || !(b as u64).is_power_of_two() {
+                if b <= 0 || (b as u64) > MAX_PADDING_BYTES || !(b as u64).is_power_of_two() {
                     return Err(AsmError::new(
                         line,
                         col,
-                        format!(".balign value must be a positive power of two, got {b}"),
+                        format!(".balign value must be a power of two in 1..=64MiB, got {b}"),
                     ));
                 }
                 let fill = if let Some(fexpr) = args.get(1) {
@@ -3179,6 +3196,13 @@ fn assemble_impl(source: &str, base_addr: u64) -> Result<AssembledProgram, AsmEr
                     ));
                 }
                 let pad_len = target_local - old_off;
+                if pad_len > MAX_PADDING_BYTES {
+                    return Err(AsmError::new(
+                        raw.line,
+                        body_col,
+                        format!(".org padding exceeds maximum 64MiB ({pad_len} bytes)"),
+                    ));
+                }
                 if pad_len > 0 {
                     sec_touched[idx] = true;
                     placed_items.push(PlacedItem {

@@ -1,12 +1,12 @@
-//! `simcore-asm` — SimCore 双遍 RV64IMAC 汇编器、ELF64 工具链与七阶教学微内核实验库
+//! `simcore-asm` — SimCore 双遍 RV64IMAC + RVA23 汇编器、ELF64 工具链与内置教学微内核实验库
 //!
 //! 本 Crate 为 **SimCore** 全系统教学模拟器提供完整的零外部依赖汇编与可执行文件基础设施：
-//! 1. [`assembler`]：支持 RV64IMAC + Zicsr + Zifencei + Privileged 指令集、丰富伪指令（含任意 64 位 `li`、
+//! 1. [`assembler`]：支持 RV64IMAC + Zba/Zbb/Zbs/Zicond + Zicsr/Zifencei/Sstc/Privileged 指令集、丰富伪指令（含任意 64 位 `li`、
 //!    `la`、`call`、`tail`）、多节内存布局（`.text`/`.rodata`/`.data`/`.bss`）与 `%hi`/`%lo`/`%pcrel_hi`/`%pcrel_lo`
 //!    重定位的双遍汇编器。
 //! 2. [`elf`]：支持 `PT_LOAD` 程序头与 `.symtab`/`.strtab` 符号表生成的标准 RV64 ELF64 构建器 [`build_elf64`]
 //!    以及兼容外部 GCC/Clang/Rust 产物的 ELF64 加载器 [`parse_elf64`]。
-//! 3. [`labs`]：内嵌 `labs/lab1..lab7` 七阶递进式操作系统与微架构实验源码及评测规范 [`builtin_asm_labs`]。
+//! 3. [`labs`]：内嵌 `labs/lab1..lab7` 与 `labs/lab9..lab11` 十阶递进式操作系统与微架构汇编实验源码及评测规范 [`builtin_asm_labs`]。
 
 #![forbid(unsafe_code)]
 #![warn(missing_docs)]
@@ -1231,5 +1231,118 @@ mod tests {
                 lab.id
             );
         }
+    }
+
+    #[test]
+    fn test_numeric_label_zero_backward_and_forward() {
+        let src = r#"
+            .text
+        _start:
+            li   t0, 0b1010
+            li   t1, 0x1f
+            j    0f
+        0:
+            addi a0, a0, -1
+            bnez a0, 0b
+            j    0f
+            nop
+        0:
+            bnez t0, 0b
+            ret
+        "#;
+        let prog = assemble(src).unwrap();
+        let ops = decode_text_instrs(&prog);
+        assert_eq!(ops[0], Instr::Addi { rd: 5, rs1: 0, imm: 10 });
+        assert_eq!(ops[1], Instr::Addi { rd: 6, rs1: 0, imm: 31 });
+        // `j 0f` at +8 jumps forward to first `0:` at +12 -> offset = +4
+        assert_eq!(ops[2], Instr::Jal { rd: 0, offset: 4 });
+        // `bnez a0, 0b` at +16 jumps backward to first `0:` at +12 -> offset = -4
+        assert_eq!(ops[4], Instr::Bne { rs1: 10, rs2: 0, offset: -4 });
+        // `j 0f` at +20 jumps forward to second `0:` at +28 -> offset = +8
+        assert_eq!(ops[5], Instr::Jal { rd: 0, offset: 8 });
+        // `bnez t0, 0b` at +28 refers to the immediately preceding `0:` at +28 -> offset = 0
+        assert_eq!(ops[7], Instr::Bne { rs1: 5, rs2: 0, offset: 0 });
+    }
+
+    #[test]
+    fn test_elf64_rejects_truncated_shnum_and_corrupt_segment_ranges() {
+        let prog = assemble(".text\n_start:\n    nop\n").unwrap();
+
+        // 1. Minimal 64-byte header claiming e_shnum = 0xFFFF must fail before allocating
+        let mut trunc_sh = prog.elf_bytes[..64].to_vec();
+        trunc_sh[56..58].copy_from_slice(&0u16.to_le_bytes()); // e_phnum = 0
+        trunc_sh[60..62].copy_from_slice(&0xFFFFu16.to_le_bytes()); // e_shnum = 65535
+        assert_eq!(
+            parse_elf64(&trunc_sh),
+            Err(ElfError::Truncated("section header table"))
+        );
+
+        // 2. Truncated program header table
+        let mut trunc_ph = prog.elf_bytes[..64].to_vec();
+        trunc_ph[56..58].copy_from_slice(&4u16.to_le_bytes());
+        assert_eq!(
+            parse_elf64(&trunc_ph),
+            Err(ElfError::Truncated("program header table"))
+        );
+
+        // 3. PT_LOAD with p_filesz > p_memsz
+        let mut bad_memsz = prog.elf_bytes.clone();
+        // phdr[0] starts at offset 64; p_filesz at +32, p_memsz at +40
+        bad_memsz[64 + 32..64 + 40].copy_from_slice(&128u64.to_le_bytes());
+        bad_memsz[64 + 40..64 + 48].copy_from_slice(&16u64.to_le_bytes());
+        assert!(matches!(
+            parse_elf64(&bad_memsz),
+            Err(ElfError::CorruptSegment(_))
+        ));
+
+        // 4. Corrupt .symtab sh_link pointing outside section header table
+        let mut bad_link = prog.elf_bytes.clone();
+        let e_shoff = u64::from_le_bytes(bad_link[40..48].try_into().unwrap()) as usize;
+        let e_shnum = u16::from_le_bytes(bad_link[60..62].try_into().unwrap()) as usize;
+        for i in 0..e_shnum {
+            let sh = e_shoff + i * 64;
+            let sh_type = u32::from_le_bytes(bad_link[sh + 4..sh + 8].try_into().unwrap());
+            if sh_type == 2 {
+                // Corrupt sh_link (+40) to 99
+                bad_link[sh + 40..sh + 44].copy_from_slice(&99u32.to_le_bytes());
+            }
+        }
+        assert!(matches!(
+            parse_elf64(&bad_link),
+            Err(ElfError::CorruptSection(_))
+        ));
+    }
+
+    #[test]
+    fn test_assembler_bounds_large_balign_org_and_invalid_reloc_prefix() {
+        let err_balign = assemble(".text\n  .balign 0x10000000\n").unwrap_err();
+        assert!(err_balign.message.contains("64MiB"));
+
+        let err_align = assemble(".text\n  .align 0x10000000\n").unwrap_err();
+        assert!(err_align.message.contains("64MiB"));
+
+        let err_org = assemble(".text\n  .org 0x10000000\n").unwrap_err();
+        assert!(err_org.message.contains("64MiB"));
+
+        let err_reloc = assemble(".text\n  lui a0, %high(0x10000)\n").unwrap_err();
+        assert!(err_reloc.message.contains("unknown relocation modifier"));
+    }
+
+    #[test]
+    fn test_lexer_utf8_comments_and_strings_multibyte() {
+        let src = r#"
+            # 多字节 UTF-8 行注释：系统启动 (𝄞)
+            /* 块注释包含中文与符号 αβγ */
+            .text
+        _start:
+            la a0, greeting # 行尾注释
+            ebreak
+            .rodata
+        greeting:
+            .asciz "你好 SimCore \"RV64\"!"
+        "#;
+        let prog = assemble(src).unwrap();
+        let ro = prog.segments.iter().find(|s| !s.is_exec()).unwrap();
+        assert_eq!(&ro.data, "你好 SimCore \"RV64\"!\0".as_bytes());
     }
 }

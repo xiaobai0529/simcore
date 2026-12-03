@@ -1,7 +1,7 @@
-//! 内置九阶操作系统与计算机体系结构汇编教学实验目录模块 / Built-in OS & Architecture Labs Catalog
+//! 内置十阶 RISC-V 汇编教学实验目录模块 / Built-in OS & Architecture Labs Catalog
 //!
 //! 将仓库 `labs/lab1_hello_uart` 至 `labs/lab7_branch_locality` 以及高阶扩展实验 `labs/lab9_rva23_sstc`、
-//! `labs/lab10_cow_demand_paging` 的全部教学微内核汇编源码（`kernel.S`）及自动评测元数据在编译期嵌入二进制中，
+//! `labs/lab10_cow_demand_paging`、`labs/lab11_sv48_virtio_rng` 的教学微内核汇编源码（`kernel.S`）与评测元数据在编译期嵌入二进制中，
 //! 供 `simcore-cli`（`simcore lab`、`simcore serve` `/api/labs`）在任意工作目录下零外部文件依赖直接加载与自动评分。
 
 use crate::assembler::{assemble, AsmError, AssembledProgram};
@@ -11,7 +11,7 @@ use crate::assembler::{assemble, AsmError, AssembledProgram};
 pub struct LabSpec {
     /// 实验唯一标识符（与 `labs/<id>/` 目录名一致）
     pub id: &'static str,
-    /// 实验序号（`1..=7`, `9`, `10`；第 8 阶为 SysC 高级语言实验 `lab8_sysc_shell`）
+    /// 实验序号（`1..=7`, `9..=11`；第 8 阶为 SysC 高级语言实验 `lab8_sysc_shell`）
     pub number: u8,
     /// 实验展示标题
     pub title: &'static str,
@@ -38,7 +38,7 @@ impl LabSpec {
     }
 }
 
-/// 返回按课程进阶顺序排列的全部 9 个内置 RISC-V 操作系统与体系结构汇编教学实验（`lab1..lab7, lab9, lab10`）。
+/// 返回按课程进阶顺序排列的全部 10 个内置 RISC-V 操作系统与体系结构汇编教学实验（`lab1..lab7, lab9..lab11`）。
 pub fn builtin_asm_labs() -> Vec<LabSpec> {
     vec![
         LabSpec {
