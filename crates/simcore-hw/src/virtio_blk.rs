@@ -515,10 +515,10 @@ impl VirtioBlk {
             let base = (self.queue_pfn as u64).checked_mul(self.guest_page_size as u64)?;
             let qnum = self.queue_num as u64;
             let desc = base;
-            let avail = desc + 16 * qnum;
+            let avail = desc.checked_add(16 * qnum)?;
             let align = (self.queue_align as u64).max(4);
-            let used_unaligned = avail + 6 + 2 * qnum;
-            let used = (used_unaligned + align - 1) & !(align - 1);
+            let used_unaligned = avail.checked_add(6 + 2 * qnum)?;
+            let used = (used_unaligned.checked_add(align - 1)? / align).checked_mul(align)?;
             Some((desc, avail, used))
         } else {
             None
@@ -611,21 +611,26 @@ impl VirtioBlk {
 
             // Collect chained descriptors (guarded against cycles)
             let mut chain = Vec::with_capacity(4);
+            let mut visited = [false; VIRTIO_QUEUE_NUM_MAX as usize];
             let mut curr = head_idx;
-            let mut valid_chain = true;
+            let mut valid_chain = false;
             for _ in 0..qsize {
+                let idx = curr as usize;
+                if visited[idx] {
+                    break;
+                }
+                visited[idx] = true;
                 let Some(d) = Self::read_desc(dram, desc_base, curr) else {
-                    valid_chain = false;
                     break;
                 };
                 let has_next = (d.flags & VIRTQ_DESC_F_NEXT) != 0;
                 let next_idx = d.next;
                 chain.push(d);
                 if !has_next {
+                    valid_chain = true;
                     break;
                 }
                 if next_idx >= qsize {
-                    valid_chain = false;
                     break;
                 }
                 curr = next_idx;
@@ -690,6 +695,10 @@ impl VirtioBlk {
                     VIRTIO_BLK_T_OUT => {
                         for d in data_descs {
                             let len = d.len as usize;
+                            if (d.flags & VIRTQ_DESC_F_WRITE) != 0 {
+                                status_code = VIRTIO_BLK_S_IOERR;
+                                break;
+                            }
                             let Some(disk_off) = disk_offset_opt else {
                                 status_code = VIRTIO_BLK_S_IOERR;
                                 break;
@@ -739,11 +748,13 @@ impl VirtioBlk {
             if let Ok(used_idx) = dram.read16(used_off + 2) {
                 let used_slot = (used_idx % qsize) as usize;
                 let elem_off = used_off + 4 + used_slot * 8;
-                let _ = dram.write32(elem_off, head_idx as u32);
-                let _ = dram.write32(elem_off + 4, written_bytes);
-                let _ = dram.write16(used_off + 2, used_idx.wrapping_add(1));
-                completed_any = true;
-                self.processed_count += 1;
+                if dram.write32(elem_off, head_idx as u32).is_ok()
+                    && dram.write32(elem_off + 4, written_bytes).is_ok()
+                    && dram.write16(used_off + 2, used_idx.wrapping_add(1)).is_ok()
+                {
+                    completed_any = true;
+                    self.processed_count += 1;
+                }
             }
         }
 

@@ -1672,4 +1672,308 @@ mod tests {
             "DTB missing full RVA23/B/Zicond/Sstc riscv,isa string"
         );
     }
+
+    #[test]
+    fn test_virtio_blk_and_rng_reject_cyclic_descriptor_chains() {
+        let initial_disk = vec![0xAAu8; 4 * SECTOR_SIZE];
+        let mut bus = SystemBus::with_dram_and_disk(1024 * 1024, initial_disk);
+
+        // Configure VirtIO-Blk queue 0
+        let q_base = DRAM_BASE + 0x10_000;
+        let desc_table = q_base;
+        let avail_ring = q_base + 0x1000;
+        let used_ring = q_base + 0x2000;
+
+        bus.write_u32(
+            VIRTIO0_BASE + VIRTIO_MMIO_STATUS,
+            VIRTIO_STATUS_ACKNOWLEDGE
+                | VIRTIO_STATUS_DRIVER
+                | VIRTIO_STATUS_FEATURES_OK
+                | VIRTIO_STATUS_DRIVER_OK,
+        )
+        .unwrap();
+        bus.write_u32(VIRTIO0_BASE + VIRTIO_MMIO_QUEUE_SEL, 0)
+            .unwrap();
+        bus.write_u32(VIRTIO0_BASE + VIRTIO_MMIO_QUEUE_NUM, 8)
+            .unwrap();
+        bus.write_u32(VIRTIO0_BASE + VIRTIO_MMIO_QUEUE_DESC_LOW, desc_table as u32)
+            .unwrap();
+        bus.write_u32(
+            VIRTIO0_BASE + VIRTIO_MMIO_QUEUE_DESC_HIGH,
+            (desc_table >> 32) as u32,
+        )
+        .unwrap();
+        bus.write_u32(
+            VIRTIO0_BASE + VIRTIO_MMIO_QUEUE_DRIVER_LOW,
+            avail_ring as u32,
+        )
+        .unwrap();
+        bus.write_u32(
+            VIRTIO0_BASE + VIRTIO_MMIO_QUEUE_DRIVER_HIGH,
+            (avail_ring >> 32) as u32,
+        )
+        .unwrap();
+        bus.write_u32(VIRTIO0_BASE + VIRTIO_MMIO_QUEUE_DEVICE_LOW, used_ring as u32)
+            .unwrap();
+        bus.write_u32(
+            VIRTIO0_BASE + VIRTIO_MMIO_QUEUE_DEVICE_HIGH,
+            (used_ring >> 32) as u32,
+        )
+        .unwrap();
+        bus.write_u32(VIRTIO0_BASE + VIRTIO_MMIO_QUEUE_READY, 1)
+            .unwrap();
+
+        // 1. 2-node descriptor cycle (0 -> 1 -> 0) must be rejected without Used Ring update
+        let cyc0 = VirtqDesc {
+            addr: DRAM_BASE + 0x20_000,
+            len: 16,
+            flags: VIRTQ_DESC_F_NEXT,
+            next: 1,
+        };
+        let cyc1 = VirtqDesc {
+            addr: DRAM_BASE + 0x21_000,
+            len: 1,
+            flags: VIRTQ_DESC_F_WRITE | VIRTQ_DESC_F_NEXT,
+            next: 0,
+        };
+        let desc_off = (desc_table - DRAM_BASE) as usize;
+        bus.dram.load_image(desc_off, &cyc0.to_le_bytes()).unwrap();
+        bus.dram
+            .load_image(desc_off + 16, &cyc1.to_le_bytes())
+            .unwrap();
+
+        bus.write_u16(avail_ring + 4, 0).unwrap();
+        bus.write_u16(avail_ring + 2, 1).unwrap();
+        bus.write_u32(VIRTIO0_BASE + VIRTIO_MMIO_QUEUE_NOTIFY, 0)
+            .unwrap();
+
+        assert_eq!(bus.virtio_blk.requests_processed(), 0);
+        assert_eq!(bus.read_u16(used_ring + 2, BusAccessKind::Load).unwrap(), 0);
+        assert!(!bus.virtio_blk.has_interrupt());
+
+        // 2. VIRTIO_BLK_T_OUT with VIRTQ_DESC_F_WRITE on data buffer must fail with IOERR
+        let write_buf = DRAM_BASE + 0x30_000;
+        let status_addr = DRAM_BASE + 0x31_000;
+        let hdr_paddr = q_base + 0x3000;
+        bus.dram
+            .load_image((write_buf - DRAM_BASE) as usize, &[0x5Au8; SECTOR_SIZE])
+            .unwrap();
+        let hdr = VirtioBlkReqHeader {
+            req_type: VIRTIO_BLK_T_OUT,
+            reserved: 0,
+            sector: 1,
+        };
+        bus.dram
+            .load_image((hdr_paddr - DRAM_BASE) as usize, &hdr.to_le_bytes())
+            .unwrap();
+
+        let d0 = VirtqDesc {
+            addr: hdr_paddr,
+            len: 16,
+            flags: VIRTQ_DESC_F_NEXT,
+            next: 1,
+        };
+        let d1 = VirtqDesc {
+            addr: write_buf,
+            len: SECTOR_SIZE as u32,
+            flags: VIRTQ_DESC_F_NEXT | VIRTQ_DESC_F_WRITE,
+            next: 2,
+        };
+        let d2 = VirtqDesc {
+            addr: status_addr,
+            len: 1,
+            flags: VIRTQ_DESC_F_WRITE,
+            next: 0,
+        };
+        bus.dram.load_image(desc_off, &d0.to_le_bytes()).unwrap();
+        bus.dram
+            .load_image(desc_off + 16, &d1.to_le_bytes())
+            .unwrap();
+        bus.dram
+            .load_image(desc_off + 32, &d2.to_le_bytes())
+            .unwrap();
+        bus.write_u8(status_addr, 0xFF).unwrap();
+        bus.write_u16(avail_ring + 6, 0).unwrap();
+        bus.write_u16(avail_ring + 2, 2).unwrap();
+        bus.write_u32(VIRTIO0_BASE + VIRTIO_MMIO_QUEUE_NOTIFY, 0)
+            .unwrap();
+
+        assert_eq!(
+            bus.read_u8(status_addr, BusAccessKind::Load).unwrap(),
+            VIRTIO_BLK_S_IOERR
+        );
+        assert!(bus.virtio_blk.disk_slice()[SECTOR_SIZE..2 * SECTOR_SIZE]
+            .iter()
+            .all(|&b| b == 0xAA));
+
+        // 3. VirtIO-RNG self-loop descriptor (0 -> 0) must be rejected cleanly
+        let rng_q = DRAM_BASE + 0x40_000;
+        let rng_desc = rng_q;
+        let rng_avail = rng_q + 0x1000;
+        let rng_used = rng_q + 0x2000;
+        bus.write_u32(
+            VIRTIO1_BASE + VIRTIO_MMIO_STATUS,
+            VIRTIO_STATUS_ACKNOWLEDGE
+                | VIRTIO_STATUS_DRIVER
+                | VIRTIO_STATUS_FEATURES_OK
+                | VIRTIO_STATUS_DRIVER_OK,
+        )
+        .unwrap();
+        bus.write_u32(VIRTIO1_BASE + VIRTIO_MMIO_QUEUE_SEL, 0)
+            .unwrap();
+        bus.write_u32(VIRTIO1_BASE + VIRTIO_MMIO_QUEUE_NUM, 8)
+            .unwrap();
+        bus.write_u32(VIRTIO1_BASE + VIRTIO_MMIO_QUEUE_DESC_LOW, rng_desc as u32)
+            .unwrap();
+        bus.write_u32(
+            VIRTIO1_BASE + VIRTIO_MMIO_QUEUE_DESC_HIGH,
+            (rng_desc >> 32) as u32,
+        )
+        .unwrap();
+        bus.write_u32(
+            VIRTIO1_BASE + VIRTIO_MMIO_QUEUE_DRIVER_LOW,
+            rng_avail as u32,
+        )
+        .unwrap();
+        bus.write_u32(
+            VIRTIO1_BASE + VIRTIO_MMIO_QUEUE_DRIVER_HIGH,
+            (rng_avail >> 32) as u32,
+        )
+        .unwrap();
+        bus.write_u32(
+            VIRTIO1_BASE + VIRTIO_MMIO_QUEUE_DEVICE_LOW,
+            rng_used as u32,
+        )
+        .unwrap();
+        bus.write_u32(
+            VIRTIO1_BASE + VIRTIO_MMIO_QUEUE_DEVICE_HIGH,
+            (rng_used >> 32) as u32,
+        )
+        .unwrap();
+        bus.write_u32(VIRTIO1_BASE + VIRTIO_MMIO_QUEUE_READY, 1)
+            .unwrap();
+
+        let self_loop = VirtqDesc {
+            addr: DRAM_BASE + 0x50_000,
+            len: 32,
+            flags: VIRTQ_DESC_F_WRITE | VIRTQ_DESC_F_NEXT,
+            next: 0,
+        };
+        bus.dram
+            .load_image((rng_desc - DRAM_BASE) as usize, &self_loop.to_le_bytes())
+            .unwrap();
+        bus.write_u16(rng_avail + 4, 0).unwrap();
+        bus.write_u16(rng_avail + 2, 1).unwrap();
+        bus.write_u32(VIRTIO1_BASE + VIRTIO_MMIO_QUEUE_NOTIFY, 0)
+            .unwrap();
+
+        assert_eq!(bus.virtio_rng.requests_processed(), 0);
+        assert_eq!(bus.virtio_rng.bytes_generated(), 0);
+        assert!(!bus.virtio_rng.has_interrupt());
+    }
+
+    #[test]
+    fn test_goldfish_rtc_time_write_clears_stale_latch() {
+        let mut rtc = GoldfishRtc::new();
+        rtc.set_epoch_ns(0x0000_0001_0000_0000);
+
+        // Reading TIME_LOW latches high word = 1
+        assert_eq!(rtc.read_u32(RTC_TIME_LOW, 0), 0);
+        assert_eq!(rtc.read_u32(RTC_TIME_HIGH, 0), 1);
+
+        // Updating clock via TIME_HIGH + TIME_LOW must invalidate the previous latch
+        rtc.write_u32(RTC_TIME_HIGH, 5, 0);
+        rtc.write_u32(RTC_TIME_LOW, 0x1234_5678, 0);
+        assert_eq!(rtc.read_u32(RTC_TIME_HIGH, 0), 5);
+        assert_eq!(rtc.read_u32(RTC_TIME_LOW, 0), 0x1234_5678);
+
+        // set_epoch_ns must also invalidate the previous latch
+        rtc.set_epoch_ns(0x0000_0009_0000_0000);
+        assert_eq!(rtc.read_u32(RTC_TIME_HIGH, 0), 9);
+    }
+
+    #[test]
+    fn test_dtb_validator_rejects_misaligned_struct_and_overflow_prop() {
+        let dtb = build_virt_dtb(DRAM_BASE, DEFAULT_DRAM_SIZE as u64, "");
+
+        // 1. Misaligned off_dt_struct
+        let mut misaligned = dtb.clone();
+        let off = u32::from_be_bytes([misaligned[8], misaligned[9], misaligned[10], misaligned[11]]);
+        misaligned[8..12].copy_from_slice(&(off + 2).to_be_bytes());
+        assert!(validate_fdt(&misaligned).is_err());
+
+        // 2. version < last_comp_version
+        let mut bad_ver = dtb;
+        bad_ver[20..24].copy_from_slice(&15u32.to_be_bytes());
+        assert!(validate_fdt(&bad_ver).is_err());
+
+        // 3. FDT_PROP with u32::MAX payload length must cleanly error without arithmetic panic
+        let mut overflow_blob = vec![0u8; 88];
+        overflow_blob[0..4].copy_from_slice(&FDT_MAGIC.to_be_bytes());
+        overflow_blob[4..8].copy_from_slice(&88u32.to_be_bytes());
+        overflow_blob[8..12].copy_from_slice(&56u32.to_be_bytes()); // off_dt_struct
+        overflow_blob[12..16].copy_from_slice(&84u32.to_be_bytes()); // off_dt_strings
+        overflow_blob[16..20].copy_from_slice(&40u32.to_be_bytes()); // off_mem_rsvmap
+        overflow_blob[20..24].copy_from_slice(&FDT_VERSION.to_be_bytes());
+        overflow_blob[24..28].copy_from_slice(&FDT_LAST_COMP_VERSION.to_be_bytes());
+        overflow_blob[32..36].copy_from_slice(&4u32.to_be_bytes()); // size_dt_strings
+        overflow_blob[36..40].copy_from_slice(&28u32.to_be_bytes()); // size_dt_struct
+        overflow_blob[56..60].copy_from_slice(&FDT_BEGIN_NODE.to_be_bytes());
+        overflow_blob[64..68].copy_from_slice(&FDT_PROP.to_be_bytes());
+        overflow_blob[68..72].copy_from_slice(&u32::MAX.to_be_bytes());
+        overflow_blob[76..80].copy_from_slice(&FDT_END_NODE.to_be_bytes());
+        overflow_blob[80..84].copy_from_slice(&FDT_END.to_be_bytes());
+        overflow_blob[84..88].copy_from_slice(b"x\0\0\0");
+        assert!(validate_fdt(&overflow_blob).is_err());
+
+        // 4. FDT_PROP outside of any node must fail validation
+        let mut orphan_prop = vec![0u8; 76];
+        orphan_prop[0..4].copy_from_slice(&FDT_MAGIC.to_be_bytes());
+        orphan_prop[4..8].copy_from_slice(&76u32.to_be_bytes());
+        orphan_prop[8..12].copy_from_slice(&56u32.to_be_bytes());
+        orphan_prop[12..16].copy_from_slice(&72u32.to_be_bytes());
+        orphan_prop[16..20].copy_from_slice(&40u32.to_be_bytes());
+        orphan_prop[20..24].copy_from_slice(&FDT_VERSION.to_be_bytes());
+        orphan_prop[24..28].copy_from_slice(&FDT_LAST_COMP_VERSION.to_be_bytes());
+        orphan_prop[32..36].copy_from_slice(&4u32.to_be_bytes());
+        orphan_prop[36..40].copy_from_slice(&16u32.to_be_bytes());
+        orphan_prop[56..60].copy_from_slice(&FDT_PROP.to_be_bytes());
+        orphan_prop[68..72].copy_from_slice(&FDT_END.to_be_bytes());
+        orphan_prop[72..76].copy_from_slice(b"x\0\0\0");
+        assert!(validate_fdt(&orphan_prop).is_err());
+    }
+
+    #[test]
+    fn test_pmp_locked_tor_prev_addr_immutable_and_reserved_rw_denied() {
+        let mut pmp = PmpUnit::new();
+        pmp.write_pmpaddr(0, 0x8000_0000 >> 2);
+        pmp.write_pmpaddr(1, 0x8000_1000 >> 2);
+
+        // Lock entry 1 as TOR | R | W | L: both pmpaddr[0] and pmpaddr[1] must become immutable
+        let cfg1 = (PMP_L | (1 << 3) | PMP_R | PMP_W) as u64;
+        pmp.write_pmpcfg0(cfg1 << 8);
+
+        pmp.write_pmpaddr(0, 0x1234);
+        pmp.write_pmpaddr(1, 0x5678);
+        assert_eq!(pmp.pmpaddr[0], 0x8000_0000 >> 2);
+        assert_eq!(pmp.pmpaddr[1], 0x8000_1000 >> 2);
+
+        // Writing pmpcfg0=0 must not unlock entry 1
+        pmp.write_pmpcfg0(0);
+        assert!(pmp.entry_locked(1));
+
+        // Configure entry 2 with reserved R=0, W=1 covering [0x8000_2000, 0x8000_3000)
+        pmp.write_pmpaddr(2, (0x8000_2000 >> 2) | 0x1FF);
+        let cfg2 = (PMP_L | (3 << 3) | PMP_W) as u64;
+        pmp.write_pmpcfg0((cfg1 << 8) | (cfg2 << 16));
+
+        for priv_mode in [PRIV_MACHINE, 1u8] {
+            for kind in [BusAccessKind::Load, BusAccessKind::Store, BusAccessKind::Fetch] {
+                assert!(
+                    !pmp.check(0x8000_2000, 4, priv_mode, kind),
+                    "reserved R=0,W=1 entry must deny {kind:?} at priv {priv_mode}"
+                );
+            }
+        }
+    }
 }

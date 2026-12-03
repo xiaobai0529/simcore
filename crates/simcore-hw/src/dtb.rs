@@ -368,11 +368,32 @@ pub fn parse_fdt_header(dtb: &[u8]) -> Result<FdtHeader, String> {
             dtb.len()
         ));
     }
+    if header.version < header.last_comp_version {
+        return Err(format!(
+            "Invalid FDT version: {} < last_comp_version {}",
+            header.version, header.last_comp_version
+        ));
+    }
+    if header.off_mem_rsvmap < 40 || header.off_dt_struct < 40 || header.off_dt_strings < 40 {
+        return Err("FDT block offset overlaps 40-byte header".to_string());
+    }
+    if (header.off_dt_struct % 4) != 0 {
+        return Err(format!(
+            "FDT off_dt_struct (0x{:x}) is not 4-byte aligned",
+            header.off_dt_struct
+        ));
+    }
     if (header.off_mem_rsvmap % 8) != 0 {
         return Err(format!(
             "FDT off_mem_rsvmap (0x{:x}) is not 8-byte aligned",
             header.off_mem_rsvmap
         ));
+    }
+    let rsv_end = (header.off_mem_rsvmap as usize)
+        .checked_add(16)
+        .ok_or_else(|| "FDT mem_rsvmap offset overflow".to_string())?;
+    if rsv_end > dtb.len() {
+        return Err("FDT mem_rsvmap extends past totalsize".to_string());
     }
     Ok(header)
 }
@@ -411,14 +432,20 @@ pub fn validate_fdt(dtb: &[u8]) -> Result<FdtValidationResult, String> {
         pos += 4;
         match token {
             FDT_BEGIN_NODE => {
+                if stack.is_empty() && !paths.is_empty() {
+                    return Err("Multiple root nodes in FDT structure block".to_string());
+                }
                 let nul_rel = struct_buf[pos..]
                     .iter()
                     .position(|&b| b == 0)
                     .ok_or_else(|| "Unterminated node name in FDT_BEGIN_NODE".to_string())?;
                 let name = std::str::from_utf8(&struct_buf[pos..pos + nul_rel])
                     .map_err(|e| format!("Invalid UTF-8 node name: {e}"))?;
-                pos += nul_rel + 1;
-                pos = (pos + 3) & !3;
+                pos = pos
+                    .checked_add(nul_rel + 1)
+                    .and_then(|p| p.checked_add(3))
+                    .ok_or_else(|| "FDT_BEGIN_NODE offset overflow".to_string())?
+                    & !3;
 
                 let full_path = if stack.is_empty() {
                     "/".to_string()
@@ -436,10 +463,16 @@ pub fn validate_fdt(dtb: &[u8]) -> Result<FdtValidationResult, String> {
                 }
             }
             FDT_PROP => {
+                if stack.is_empty() {
+                    return Err("FDT_PROP outside of any node".to_string());
+                }
                 let len = read_be_u32(struct_buf, pos)? as usize;
                 let nameoff = read_be_u32(struct_buf, pos + 4)? as usize;
                 pos += 8;
-                if pos + len > struct_buf.len() {
+                let payload_end = pos
+                    .checked_add(len)
+                    .ok_or_else(|| "FDT_PROP length overflow".to_string())?;
+                if payload_end > struct_buf.len() {
                     return Err("FDT_PROP payload out of bounds".to_string());
                 }
                 if nameoff >= strings_buf.len() {
@@ -454,8 +487,10 @@ pub fn validate_fdt(dtb: &[u8]) -> Result<FdtValidationResult, String> {
                     .to_string();
                 let node_path = stack.last().cloned().unwrap_or_default();
                 props.push((node_path, prop_name));
-                pos += len;
-                pos = (pos + 3) & !3;
+                pos = payload_end
+                    .checked_add(3)
+                    .ok_or_else(|| "FDT_PROP alignment overflow".to_string())?
+                    & !3;
             }
             FDT_NOP => {}
             FDT_END => {

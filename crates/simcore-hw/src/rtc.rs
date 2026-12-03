@@ -86,6 +86,8 @@ impl GoldfishRtc {
     pub fn set_epoch_ns(&mut self, epoch_ns: u64) {
         self.epoch_ns = epoch_ns;
         self.initial_epoch_ns = epoch_ns;
+        self.time_high_latch = (epoch_ns >> 32) as u32;
+        self.has_latched_high = false;
     }
 
     /// Computes the deterministic 64-bit nanosecond timestamp at `mtime`.
@@ -169,6 +171,7 @@ impl GoldfishRtc {
                 let desired_ns = ((self.time_high_write as u64) << 32) | (val as u64);
                 self.epoch_ns =
                     desired_ns.wrapping_sub(mtime.wrapping_mul(NS_PER_MTIME_TICK));
+                self.has_latched_high = false;
                 self.poll_alarm(mtime);
             }
             RTC_TIME_HIGH => {
@@ -180,7 +183,7 @@ impl GoldfishRtc {
                 self.poll_alarm(mtime);
             }
             RTC_ALARM_HIGH => {
-                // Stage upper 32 bits only; live `alarm_ns` commits atomically upon `RTC_ALARM_LOW` write.
+                // Buffer upper 32 bits only; live `alarm_ns` commits atomically upon `RTC_ALARM_LOW` write.
                 self.alarm_high_staging = val;
             }
             RTC_IRQ_ENABLED => {
