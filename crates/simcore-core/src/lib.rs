@@ -2869,7 +2869,7 @@ mod tests {
     }
 
     // ========================================================================
-    // 11. Wave 4B: RVA22/RVA23 (`Zba`+`Zbb`+`Zicond`), `Sstc`, `PMP`, `RTC` & Fusion
+    // 11. RVA22/RVA23 (`Zba`+`Zbb`+`Zicond`), `Sstc`, `PMP`, `RTC` & Fusion
     // ========================================================================
 
     #[test]
@@ -3894,7 +3894,7 @@ mod tests {
     }
 
     // ========================================================================
-    // 12. Wave 5B: Ratified `Zbs` (8 Ops), 4-Level `Sv48` MMU & `VirtioRng`
+    // 12. Ratified `Zbs` (8 Ops), 4-Level `Sv48` MMU & `VirtioRng`
     // ========================================================================
 
     #[test]
@@ -4254,7 +4254,7 @@ mod tests {
     }
 
     #[test]
-    fn test_audit_mip_rmw_no_seip_latch_and_sbi_rfence_validation() {
+    fn test_mip_rmw_no_seip_latch_and_sbi_rfence_validation() {
         let mut m = Machine::new(MachineConfig::default().with_halt_on_ebreak(true));
 
         // 1. Trigger live PLIC `SEIP` via UART RX byte + `stimecmp = 0` (`Sstc` `STIP` high),
@@ -4321,5 +4321,338 @@ mod tests {
         assert_eq!(m.harts[0].csrs.mip_sw, MIE_SSIE);
         // `a0` returned `SBI_ERR_INVALID_PARAM` for out-of-bounds `hart_mask_base`!
         assert_eq!(m.harts[0].read_gpr(10), SBI_ERR_INVALID_PARAM as u64);
+    }
+
+    #[test]
+    fn test_goldfish_rtc_u64_max_alarm_burst_no_overflow() {
+        let code = assemble_words(&[
+            Instr::Addi {
+                rd: 10,
+                rs1: 0,
+                imm: 200,
+            },
+            Instr::Addi {
+                rd: 10,
+                rs1: 10,
+                imm: -1,
+            },
+            Instr::Bne {
+                rs1: 10,
+                rs2: 0,
+                offset: -4,
+            },
+            Instr::Ebreak,
+        ]);
+
+        let mut m_ref = Machine::new(
+            MachineConfig::default()
+                .with_decode_cache(false)
+                .with_halt_on_ebreak(true),
+        );
+        let mut m_dut = Machine::new(
+            MachineConfig::default()
+                .with_decode_cache(true)
+                .with_halt_on_ebreak(true),
+        );
+
+        for m in [&mut m_ref, &mut m_dut] {
+            m.load_flat_binary(DRAM_BASE, &code).unwrap();
+            m.bus
+                .write_u32(RTC_BASE + RTC_ALARM_HIGH, u32::MAX)
+                .unwrap();
+            m.bus
+                .write_u32(RTC_BASE + RTC_ALARM_LOW, u32::MAX)
+                .unwrap();
+            m.bus.write_u32(RTC_BASE + RTC_IRQ_ENABLED, 1).unwrap();
+            m.harts[0].csrs.mie = MIE_SEIE | simcore_isa::MIE_MEIE;
+            assert!(m.bus.rtc.alarm_running());
+            assert_eq!(m.bus.rtc.alarm_ns(), u64::MAX);
+        }
+
+        let out_ref = m_ref.run_steps(1000);
+        let out_dut = m_dut.run_steps(1000);
+        assert_eq!(
+            out_ref.reason,
+            StopReason::Exited(MachineExit::Ebreak {
+                hart_id: 0,
+                exit_code: 0
+            })
+        );
+        assert_eq!(out_ref, out_dut);
+        assert_eq!(m_ref.harts[0].gpr, m_dut.harts[0].gpr);
+        assert!(!m_dut.bus.rtc.has_interrupt());
+        assert!(m_dut.decode_cache.stats.hits > 100);
+    }
+
+    #[test]
+    fn test_sstc_burst_avoids_stale_mtimecmp_when_mtie_disabled() {
+        let mut instrs = vec![
+            Instr::Addi {
+                rd: 5,
+                rs1: 5,
+                imm: 1,
+            },
+            Instr::Jal { rd: 0, offset: -4 },
+        ];
+        instrs.resize(
+            16,
+            Instr::Addi {
+                rd: 0,
+                rs1: 0,
+                imm: 0,
+            },
+        );
+        // Trap handler at DRAM_BASE + 0x40
+        instrs.push(Instr::Addi {
+            rd: 10,
+            rs1: 0,
+            imm: 0x55,
+        });
+        instrs.push(Instr::Ebreak);
+        let code = assemble_words(&instrs);
+
+        let mut m_ref = Machine::new(
+            MachineConfig::default()
+                .with_boot_mode(PrivMode::Supervisor)
+                .with_sbi(true)
+                .with_decode_cache(false)
+                .with_halt_on_ebreak(true),
+        );
+        let mut m_dut = Machine::new(
+            MachineConfig::default()
+                .with_boot_mode(PrivMode::Supervisor)
+                .with_sbi(true)
+                .with_decode_cache(true)
+                .with_halt_on_ebreak(true),
+        );
+
+        for m in [&mut m_ref, &mut m_dut] {
+            m.load_flat_binary(DRAM_BASE, &code).unwrap();
+            m.bus.clint.set_mtimecmp_for(0, 1); // stale expired CLINT cmp while MTIE == 0
+            m.harts[0].csrs.stvec = DRAM_BASE + 0x40;
+            m.harts[0].csrs.mstatus |= STATUS_SIE;
+            m.harts[0].csrs.mie = MIE_STIE;
+            m.harts[0].csrs.menvcfg = MENVCFG_STCE;
+            m.harts[0].csrs.stimecmp = 120;
+        }
+
+        let out_ref = m_ref.run_steps(400);
+        let out_dut = m_dut.run_steps(400);
+        assert_eq!(
+            out_ref.reason,
+            StopReason::Exited(MachineExit::Ebreak {
+                hart_id: 0,
+                exit_code: 0x55
+            })
+        );
+        assert_eq!(out_ref.reason, out_dut.reason);
+        assert_eq!(out_ref.total_cycles, out_dut.total_cycles);
+        assert_eq!(m_ref.harts[0].gpr, m_dut.harts[0].gpr);
+        assert_eq!(
+            m_dut.harts[0].csrs.scause,
+            Interrupt::SupervisorTimer.cause_code()
+        );
+        assert!(out_dut.total_cycles >= 120);
+        assert!(m_dut.decode_cache.stats.hits > 100);
+    }
+
+    #[test]
+    fn test_mprv_user_sv39_data_isolation_and_reserved_pte_faults() {
+        let root_pa = DRAM_BASE + 0x10_000;
+        let l1_pa = DRAM_BASE + 0x11_000;
+        let l0_pa = DRAM_BASE + 0x12_000;
+        let pa_u = DRAM_BASE + 0x20_000;
+        let pa_s = DRAM_BASE + 0x21_000;
+
+        let va_u = 0x0000_0000_4000_0000u64;
+        let va_s = 0x0000_0000_4000_1000u64;
+        let va_rsv_wx = 0x0000_0000_4000_2000u64;
+        let va_rsv_hi = 0x0000_0000_4000_3000u64;
+        let satp = (SATP_MODE_SV39 << SATP_MODE_SHIFT) | (root_pa >> 12);
+        let sentinel = 0xCAFE_BEEF_1122_3344u64;
+
+        let mut instrs = vec![
+            Instr::Csrrw {
+                rd: 0,
+                rs1: 18,
+                csr: CSR_MTVEC,
+            }, // +0x00
+            Instr::Csrrw {
+                rd: 0,
+                rs1: 5,
+                csr: CSR_SATP,
+            }, // +0x04
+            Instr::Csrrs {
+                rd: 0,
+                rs1: 6,
+                csr: CSR_MSTATUS,
+            }, // +0x08: enable MPRV (MPP = 0 = User)
+            Instr::Ld {
+                rd: 11,
+                rs1: 7,
+                offset: 0,
+            }, // +0x0c: loop load U page
+            Instr::Addi {
+                rd: 19,
+                rs1: 19,
+                imm: -1,
+            }, // +0x10
+            Instr::Bne {
+                rs1: 19,
+                rs2: 0,
+                offset: -8,
+            }, // +0x14 -> +0x0c
+            Instr::Csrrc {
+                rd: 0,
+                rs1: 6,
+                csr: CSR_MSTATUS,
+            }, // +0x18: disable MPRV
+            Instr::Ld {
+                rd: 12,
+                rs1: 8,
+                offset: 0,
+            }, // +0x1c: load physical pa_u directly
+            Instr::Csrrs {
+                rd: 0,
+                rs1: 6,
+                csr: CSR_MSTATUS,
+            }, // +0x20: re-enable MPRV (User)
+            Instr::Ld {
+                rd: 13,
+                rs1: 9,
+                offset: 0,
+            }, // +0x24: load S-only va_s -> must LoadPageFault
+            Instr::Ebreak, // +0x28: unreachable
+        ];
+        instrs.resize(
+            32,
+            Instr::Addi {
+                rd: 0,
+                rs1: 0,
+                imm: 0,
+            },
+        );
+        // Trap handler at DRAM_BASE + 0x80
+        instrs.push(Instr::Addi {
+            rd: 10,
+            rs1: 0,
+            imm: 0x77,
+        });
+        instrs.push(Instr::Ebreak);
+        let code = assemble_words(&instrs);
+
+        let mut m_ref = Machine::new(
+            MachineConfig::default()
+                .with_dram_size(4 * 1024 * 1024)
+                .with_decode_cache(false)
+                .with_halt_on_ebreak(true),
+        );
+        let mut m_dut = Machine::new(
+            MachineConfig::default()
+                .with_dram_size(4 * 1024 * 1024)
+                .with_decode_cache(true)
+                .with_halt_on_ebreak(true),
+        );
+
+        for m in [&mut m_ref, &mut m_dut] {
+            m.load_flat_binary(DRAM_BASE, &code).unwrap();
+            map_sv39_4k(
+                m,
+                root_pa,
+                l1_pa,
+                l0_pa,
+                va_u,
+                pa_u,
+                PTE_R | PTE_W | PTE_U | PTE_A | PTE_D,
+            );
+            map_sv39_4k(
+                m,
+                root_pa,
+                l1_pa,
+                l0_pa,
+                va_s,
+                pa_s,
+                PTE_R | PTE_W | PTE_A | PTE_D,
+            );
+            map_sv39_4k(
+                m,
+                root_pa,
+                l1_pa,
+                l0_pa,
+                va_rsv_wx,
+                pa_u,
+                PTE_W | PTE_X | PTE_U | PTE_A,
+            );
+            map_sv39_4k(
+                m,
+                root_pa,
+                l1_pa,
+                l0_pa,
+                va_rsv_hi,
+                pa_u,
+                (1u64 << 54) | PTE_R | PTE_U | PTE_A,
+            );
+            m.bus
+                .dram
+                .write64((pa_u - DRAM_BASE) as usize, sentinel)
+                .unwrap();
+            m.bus
+                .dram
+                .write64((pa_s - DRAM_BASE) as usize, 0x1111_2222_3333_4444)
+                .unwrap();
+
+            m.harts[0].write_gpr(5, satp);
+            m.harts[0].write_gpr(6, STATUS_MPRV);
+            m.harts[0].write_gpr(7, va_u);
+            m.harts[0].write_gpr(8, pa_u);
+            m.harts[0].write_gpr(9, va_s);
+            m.harts[0].write_gpr(18, DRAM_BASE + 0x80);
+            m.harts[0].write_gpr(19, 4);
+        }
+
+        let out_ref = m_ref.run_steps(200);
+        let out_dut = m_dut.run_steps(200);
+        assert_eq!(
+            out_ref.reason,
+            StopReason::Exited(MachineExit::Ebreak {
+                hart_id: 0,
+                exit_code: 0x77
+            })
+        );
+        assert_eq!(out_ref.reason, out_dut.reason);
+        assert_eq!(m_ref.harts[0].gpr, m_dut.harts[0].gpr);
+        assert_eq!(m_dut.harts[0].read_gpr(11), sentinel);
+        assert_eq!(m_dut.harts[0].read_gpr(12), sentinel);
+        assert_eq!(m_dut.harts[0].read_gpr(13), 0);
+        assert_eq!(
+            m_dut.harts[0].csrs.mcause,
+            Exception::LoadPageFault.cause_code()
+        );
+        assert_eq!(m_dut.harts[0].csrs.mtval, va_s);
+        assert_eq!(m_dut.harts[0].csrs.mepc, DRAM_BASE + 0x24);
+
+        // Verify reserved PTE combinations (`R=0, W=1, X=1` and reserved upper bit 54) fault
+        assert_eq!(
+            translate_vaddr(
+                &mut m_dut.bus,
+                va_rsv_wx,
+                MmuAccessKind::Load,
+                PrivMode::User,
+                0,
+                satp
+            ),
+            Err(Exception::LoadPageFault)
+        );
+        assert_eq!(
+            translate_vaddr(
+                &mut m_dut.bus,
+                va_rsv_hi,
+                MmuAccessKind::Load,
+                PrivMode::User,
+                0,
+                satp
+            ),
+            Err(Exception::LoadPageFault)
+        );
     }
 }

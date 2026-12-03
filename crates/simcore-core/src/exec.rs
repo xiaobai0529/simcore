@@ -1016,12 +1016,22 @@ pub(crate) fn try_exec_cached_block(
         if (mie & (MIE_MTIE | MIE_STIE)) != 0 {
             let sstc_active = (harts[hart_id].csrs.menvcfg & MENVCFG_STCE) != 0
                 || harts[hart_id].csrs.sbi_timer_armed;
-            let eff_stimecmp = if sstc_active {
+            let eff_stimecmp = if (mie & MIE_STIE) != 0 && sstc_active {
                 harts[hart_id].csrs.stimecmp
             } else {
                 u64::MAX
             };
-            let next_cmp = bus.clint.mtimecmp_for(hart_id).min(eff_stimecmp);
+            let sbi_fallback_mtip = (mie & MIE_STIE) != 0
+                && enable_sbi
+                && !harts[hart_id].csrs.sbi_timer_armed
+                && harts[hart_id].csrs.stimecmp == u64::MAX
+                && harts[hart_id].csrs.mtvec == 0;
+            let eff_mtimecmp = if (mie & MIE_MTIE) != 0 || sbi_fallback_mtip {
+                bus.clint.mtimecmp_for(hart_id)
+            } else {
+                u64::MAX
+            };
+            let next_cmp = eff_mtimecmp.min(eff_stimecmp);
             if mtime >= next_cmp {
                 return BurstOutcome::FallbackSingleStep;
             }
@@ -1033,8 +1043,7 @@ pub(crate) fn try_exec_cached_block(
             if now_ns >= alarm_ns {
                 return BurstOutcome::FallbackSingleStep;
             }
-            let ticks_until_alarm =
-                (alarm_ns - now_ns + NS_PER_MTIME_TICK - 1) / NS_PER_MTIME_TICK;
+            let ticks_until_alarm = 1 + (alarm_ns - now_ns - 1) / NS_PER_MTIME_TICK;
             budget = budget.min(ticks_until_alarm);
         }
     }
