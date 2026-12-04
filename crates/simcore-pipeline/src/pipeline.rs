@@ -604,6 +604,11 @@ impl PipelineSim {
                     self.lsu_free_cycle
                 } else {
                     0
+                })
+                .max(if instr.class.is_serializing() {
+                    self.mdu_free_cycle.max(self.lsu_free_cycle)
+                } else {
+                    0
                 });
             let ex_c = after_raw_ex.max(structural_floor);
             self.stats.structural_stalls += ex_c - after_raw_ex;
@@ -633,7 +638,10 @@ impl PipelineSim {
                 // Dual-issue structural pairing constraints (2 ALUs, 1 LSU, 1 MDU, 1 BRU, solo CSR/Flush).
                 let mut structural_floor = 0u64;
                 if instr.class.is_serializing() {
-                    structural_floor = structural_floor.max(s0.exec_end + 1);
+                    structural_floor = structural_floor
+                        .max(s0.exec_end + 1)
+                        .max(self.mdu_free_cycle)
+                        .max(self.lsu_free_cycle);
                 }
                 if instr.class.uses_lsu() {
                     structural_floor = structural_floor.max(self.lsu_free_cycle);
@@ -687,6 +695,11 @@ impl PipelineSim {
                 }
                 if instr.class.uses_lsu() {
                     structural_floor = structural_floor.max(self.lsu_free_cycle);
+                }
+                if instr.class.is_serializing() {
+                    structural_floor = structural_floor
+                        .max(self.mdu_free_cycle)
+                        .max(self.lsu_free_cycle);
                 }
 
                 let ex_c = after_raw_ex.max(structural_floor);
@@ -1179,5 +1192,51 @@ mod tests {
         assert!(diagram.contains("EX"));
         assert!(diagram.contains("MEM"));
         assert!(diagram.contains("WB"));
+    }
+
+    #[test]
+    fn test_serializing_csr_and_fence_wait_for_inflight_div_and_mem_miss() {
+        for cfg in [PipelineConfig::classic_5stage(), PipelineConfig::dual_issue()] {
+            let mut sim = PipelineSim::new(cfg);
+
+            // In-flight Div followed by independent Csr (serializing)
+            sim.retire_trace(TraceInstr::div(0x7000, Some(1), Some(2), Some(3)));
+            sim.retire_trace(TraceInstr {
+                pc: 0x7004,
+                len: 4,
+                rd: Some(4),
+                rs1: Some(0),
+                rs2: None,
+                class: OpClass::Csr,
+                extra_mem_stall: 0,
+            });
+            let hist_div: Vec<PipelineStageRecord> = sim.history().iter().copied().collect();
+            assert!(
+                hist_div[1].exec_cycle >= hist_div[0].exec_cycle + cfg.div_latency as u64,
+                "CSR (exec={}) must wait for in-flight Div completion ({})",
+                hist_div[1].exec_cycle,
+                hist_div[0].exec_cycle + cfg.div_latency as u64
+            );
+
+            // In-flight cache-miss Load followed by FenceFlush (serializing)
+            sim.reset();
+            sim.retire_trace(TraceInstr::load(0x7100, Some(5), Some(6), 15));
+            sim.retire_trace(TraceInstr {
+                pc: 0x7104,
+                len: 4,
+                rd: None,
+                rs1: None,
+                rs2: None,
+                class: OpClass::FenceFlush,
+                extra_mem_stall: 0,
+            });
+            let hist_mem: Vec<PipelineStageRecord> = sim.history().iter().copied().collect();
+            assert!(
+                hist_mem[1].exec_cycle >= hist_mem[0].exec_cycle + 1 + 15,
+                "FenceFlush (exec={}) must wait for in-flight Load miss completion ({})",
+                hist_mem[1].exec_cycle,
+                hist_mem[0].exec_cycle + 1 + 15
+            );
+        }
     }
 }

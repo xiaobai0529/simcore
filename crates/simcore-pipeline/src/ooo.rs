@@ -421,6 +421,14 @@ impl OooCoreSim {
         }
 
         // 2d. Load-Store Queue (`LSQ`) capacity backpressure (`lsq_size`)
+        // Retire committed LSQ entries older than current dispatch cycle first.
+        while let Some(front) = self.lsq_entries.front() {
+            if front.commit_cycle < disp_cycle {
+                self.lsq_entries.pop_front();
+            } else {
+                break;
+            }
+        }
         let uses_lsq = matches!(instr.class, OpClass::Load | OpClass::Store | OpClass::Atomic);
         if uses_lsq && self.lsq_entries.len() >= self.config.lsq_size {
             if let Some(oldest_lsq) = self.lsq_entries.pop_front() {
@@ -430,13 +438,12 @@ impl OooCoreSim {
                     disp_cycle = lsq_free_at;
                 }
             }
-        }
-        // Retire committed LSQ entries older than current dispatch cycle (keep active in-flight window).
-        while let Some(front) = self.lsq_entries.front() {
-            if front.commit_cycle < disp_cycle {
-                self.lsq_entries.pop_front();
-            } else {
-                break;
+            while let Some(front) = self.lsq_entries.front() {
+                if front.commit_cycle < disp_cycle {
+                    self.lsq_entries.pop_front();
+                } else {
+                    break;
+                }
             }
         }
 
@@ -698,7 +705,11 @@ impl OooCoreSim {
                 is_store: matches!(instr.class, OpClass::Store),
                 is_atomic: matches!(instr.class, OpClass::Atomic),
                 mem_addr,
-                data_ready_cycle: issue_cycle + 1,
+                data_ready_cycle: if matches!(instr.class, OpClass::Atomic) {
+                    writeback_cycle
+                } else {
+                    issue_cycle + 1
+                },
                 commit_cycle,
             });
         }
@@ -1320,5 +1331,43 @@ mod tests {
         ooo.reset();
         assert_eq!(ooo.stats(), &OooStats::default());
         assert!(ooo.history().is_empty());
+    }
+
+    #[test]
+    fn test_lsq_atomic_alias_blocks_load_until_atomic_writeback() {
+        let mut ooo = OooCoreSim::default_4wide();
+        let addr_a = 0x8009_0000;
+        let addr_b = 0x8009_0040;
+
+        ooo.retire_trace_mem(
+            TraceInstr {
+                pc: 0x1000,
+                len: 4,
+                rd: Some(5),
+                rs1: Some(2),
+                rs2: Some(6),
+                class: OpClass::Atomic,
+                extra_mem_stall: 10,
+            },
+            Some(addr_a),
+        );
+        ooo.retire_trace_mem(TraceInstr::load(0x1004, Some(7), Some(3), 0), Some(addr_a));
+        ooo.retire_trace_mem(TraceInstr::load(0x1008, Some(8), Some(4), 0), Some(addr_b));
+
+        assert_eq!(ooo.stats().stlf_hits, 0);
+        let hist: Vec<OooStageRecord> = ooo.history().iter().copied().collect();
+        assert_eq!(hist.len(), 3);
+        assert!(
+            hist[1].issue_cycle >= hist[0].writeback_cycle,
+            "Aliasing load (issue={}) must wait for Atomic writeback ({})",
+            hist[1].issue_cycle,
+            hist[0].writeback_cycle
+        );
+        assert!(
+            hist[2].issue_cycle < hist[1].issue_cycle,
+            "Non-aliasing load (issue={}) should issue OoO ahead of stalled aliasing load ({})",
+            hist[2].issue_cycle,
+            hist[1].issue_cycle
+        );
     }
 }

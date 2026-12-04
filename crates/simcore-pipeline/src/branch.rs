@@ -636,7 +636,8 @@ impl BranchPredictor {
             } else {
                 pc.wrapping_add(4)
             };
-            let _ = self.predict(pc, is_cond, is_call, is_ret, fallthrough, None);
+            let static_target = if is_cond { Some(actual_target) } else { None };
+            let _ = self.predict(pc, is_cond, is_call, is_ret, fallthrough, static_target);
             self.pending.pop_back().unwrap()
         };
 
@@ -963,5 +964,38 @@ mod tests {
         bp.update(jump_pc, false, true, jump_target, false, false, 0);
         assert_eq!(bp.stats().btb_hits, 1);
         assert_eq!(bp.stats().mispredictions, 1);
+    }
+
+    #[test]
+    fn test_standalone_update_btfnt_and_coroutine_ras_swap() {
+        let mut btfnt = BranchPredictor::new(PredictorKind::Btfnt);
+        // Standalone update for backward taken branch -> matches BTFNT prediction (0 mispredictions)
+        btfnt.update(0x8000_0040, true, true, 0x8000_0010, false, false, 0);
+        // Standalone update for forward not-taken branch -> matches BTFNT prediction (0 mispredictions)
+        btfnt.update(0x8000_0060, true, false, 0x8000_0090, false, false, 0);
+        assert_eq!(btfnt.stats().predictions, 2);
+        assert_eq!(btfnt.stats().mispredictions, 0);
+
+        let mut ras_bp = BranchPredictor::new(PredictorKind::GShare);
+        let _ = ras_bp.predict(0x8000_1000, false, true, false, 0x8000_1004, Some(0x8000_3000));
+        ras_bp.update(0x8000_1000, false, true, 0x8000_3000, true, false, 0x8000_1004);
+        assert_eq!(ras_bp.ras_depth(), 1);
+
+        // Coroutine swap (`jalr ra, 0(t0)` with rs1 != ra or rd=ra & rs1=ra): both pops old & pushes new!
+        let (taken_swap, target_swap) =
+            ras_bp.predict(0x8000_2000, false, true, true, 0x8000_2004, None);
+        assert!(taken_swap);
+        assert_eq!(target_swap, 0x8000_1004);
+        ras_bp.update(0x8000_2000, false, true, 0x8000_1004, true, true, 0x8000_2004);
+        assert_eq!(ras_bp.ras_depth(), 1);
+
+        let (taken_ret, target_ret) =
+            ras_bp.predict(0x8000_1004, false, false, true, 0x8000_1008, None);
+        assert!(taken_ret);
+        assert_eq!(target_ret, 0x8000_2004);
+        ras_bp.update(0x8000_1004, false, true, 0x8000_2004, false, true, 0);
+        assert_eq!(ras_bp.stats().ras_hits, 2);
+        assert_eq!(ras_bp.stats().ras_misses, 0);
+        assert_eq!(ras_bp.ras_depth(), 0);
     }
 }

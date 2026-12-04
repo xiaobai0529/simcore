@@ -649,7 +649,7 @@ impl MesiCoherencySim {
 
             // Detect cross-core write ping-pong & false sharing on 64B cache line!
             let hist = self.line_history.entry(line_addr).or_default();
-            if matches!(prev_state, MesiState::Invalid | MesiState::Shared) {
+            if remote_invalidations > 0 || prev_state == MesiState::Shared {
                 if let Some(prev_writer) = hist.last_writer_hart {
                     if prev_writer != hart_id {
                         ping_pong = true;
@@ -978,5 +978,32 @@ mod tests {
         );
         let table = sim.render_coherency_table(&[0x8000_0000, 0x8000_0040]);
         assert!(table.contains("SimCore SMP MESI Matrix"));
+    }
+
+    #[test]
+    fn test_capacity_evicted_line_migration_not_flagged_as_false_sharing() {
+        let mut sim = MesiCoherencySim::new(2, 1, 1);
+
+        // Core 0 writes line A (offset 0), then evicts it via reading conflicting line B.
+        let _ = sim.access(0, 0x8000_0000, true);
+        let evict_ev = sim.access(0, 0x8000_0040, false);
+        assert!(evict_ev.writeback);
+        assert_eq!(sim.line_state(0, 0x8000_0000), MesiState::Invalid);
+
+        // Core 1 writes line A (offset 8) from DRAM: no live peer line invalidated -> NOT ping-pong / false sharing!
+        let cold_write = sim.access(1, 0x8000_0008, true);
+        assert_eq!(cold_write.remote_invalidations, 0);
+        assert!(!cold_write.ping_pong);
+        assert!(!cold_write.false_sharing);
+        assert_eq!(sim.stats().ping_pong_events, 0);
+        assert_eq!(sim.false_sharing_events(), 0);
+
+        // Core 0 writes line A (offset 0) while Core 1 holds it Modified -> live BusRdX invalidation & false sharing!
+        let live_bounce = sim.access(0, 0x8000_0000, true);
+        assert_eq!(live_bounce.remote_invalidations, 1);
+        assert!(live_bounce.ping_pong);
+        assert!(live_bounce.false_sharing);
+        assert_eq!(sim.stats().ping_pong_events, 1);
+        assert_eq!(sim.false_sharing_events(), 1);
     }
 }
