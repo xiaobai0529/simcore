@@ -307,13 +307,17 @@ fn invalidate_on_virtio_mmio(
     decode_cache: &mut DecodeCache,
     harts: &mut [HartState],
 ) {
-    if ((VIRTIO0_BASE..VIRTIO0_BASE + VIRTIO0_SIZE).contains(&paddr)
-        || (VIRTIO1_BASE..VIRTIO1_BASE + VIRTIO1_SIZE).contains(&paddr))
-        && decode_cache.is_enabled()
+    if (VIRTIO0_BASE..VIRTIO0_BASE + VIRTIO0_SIZE).contains(&paddr)
+        || (VIRTIO1_BASE..VIRTIO1_BASE + VIRTIO1_SIZE).contains(&paddr)
     {
-        decode_cache.invalidate_all();
         for h in harts.iter_mut() {
-            h.flush_soft_tlb();
+            h.lr_reservation = None;
+        }
+        if decode_cache.is_enabled() {
+            decode_cache.invalidate_all();
+            for h in harts.iter_mut() {
+                h.flush_soft_tlb();
+            }
         }
     }
 }
@@ -480,12 +484,9 @@ fn phys_read_u64(bus: &mut SystemBus, dc: &mut DecodeCache, paddr: u64) -> Resul
 }
 
 #[inline]
-fn invalidate_reservations(harts: &mut [HartState], paddr: u64, skip_hart: Option<usize>) {
+fn invalidate_reservations(harts: &mut [HartState], paddr: u64) {
     let granule = paddr & !7;
-    for (idx, hart) in harts.iter_mut().enumerate() {
-        if Some(idx) == skip_hart {
-            continue;
-        }
+    for hart in harts.iter_mut() {
         if let Some(res) = hart.lr_reservation {
             if (res & !7) == granule {
                 hart.lr_reservation = None;
@@ -498,7 +499,6 @@ fn phys_write_u8(
     bus: &mut SystemBus,
     decode_cache: &mut DecodeCache,
     harts: &mut [HartState],
-    acting_hart: usize,
     paddr: u64,
     val: u8,
 ) -> Result<Option<MachineExit>, Exception> {
@@ -518,9 +518,7 @@ fn phys_write_u8(
         invalidate_on_virtio_mmio(paddr, decode_cache, harts);
     }
     decode_cache.notify_phys_write(paddr, 1);
-    if harts.len() > 1 {
-        invalidate_reservations(harts, paddr, Some(acting_hart));
-    }
+    invalidate_reservations(harts, paddr);
     Ok(None)
 }
 
@@ -528,7 +526,6 @@ fn phys_write_u16(
     bus: &mut SystemBus,
     decode_cache: &mut DecodeCache,
     harts: &mut [HartState],
-    acting_hart: usize,
     paddr: u64,
     val: u16,
 ) -> Result<Option<MachineExit>, Exception> {
@@ -555,9 +552,7 @@ fn phys_write_u16(
         invalidate_on_virtio_mmio(paddr, decode_cache, harts);
     }
     decode_cache.notify_phys_write(paddr, 2);
-    if harts.len() > 1 {
-        invalidate_reservations(harts, paddr, Some(acting_hart));
-    }
+    invalidate_reservations(harts, paddr);
     Ok(None)
 }
 
@@ -565,7 +560,6 @@ fn phys_write_u32(
     bus: &mut SystemBus,
     decode_cache: &mut DecodeCache,
     harts: &mut [HartState],
-    acting_hart: usize,
     paddr: u64,
     val: u32,
 ) -> Result<Option<MachineExit>, Exception> {
@@ -592,9 +586,7 @@ fn phys_write_u32(
         invalidate_on_virtio_mmio(paddr, decode_cache, harts);
     }
     decode_cache.notify_phys_write(paddr, 4);
-    if harts.len() > 1 {
-        invalidate_reservations(harts, paddr, Some(acting_hart));
-    }
+    invalidate_reservations(harts, paddr);
     Ok(None)
 }
 
@@ -602,7 +594,6 @@ fn phys_write_u64(
     bus: &mut SystemBus,
     decode_cache: &mut DecodeCache,
     harts: &mut [HartState],
-    acting_hart: usize,
     paddr: u64,
     val: u64,
 ) -> Result<Option<MachineExit>, Exception> {
@@ -629,9 +620,7 @@ fn phys_write_u64(
         invalidate_on_virtio_mmio(paddr, decode_cache, harts);
     }
     decode_cache.notify_phys_write(paddr, 8);
-    if harts.len() > 1 {
-        invalidate_reservations(harts, paddr, Some(acting_hart));
-    }
+    invalidate_reservations(harts, paddr);
     Ok(None)
 }
 
@@ -1591,9 +1580,7 @@ pub(crate) fn try_exec_cached_block(
                             bus.dram.as_mut_slice()[off..off + 8]
                                 .copy_from_slice(&val.to_le_bytes());
                             record_l1d_fast(bus, decode_cache, paddr, true);
-                            if harts.len() > 1 {
-                                invalidate_reservations(harts, paddr, Some(hart_id));
-                            }
+                            invalidate_reservations(harts, paddr);
                             last_mem = Some((paddr, true));
                         }
                         Instr::Sw { rs1, rs2, offset } => {
@@ -1642,9 +1629,7 @@ pub(crate) fn try_exec_cached_block(
                             bus.dram.as_mut_slice()[off..off + 4]
                                 .copy_from_slice(&val.to_le_bytes());
                             record_l1d_fast(bus, decode_cache, paddr, true);
-                            if harts.len() > 1 {
-                                invalidate_reservations(harts, paddr, Some(hart_id));
-                            }
+                            invalidate_reservations(harts, paddr);
                             last_mem = Some((paddr, true));
                         }
                         Instr::Sh { rs1, rs2, offset } => {
@@ -1693,9 +1678,7 @@ pub(crate) fn try_exec_cached_block(
                             bus.dram.as_mut_slice()[off..off + 2]
                                 .copy_from_slice(&val.to_le_bytes());
                             record_l1d_fast(bus, decode_cache, paddr, true);
-                            if harts.len() > 1 {
-                                invalidate_reservations(harts, paddr, Some(hart_id));
-                            }
+                            invalidate_reservations(harts, paddr);
                             last_mem = Some((paddr, true));
                         }
                         Instr::Sb { rs1, rs2, offset } => {
@@ -1740,9 +1723,7 @@ pub(crate) fn try_exec_cached_block(
                             let val = r_gpr(&regs, rs2) as u8;
                             bus.dram.as_mut_slice()[(paddr - DRAM_BASE) as usize] = val;
                             record_l1d_fast(bus, decode_cache, paddr, true);
-                            if harts.len() > 1 {
-                                invalidate_reservations(harts, paddr, Some(hart_id));
-                            }
+                            invalidate_reservations(harts, paddr);
                             last_mem = Some((paddr, true));
                         }
 
@@ -2148,7 +2129,7 @@ pub fn step_hart_once(
                 let paddr = translate_store(&mut harts[hart_id], bus, decode_cache, vaddr, 1)?;
                 mem_paddr = Some(paddr);
                 mem_is_write = true;
-                pending_exit = phys_write_u8(bus, decode_cache, harts, hart_id, paddr, val)
+                pending_exit = phys_write_u8(bus, decode_cache, harts, paddr, val)
                     .map_err(|e| (e, vaddr))?;
             }
             Instr::Sh { rs1, rs2, offset } => {
@@ -2157,7 +2138,7 @@ pub fn step_hart_once(
                 let paddr = translate_store(&mut harts[hart_id], bus, decode_cache, vaddr, 2)?;
                 mem_paddr = Some(paddr);
                 mem_is_write = true;
-                pending_exit = phys_write_u16(bus, decode_cache, harts, hart_id, paddr, val)
+                pending_exit = phys_write_u16(bus, decode_cache, harts, paddr, val)
                     .map_err(|e| (e, vaddr))?;
             }
             Instr::Sw { rs1, rs2, offset } => {
@@ -2166,7 +2147,7 @@ pub fn step_hart_once(
                 let paddr = translate_store(&mut harts[hart_id], bus, decode_cache, vaddr, 4)?;
                 mem_paddr = Some(paddr);
                 mem_is_write = true;
-                pending_exit = phys_write_u32(bus, decode_cache, harts, hart_id, paddr, val)
+                pending_exit = phys_write_u32(bus, decode_cache, harts, paddr, val)
                     .map_err(|e| (e, vaddr))?;
             }
             Instr::Sd { rs1, rs2, offset } => {
@@ -2175,7 +2156,7 @@ pub fn step_hart_once(
                 let paddr = translate_store(&mut harts[hart_id], bus, decode_cache, vaddr, 8)?;
                 mem_paddr = Some(paddr);
                 mem_is_write = true;
-                pending_exit = phys_write_u64(bus, decode_cache, harts, hart_id, paddr, val)
+                pending_exit = phys_write_u64(bus, decode_cache, harts, paddr, val)
                     .map_err(|e| (e, vaddr))?;
             }
 
@@ -2435,9 +2416,8 @@ pub fn step_hart_once(
                 harts[hart_id].lr_reservation = None;
                 if matched {
                     mem_is_write = true;
-                    pending_exit =
-                        phys_write_u32(bus, decode_cache, harts, hart_id, paddr, store_val)
-                            .map_err(|e| (e, vaddr))?;
+                    pending_exit = phys_write_u32(bus, decode_cache, harts, paddr, store_val)
+                        .map_err(|e| (e, vaddr))?;
                     harts[hart_id].write_gpr(rd, 0);
                 } else {
                     harts[hart_id].write_gpr(rd, 1);
@@ -2460,9 +2440,8 @@ pub fn step_hart_once(
                 harts[hart_id].lr_reservation = None;
                 if matched {
                     mem_is_write = true;
-                    pending_exit =
-                        phys_write_u64(bus, decode_cache, harts, hart_id, paddr, store_val)
-                            .map_err(|e| (e, vaddr))?;
+                    pending_exit = phys_write_u64(bus, decode_cache, harts, paddr, store_val)
+                        .map_err(|e| (e, vaddr))?;
                     harts[hart_id].write_gpr(rd, 0);
                 } else {
                     harts[hart_id].write_gpr(rd, 1);
@@ -2502,9 +2481,8 @@ pub fn step_hart_once(
                     Instr::AmomaxuW { .. } => old.max(rhs),
                     _ => unreachable!(),
                 };
-                pending_exit = phys_write_u32(bus, decode_cache, harts, hart_id, paddr, new_val)
-                    .map_err(|e| (e, vaddr))?;
-                invalidate_reservations(harts, paddr, None);
+                pending_exit =
+                    phys_write_u32(bus, decode_cache, harts, paddr, new_val).map_err(|e| (e, vaddr))?;
                 harts[hart_id].write_gpr(rd, (old as i32 as i64) as u64);
             }
 
@@ -2541,9 +2519,8 @@ pub fn step_hart_once(
                     Instr::AmomaxuD { .. } => old.max(rhs),
                     _ => unreachable!(),
                 };
-                pending_exit = phys_write_u64(bus, decode_cache, harts, hart_id, paddr, new_val)
-                    .map_err(|e| (e, vaddr))?;
-                invalidate_reservations(harts, paddr, None);
+                pending_exit =
+                    phys_write_u64(bus, decode_cache, harts, paddr, new_val).map_err(|e| (e, vaddr))?;
                 harts[hart_id].write_gpr(rd, old);
             }
 

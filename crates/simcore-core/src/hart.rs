@@ -161,6 +161,15 @@ impl HartState {
             self.csrs.mideleg = DEFAULT_SMODE_MIDELEG;
         }
         self.csrs.satp = 0;
+        self.csrs.mie = 0;
+        self.csrs.mip_sw = 0;
+        self.csrs.stimecmp = u64::MAX;
+        self.csrs.sbi_timer_armed = false;
+        self.csrs.stvec = 0;
+        self.csrs.sscratch = 0;
+        self.csrs.sepc = 0;
+        self.csrs.scause = 0;
+        self.csrs.stval = 0;
         self.csrs.clear_sie();
         self.gpr = [0; 32];
         self.gpr[10] = self.hart_id as u64;

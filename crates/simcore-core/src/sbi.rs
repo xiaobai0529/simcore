@@ -153,6 +153,27 @@ pub enum SbiOutcome {
     NotHandled,
 }
 
+#[inline]
+fn validate_hart_mask(hart_mask: u64, hart_mask_base: u64, num_harts: usize) -> bool {
+    if hart_mask_base == u64::MAX {
+        return true;
+    }
+    if hart_mask_base >= num_harts as u64 {
+        return false;
+    }
+    let base = hart_mask_base as usize;
+    let mut mask = hart_mask;
+    while mask != 0 {
+        let bit = mask.trailing_zeros() as usize;
+        match base.checked_add(bit) {
+            Some(target) if target < num_harts => {}
+            _ => return false,
+        }
+        mask &= mask - 1;
+    }
+    true
+}
+
 /// Executes a `SimSBI` firmware call on `hart_id` (`a7 = EID`, `a6 = FID`, `a0..a2` = args).
 pub fn handle_sbi_ecall(
     hart_id: usize,
@@ -235,7 +256,9 @@ pub fn handle_sbi_ecall(
         SBI_EID_IPI => match fid {
             0 => {
                 let num_harts = harts.len();
-                if a1 == u64::MAX {
+                if !validate_hart_mask(a0, a1, num_harts) {
+                    (SBI_ERR_INVALID_PARAM, 0)
+                } else if a1 == u64::MAX {
                     // Broadcast IPI to all harts (`hart_mask_base == -1`)
                     for (target, hart) in harts.iter_mut().enumerate() {
                         bus.clint.set_msip_for(target, 1);
@@ -243,19 +266,16 @@ pub fn handle_sbi_ecall(
                         hart.wfi = false;
                     }
                     (SBI_SUCCESS, 0)
-                } else if a1 >= num_harts as u64 {
-                    (SBI_ERR_INVALID_PARAM, 0)
                 } else {
                     let base = a1 as usize;
-                    for bit in 0..64usize {
-                        if ((a0 >> bit) & 1) != 0 {
-                            let target = base + bit;
-                            if target < num_harts {
-                                bus.clint.set_msip_for(target, 1);
-                                harts[target].csrs.set_ssip_pending(true);
-                                harts[target].wfi = false;
-                            }
-                        }
+                    let mut mask = a0;
+                    while mask != 0 {
+                        let bit = mask.trailing_zeros() as usize;
+                        let target = base + bit;
+                        bus.clint.set_msip_for(target, 1);
+                        harts[target].csrs.set_ssip_pending(true);
+                        harts[target].wfi = false;
+                        mask &= mask - 1;
                     }
                     (SBI_SUCCESS, 0)
                 }
@@ -263,31 +283,33 @@ pub fn handle_sbi_ecall(
             _ => (SBI_ERR_NOT_SUPPORTED, 0),
         },
 
-        SBI_EID_RFENCE => {
-            if a1 != u64::MAX && a1 >= harts.len() as u64 {
-                (SBI_ERR_INVALID_PARAM, 0)
-            } else {
-                match fid {
-                    0 => {
-                        bus.cache.flush_icache();
-                        decode_cache.invalidate_all();
-                        for h in harts.iter_mut() {
-                            h.flush_soft_tlb();
-                        }
-                        (SBI_SUCCESS, 0)
+        SBI_EID_RFENCE => match fid {
+            0 => {
+                if !validate_hart_mask(a0, a1, harts.len()) {
+                    (SBI_ERR_INVALID_PARAM, 0)
+                } else {
+                    bus.cache.flush_icache();
+                    decode_cache.invalidate_all();
+                    for h in harts.iter_mut() {
+                        h.flush_soft_tlb();
                     }
-                    1..=4 => {
-                        bus.cache.flush_tlb();
-                        decode_cache.invalidate_all();
-                        for h in harts.iter_mut() {
-                            h.flush_soft_tlb();
-                        }
-                        (SBI_SUCCESS, 0)
-                    }
-                    _ => (SBI_ERR_NOT_SUPPORTED, 0),
+                    (SBI_SUCCESS, 0)
                 }
             }
-        }
+            1..=4 => {
+                if !validate_hart_mask(a0, a1, harts.len()) {
+                    (SBI_ERR_INVALID_PARAM, 0)
+                } else {
+                    bus.cache.flush_tlb();
+                    decode_cache.invalidate_all();
+                    for h in harts.iter_mut() {
+                        h.flush_soft_tlb();
+                    }
+                    (SBI_SUCCESS, 0)
+                }
+            }
+            _ => (SBI_ERR_NOT_SUPPORTED, 0),
+        },
 
         SBI_EID_HSM => match fid {
             // sbi_hart_start(hartid = a0, start_addr = a1, opaque = a2)
@@ -300,15 +322,20 @@ pub fn handle_sbi_ecall(
                 } else if harts[target].started {
                     (SBI_ERR_ALREADY_AVAILABLE, 0)
                 } else {
+                    bus.clint.set_msip_for(target, 0);
+                    bus.clint.set_mtimecmp_for(target, u64::MAX);
                     harts[target].start_hsm(a1, a2);
                     (SBI_SUCCESS, 0)
                 }
             }
             // sbi_hart_stop()
             1 => {
+                bus.clint.set_msip_for(hart_id, 0);
+                bus.clint.set_mtimecmp_for(hart_id, u64::MAX);
                 harts[hart_id].started = false;
                 harts[hart_id].wfi = false;
                 harts[hart_id].lr_reservation = None;
+                harts[hart_id].csrs.mip_sw = 0;
                 harts[hart_id].flush_soft_tlb();
                 (SBI_SUCCESS, 0)
             }

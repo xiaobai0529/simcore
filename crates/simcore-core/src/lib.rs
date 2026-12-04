@@ -102,10 +102,10 @@ mod tests {
         encode_u32, Exception, Instr, Interrupt, PrivMode, CSR_CYCLE, CSR_MCAUSE, CSR_MCOUNTEREN,
         CSR_MEDELEG, CSR_MENVCFG, CSR_MEPC, CSR_MHARTID, CSR_MIE, CSR_MIP, CSR_MISA, CSR_MSTATUS,
         CSR_MTVEC, CSR_PMPADDR0, CSR_PMPCFG0, CSR_SATP, CSR_SCAUSE, CSR_SCOUNTEREN, CSR_SEPC,
-        CSR_SIE, CSR_SIP, CSR_SSTATUS, CSR_STIMECMP, CSR_STVEC, CSR_TIME, MIE_MTIE, MIE_SEIE,
-        MIE_SSIE, MIE_STIE, SATP_MODE_SHIFT, SATP_MODE_SV39, SATP_MODE_SV48, STATUS_MIE,
-        STATUS_MPP_MASK, STATUS_MPP_SHIFT, STATUS_MPRV, STATUS_MXR, STATUS_SIE, STATUS_SUM,
-        STATUS_TSR, STATUS_TVM, STATUS_TW, TRAP_INTERRUPT_BIT,
+        CSR_SIE, CSR_SIP, CSR_SSCRATCH, CSR_SSTATUS, CSR_STIMECMP, CSR_STVEC, CSR_TIME, MIE_MSIE,
+        MIE_MTIE, MIE_SEIE, MIE_SSIE, MIE_STIE, SATP_MODE_SHIFT, SATP_MODE_SV39, SATP_MODE_SV48,
+        STATUS_MIE, STATUS_MPP_MASK, STATUS_MPP_SHIFT, STATUS_MPRV, STATUS_MXR, STATUS_SIE,
+        STATUS_SUM, STATUS_TSR, STATUS_TVM, STATUS_TW, TRAP_INTERRUPT_BIT,
     };
 
     /// Encodes a slice of 32-bit `Instr`s into little-endian bytes for test loading.
@@ -4654,5 +4654,930 @@ mod tests {
             ),
             Err(Exception::LoadPageFault)
         );
+    }
+
+    #[test]
+    fn test_same_hart_store_clears_lr_reservation_slow_and_fast_path() {
+        let addr = DRAM_BASE + 0x2000;
+        for enable_dc in [false, true] {
+            let cfg = MachineConfig::default()
+                .with_decode_cache(enable_dc)
+                .with_dram_size(2 * 1024 * 1024);
+            let mut m = Machine::new(cfg);
+            m.bus
+                .write_u64(addr, 0x1111_2222_3333_4444)
+                .expect("init target qword");
+
+            // Case A runs a 2-iteration loop (`s1 = 2 -> 1`) so iteration 2 hits the cached
+            // basic-block fast path on `addi + sw` after `uDTLB` is warmed.
+            let mut prog = Vec::new();
+            prog.push(Instr::Auipc {
+                rd: 8, // s0 = DRAM_BASE + 0x2000
+                imm: 0x2000,
+            });
+            prog.extend_from_slice(&[
+                // Warm uDTLB write slot on the target 4 KiB page before Case A.
+                Instr::Sw {
+                    rs1: 8,
+                    rs2: 0,
+                    offset: 16,
+                },
+                Instr::Addi {
+                    rd: 9, // s1 = 2
+                    rs1: 0,
+                    imm: 2,
+                },
+                Instr::Addi {
+                    rd: 18, // s2 = fail count accumulator
+                    rs1: 0,
+                    imm: 0,
+                },
+            ]);
+
+            let loop_start = prog.len() * 4;
+            prog.extend_from_slice(&[
+                // loop_start:
+                Instr::LrD {
+                    rd: 5, // t0
+                    rs1: 8,
+                    aq: true,
+                    rl: false,
+                },
+                Instr::Addi {
+                    rd: 6, // t1 = 0x77
+                    rs1: 0,
+                    imm: 0x77,
+                },
+                Instr::Sw {
+                    rs1: 8,
+                    rs2: 6,
+                    offset: 4, // Same 8-byte reservation granule -> must clear lr_reservation!
+                },
+                Instr::Addi {
+                    rd: 7, // t2 = 0x222
+                    rs1: 0,
+                    imm: 0x222,
+                },
+                Instr::ScD {
+                    rd: 28, // t3 (must equal 1 = failure)
+                    rs1: 8,
+                    rs2: 7,
+                    aq: false,
+                    rl: true,
+                },
+                Instr::Add {
+                    rd: 18,
+                    rs1: 18,
+                    rs2: 28,
+                },
+                Instr::Addi {
+                    rd: 9,
+                    rs1: 9,
+                    imm: -1,
+                },
+            ]);
+            let bne_off = (loop_start as i64) - ((prog.len() * 4) as i64);
+            prog.push(Instr::Bne {
+                rs1: 9,
+                rs2: 0,
+                offset: bne_off,
+            });
+
+            // Case B: lr.d on `addr` -> sd to `addr + 8` (different granule) -> sc.d must succeed!
+            prog.extend_from_slice(&[
+                Instr::LrD {
+                    rd: 12, // a2 captures preserved post-Case-A qword
+                    rs1: 8,
+                    aq: true,
+                    rl: false,
+                },
+                Instr::Addi {
+                    rd: 6,
+                    rs1: 0,
+                    imm: 0x99,
+                },
+                Instr::Sd {
+                    rs1: 8,
+                    rs2: 6,
+                    offset: 8, // Distinct 8-byte granule -> must NOT invalidate `addr`!
+                },
+                Instr::Addi {
+                    rd: 7,
+                    rs1: 0,
+                    imm: 0x555,
+                },
+                Instr::ScD {
+                    rd: 11, // a1 (must equal 0 = success)
+                    rs1: 8,
+                    rs2: 7,
+                    aq: false,
+                    rl: true,
+                },
+                Instr::Addi {
+                    rd: 10, // a0 = s2 (expected 2 failures)
+                    rs1: 18,
+                    imm: 0,
+                },
+                Instr::Ebreak,
+            ]);
+
+            let bin = assemble_words(&prog);
+            m.load_flat_binary(DRAM_BASE, &bin).unwrap();
+            let out = m.run_steps(500);
+            assert_eq!(
+                out.reason,
+                StopReason::Exited(MachineExit::Ebreak {
+                    hart_id: 0,
+                    exit_code: 2
+                })
+            );
+            assert_eq!(m.harts[0].read_gpr(11), 0, "Case B sc.d should succeed");
+            assert_eq!(
+                m.harts[0].read_gpr(12),
+                0x0000_0077_3333_4444,
+                "failed sc.d must not overwrite reserved qword"
+            );
+            assert_eq!(
+                m.bus.read_u64(addr, BusAccessKind::Load).unwrap(),
+                0x555
+            );
+            assert_eq!(
+                m.bus.read_u64(addr + 8, BusAccessKind::Load).unwrap(),
+                0x99
+            );
+            if enable_dc {
+                assert!(m.decode_cache.stats.hits > 0);
+            }
+        }
+    }
+
+    #[test]
+    fn test_smp_hsm_stop_restart_hygiene_and_ipi_rfence_mask_validation() {
+        let li32 = |rd: u8, val: u32| -> [Instr; 2] {
+            let lo = ((val as i32) << 20) >> 20;
+            let hi = (val as i64) - (lo as i64);
+            [
+                Instr::Lui { rd, imm: hi },
+                Instr::Addiw {
+                    rd,
+                    rs1: rd,
+                    imm: lo as i64,
+                },
+            ]
+        };
+
+        let cfg = MachineConfig::default()
+            .with_num_harts(3)
+            .with_boot_mode(PrivMode::Supervisor)
+            .with_dram_size(2 * 1024 * 1024);
+        let mut m = Machine::new(cfg);
+
+        let shared_base = DRAM_BASE + 0x2000;
+        let entry1 = DRAM_BASE + 0x0200;
+        let entry2 = DRAM_BASE + 0x0400;
+
+        // Hart 0 boot code
+        let mut h0 = Vec::new();
+        h0.push(Instr::Auipc {
+            rd: 18, // s2 = DRAM_BASE + 0x2000
+            imm: 0x2000,
+        });
+        // 1. IPI with bit 0 (valid) + bit 3 (out of range on 3 harts) -> SBI_ERR_INVALID_PARAM
+        //    and must not set SSIP/MSIP on Hart 0.
+        h0.extend_from_slice(&li32(17, SBI_EID_IPI as u32));
+        h0.push(Instr::Addi {
+            rd: 16,
+            rs1: 0,
+            imm: 0,
+        });
+        h0.push(Instr::Addi {
+            rd: 10,
+            rs1: 0,
+            imm: 0b1001,
+        });
+        h0.push(Instr::Addi {
+            rd: 11,
+            rs1: 0,
+            imm: 0,
+        });
+        h0.push(Instr::Ecall);
+        h0.push(Instr::Addi {
+            rd: 19, // s3 = IPI return code
+            rs1: 10,
+            imm: 0,
+        });
+        h0.push(Instr::Csrrs {
+            rd: 20, // s4 = sip after rejected IPI
+            rs1: 0,
+            csr: CSR_SIP,
+        });
+        // 2. RFENCE with bit 3 invalid -> SBI_ERR_INVALID_PARAM
+        h0.extend_from_slice(&li32(17, SBI_EID_RFENCE as u32));
+        h0.push(Instr::Addi {
+            rd: 16,
+            rs1: 0,
+            imm: 1,
+        });
+        h0.push(Instr::Addi {
+            rd: 10,
+            rs1: 0,
+            imm: 0b1000,
+        });
+        h0.push(Instr::Addi {
+            rd: 11,
+            rs1: 0,
+            imm: 0,
+        });
+        h0.push(Instr::Ecall);
+        h0.push(Instr::Addi {
+            rd: 21, // s5 = RFENCE invalid-mask return code
+            rs1: 10,
+            imm: 0,
+        });
+        // 3. RFENCE unsupported fid = 9 -> SBI_ERR_NOT_SUPPORTED
+        h0.push(Instr::Addi {
+            rd: 16,
+            rs1: 0,
+            imm: 9,
+        });
+        h0.push(Instr::Addi {
+            rd: 10,
+            rs1: 0,
+            imm: 0b001,
+        });
+        h0.push(Instr::Ecall);
+        h0.push(Instr::Addi {
+            rd: 22, // s6 = RFENCE unsupported-fid return code
+            rs1: 10,
+            imm: 0,
+        });
+
+        // 4. Start Hart 1 at entry1 (0x8000_0200) with opaque = 0x111
+        h0.extend_from_slice(&li32(17, SBI_EID_HSM as u32));
+        h0.push(Instr::Addi {
+            rd: 16,
+            rs1: 0,
+            imm: 0,
+        });
+        h0.push(Instr::Addi {
+            rd: 10,
+            rs1: 0,
+            imm: 1,
+        });
+        let pc_e1 = (h0.len() * 4) as i64;
+        h0.push(Instr::Auipc { rd: 11, imm: 0 });
+        h0.push(Instr::Addi {
+            rd: 11,
+            rs1: 11,
+            imm: 0x200 - pc_e1,
+        });
+        h0.push(Instr::Addi {
+            rd: 12,
+            rs1: 0,
+            imm: 0x111,
+        });
+        h0.push(Instr::Ecall);
+
+        // Wait for Hart 1 phase 1 flag at +8(s2)
+        let wait_p1 = (h0.len() * 4) as i64;
+        h0.push(Instr::Ld {
+            rd: 5,
+            rs1: 18,
+            offset: 8,
+        });
+        let beq_p1 = wait_p1 - ((h0.len() * 4) as i64);
+        h0.push(Instr::Beq {
+            rs1: 5,
+            rs2: 0,
+            offset: beq_p1,
+        });
+
+        // Poll sbi_hart_get_status(1) until a1 == 1 (STOPPED)
+        let poll_s1 = (h0.len() * 4) as i64;
+        h0.push(Instr::Addi {
+            rd: 16,
+            rs1: 0,
+            imm: 2,
+        });
+        h0.push(Instr::Addi {
+            rd: 10,
+            rs1: 0,
+            imm: 1,
+        });
+        h0.push(Instr::Ecall);
+        h0.push(Instr::Addi {
+            rd: 5,
+            rs1: 0,
+            imm: 1,
+        });
+        let bne_s1 = poll_s1 - ((h0.len() * 4) as i64);
+        h0.push(Instr::Bne {
+            rs1: 11,
+            rs2: 5,
+            offset: bne_s1,
+        });
+
+        // 5. Restart Hart 1 at entry2 (0x8000_0400) with opaque = 0x222
+        h0.push(Instr::Addi {
+            rd: 16,
+            rs1: 0,
+            imm: 0,
+        });
+        h0.push(Instr::Addi {
+            rd: 10,
+            rs1: 0,
+            imm: 1,
+        });
+        let pc_e2 = (h0.len() * 4) as i64;
+        h0.push(Instr::Auipc { rd: 11, imm: 0 });
+        h0.push(Instr::Addi {
+            rd: 11,
+            rs1: 11,
+            imm: 0x400 - pc_e2,
+        });
+        h0.push(Instr::Addi {
+            rd: 12,
+            rs1: 0,
+            imm: 0x222,
+        });
+        h0.push(Instr::Ecall);
+
+        // Wait for Hart 1 phase 2 flag at +16(s2)
+        let wait_p2 = (h0.len() * 4) as i64;
+        h0.push(Instr::Ld {
+            rd: 5,
+            rs1: 18,
+            offset: 16,
+        });
+        let beq_p2 = wait_p2 - ((h0.len() * 4) as i64);
+        h0.push(Instr::Beq {
+            rs1: 5,
+            rs2: 0,
+            offset: beq_p2,
+        });
+
+        // Poll sbi_hart_get_status(1) until STOPPED again
+        let poll_s2 = (h0.len() * 4) as i64;
+        h0.push(Instr::Addi {
+            rd: 16,
+            rs1: 0,
+            imm: 2,
+        });
+        h0.push(Instr::Addi {
+            rd: 10,
+            rs1: 0,
+            imm: 1,
+        });
+        h0.push(Instr::Ecall);
+        h0.push(Instr::Addi {
+            rd: 5,
+            rs1: 0,
+            imm: 1,
+        });
+        let bne_s2 = poll_s2 - ((h0.len() * 4) as i64);
+        h0.push(Instr::Bne {
+            rs1: 11,
+            rs2: 5,
+            offset: bne_s2,
+        });
+
+        h0.push(Instr::Addi {
+            rd: 10,
+            rs1: 0,
+            imm: 0,
+        });
+        h0.push(Instr::Ebreak);
+
+        // Hart 1 entry_1 (0x8000_0200): populate S-mode CSRs + timer + IPI to self, then stop
+        let mut h1_e1 = vec![
+            Instr::Auipc {
+                rd: 18, // s2 = 0x8000_2000
+                imm: 0x2000,
+            },
+            Instr::Addi {
+                rd: 18,
+                rs1: 18,
+                imm: -0x200,
+            },
+            Instr::Addi {
+                rd: 5,
+                rs1: 18,
+                imm: 0x400,
+            },
+            Instr::Csrrw {
+                rd: 0,
+                rs1: 5,
+                csr: CSR_STVEC,
+            },
+            Instr::Addi {
+                rd: 5,
+                rs1: 0,
+                imm: 0x5A5,
+            },
+            Instr::Csrrw {
+                rd: 0,
+                rs1: 5,
+                csr: CSR_SSCRATCH,
+            },
+            Instr::Addi {
+                rd: 5,
+                rs1: 0,
+                imm: (MIE_STIE | MIE_SSIE) as i64,
+            },
+            Instr::Csrrw {
+                rd: 0,
+                rs1: 5,
+                csr: CSR_SIE,
+            },
+        ];
+        h1_e1.extend_from_slice(&li32(17, SBI_EID_TIME as u32));
+        h1_e1.push(Instr::Addi {
+            rd: 16,
+            rs1: 0,
+            imm: 0,
+        });
+        h1_e1.push(Instr::Addi {
+            rd: 10,
+            rs1: 0,
+            imm: 1,
+        });
+        h1_e1.push(Instr::Ecall);
+        // Send IPI to self (hart 1) before stopping to verify stop/start clears pending MSIP/SSIP
+        h1_e1.extend_from_slice(&li32(17, SBI_EID_IPI as u32));
+        h1_e1.push(Instr::Addi {
+            rd: 16,
+            rs1: 0,
+            imm: 0,
+        });
+        h1_e1.push(Instr::Addi {
+            rd: 10,
+            rs1: 0,
+            imm: 0b010,
+        });
+        h1_e1.push(Instr::Addi {
+            rd: 11,
+            rs1: 0,
+            imm: 0,
+        });
+        h1_e1.push(Instr::Ecall);
+        // Mark phase 1 done and stop Hart 1
+        h1_e1.push(Instr::Addi {
+            rd: 5,
+            rs1: 0,
+            imm: 1,
+        });
+        h1_e1.push(Instr::Sd {
+            rs1: 18,
+            rs2: 5,
+            offset: 8,
+        });
+        h1_e1.push(Instr::Fence);
+        h1_e1.extend_from_slice(&li32(17, SBI_EID_HSM as u32));
+        h1_e1.push(Instr::Addi {
+            rd: 16,
+            rs1: 0,
+            imm: 1,
+        });
+        h1_e1.push(Instr::Ecall);
+        h1_e1.push(Instr::Wfi);
+
+        // Hart 1 entry_2 (0x8000_0400): record restarted GPR/CSR state, mark phase 2 done, stop
+        let h1_e2 = vec![
+            Instr::Auipc {
+                rd: 18, // s2 = 0x8000_2000
+                imm: 0x2000,
+            },
+            Instr::Addi {
+                rd: 18,
+                rs1: 18,
+                imm: -0x400,
+            },
+            Instr::Sd {
+                rs1: 18,
+                rs2: 10,
+                offset: 24,
+            },
+            Instr::Sd {
+                rs1: 18,
+                rs2: 11,
+                offset: 32,
+            },
+            Instr::Csrrs {
+                rd: 5,
+                rs1: 0,
+                csr: CSR_STVEC,
+            },
+            Instr::Sd {
+                rs1: 18,
+                rs2: 5,
+                offset: 40,
+            },
+            Instr::Csrrs {
+                rd: 5,
+                rs1: 0,
+                csr: CSR_SSCRATCH,
+            },
+            Instr::Sd {
+                rs1: 18,
+                rs2: 5,
+                offset: 48,
+            },
+            Instr::Csrrs {
+                rd: 5,
+                rs1: 0,
+                csr: CSR_SIE,
+            },
+            Instr::Sd {
+                rs1: 18,
+                rs2: 5,
+                offset: 56,
+            },
+            Instr::Csrrs {
+                rd: 5,
+                rs1: 0,
+                csr: CSR_SIP,
+            },
+            Instr::Sd {
+                rs1: 18,
+                rs2: 5,
+                offset: 64,
+            },
+            Instr::Addi {
+                rd: 5,
+                rs1: 0,
+                imm: 1,
+            },
+            Instr::Sd {
+                rs1: 18,
+                rs2: 5,
+                offset: 16,
+            },
+            Instr::Fence,
+            li32(17, SBI_EID_HSM as u32)[0],
+            li32(17, SBI_EID_HSM as u32)[1],
+            Instr::Addi {
+                rd: 16,
+                rs1: 0,
+                imm: 1,
+            },
+            Instr::Ecall,
+            Instr::Wfi,
+        ];
+
+        m.load_flat_binary(DRAM_BASE, &assemble_words(&h0)).unwrap();
+        m.load_flat_binary(entry1, &assemble_words(&h1_e1)).unwrap();
+        m.load_flat_binary(entry2, &assemble_words(&h1_e2)).unwrap();
+
+        let out = m.run_steps(20_000);
+        assert_eq!(
+            out.reason,
+            StopReason::Exited(MachineExit::Ebreak {
+                hart_id: 0,
+                exit_code: 0
+            })
+        );
+        assert_eq!(
+            m.harts[0].read_gpr(19),
+            SBI_ERR_INVALID_PARAM as u64,
+            "IPI with out-of-range mask bit must return SBI_ERR_INVALID_PARAM"
+        );
+        assert_eq!(
+            m.harts[0].read_gpr(20) & MIE_SSIE,
+            0,
+            "rejected IPI must not mutate lower harts"
+        );
+        assert_eq!(m.bus.clint.msip_for(0), 0);
+        assert_eq!(
+            m.harts[0].read_gpr(21),
+            SBI_ERR_INVALID_PARAM as u64,
+            "RFENCE with out-of-range mask bit must return SBI_ERR_INVALID_PARAM"
+        );
+        assert_eq!(
+            m.harts[0].read_gpr(22),
+            SBI_ERR_NOT_SUPPORTED as u64,
+            "RFENCE with unsupported fid must return SBI_ERR_NOT_SUPPORTED"
+        );
+
+        let mut read_q = |off: u64| m.bus.read_u64(shared_base + off, BusAccessKind::Load).unwrap();
+        assert_eq!(read_q(24), 1, "restarted hart receives hart_id = 1");
+        assert_eq!(read_q(32), 0x222, "restarted hart receives new opaque");
+        assert_eq!(read_q(40), 0, "stvec cleared across HSM restart");
+        assert_eq!(read_q(48), 0, "sscratch cleared across HSM restart");
+        assert_eq!(read_q(56), 0, "sie cleared across HSM restart");
+        assert_eq!(read_q(64) & MIE_SSIE, 0, "stale SSIP cleared across HSM restart");
+        assert_eq!(m.harts[1].csrs.stimecmp, u64::MAX);
+        assert!(!m.harts[1].csrs.sbi_timer_armed);
+        assert_eq!(m.bus.clint.mtimecmp_for(1), u64::MAX);
+        assert_eq!(m.bus.clint.msip_for(1), 0);
+        assert!(!m.harts[1].started);
+    }
+
+    #[test]
+    fn test_smp_clint_mmio_msip_wakes_wfi_and_quad_hart_contended_atomics() {
+        let mut results = Vec::new();
+        for enable_dc in [false, true] {
+            let cfg = MachineConfig::default()
+                .with_num_harts(4)
+                .with_start_all_harts(true)
+                .with_decode_cache(enable_dc)
+                .with_dram_size(2 * 1024 * 1024);
+            let mut m = Machine::new(cfg);
+
+            for hart in &mut m.harts[1..4] {
+                hart.csrs.write_unchecked(CSR_MIE, MIE_MSIE, 0);
+                hart.pc = DRAM_BASE + 0x0200;
+            }
+
+            let shared_base = DRAM_BASE + 0x2000;
+            let sec_entry = DRAM_BASE + 0x0200;
+            let worker_addr = DRAM_BASE + 0x0300;
+
+            // Hart 0: pause briefly so harts 1..3 execute `wfi`, then ring CLINT MMIO MSIP 1..3
+            let mut h0 = vec![
+                Instr::Addi {
+                    rd: 5,
+                    rs1: 0,
+                    imm: 8,
+                },
+                Instr::Addi {
+                    rd: 5,
+                    rs1: 5,
+                    imm: -1,
+                },
+                Instr::Bne {
+                    rs1: 5,
+                    rs2: 0,
+                    offset: -4,
+                },
+                Instr::Lui {
+                    rd: 5,
+                    imm: CLINT_BASE as i64,
+                },
+                Instr::Addi {
+                    rd: 6,
+                    rs1: 0,
+                    imm: 1,
+                },
+                Instr::Sw {
+                    rs1: 5,
+                    rs2: 6,
+                    offset: 4,
+                },
+                Instr::Sw {
+                    rs1: 5,
+                    rs2: 6,
+                    offset: 8,
+                },
+                Instr::Sw {
+                    rs1: 5,
+                    rs2: 6,
+                    offset: 12,
+                },
+            ];
+            let j_off = 0x300 - ((h0.len() * 4) as i64);
+            h0.push(Instr::Jal {
+                rd: 0,
+                offset: j_off,
+            });
+
+            // Harts 1..3 entry (0x8000_0200): sleep in WFI, clear own CLINT MSIP, increment woken_count
+            let mut sec = vec![
+                Instr::Wfi,
+                Instr::Csrrs {
+                    rd: 10,
+                    rs1: 0,
+                    csr: CSR_MHARTID,
+                },
+                Instr::Lui {
+                    rd: 5,
+                    imm: CLINT_BASE as i64,
+                },
+                Instr::Slli {
+                    rd: 6,
+                    rs1: 10,
+                    shamt: 2,
+                },
+                Instr::Add {
+                    rd: 5,
+                    rs1: 5,
+                    rs2: 6,
+                },
+                Instr::Sw {
+                    rs1: 5,
+                    rs2: 0,
+                    offset: 0,
+                },
+                Instr::Auipc {
+                    rd: 18, // s2 = 0x8000_2018 -> -0x218 + 0x2018?
+                    imm: 0x2000,
+                },
+            ];
+            // Adjust: `auipc` at sec[6] has PC = 0x8000_0200 + 24 -> add (-0x200 - 24) = -0x218
+            sec.push(Instr::Addi {
+                rd: 18,
+                rs1: 18,
+                imm: -0x218,
+            });
+            sec.push(Instr::Addi {
+                rd: 5,
+                rs1: 18,
+                imm: 0x20,
+            });
+            sec.push(Instr::Addi {
+                rd: 6,
+                rs1: 0,
+                imm: 1,
+            });
+            sec.push(Instr::AmoaddD {
+                rd: 0,
+                rs1: 5,
+                rs2: 6,
+                aq: true,
+                rl: true,
+            });
+            let sec_j = (0x300 - 0x200) - ((sec.len() * 4) as i64);
+            sec.push(Instr::Jal {
+                rd: 0,
+                offset: sec_j,
+            });
+
+            // Shared 4-hart worker (0x8000_0300): 50 contended spinlock + 50 amoadd.d iterations each
+            let mut worker = vec![
+                Instr::Auipc {
+                    rd: 18, // s2 = 0x8000_2000
+                    imm: 0x2000,
+                },
+                Instr::Addi {
+                    rd: 18,
+                    rs1: 18,
+                    imm: -0x300,
+                },
+                Instr::Addi {
+                    rd: 28, // t3 = 50 iterations per hart
+                    rs1: 0,
+                    imm: 50,
+                },
+                Instr::Addi {
+                    rd: 29, // t4 = 1
+                    rs1: 0,
+                    imm: 1,
+                },
+            ];
+            let loop_top = worker.len() * 4;
+            let acq_pc = worker.len() * 4;
+            worker.push(Instr::AmoswapW {
+                rd: 30, // t5
+                rs1: 18,
+                rs2: 29,
+                aq: true,
+                rl: false,
+            });
+            let acq_bne = (acq_pc as i64) - ((worker.len() * 4) as i64);
+            worker.push(Instr::Bne {
+                rs1: 30,
+                rs2: 0,
+                offset: acq_bne,
+            });
+            worker.extend_from_slice(&[
+                Instr::Ld {
+                    rd: 31,
+                    rs1: 18,
+                    offset: 8,
+                },
+                Instr::Addi {
+                    rd: 31,
+                    rs1: 31,
+                    imm: 1,
+                },
+                Instr::Sd {
+                    rs1: 18,
+                    rs2: 31,
+                    offset: 8,
+                },
+                Instr::AmoswapW {
+                    rd: 0,
+                    rs1: 18,
+                    rs2: 0,
+                    aq: false,
+                    rl: true,
+                },
+                Instr::Addi {
+                    rd: 5,
+                    rs1: 18,
+                    imm: 0x10,
+                },
+                Instr::AmoaddD {
+                    rd: 0,
+                    rs1: 5,
+                    rs2: 29,
+                    aq: true,
+                    rl: true,
+                },
+                Instr::Addi {
+                    rd: 28,
+                    rs1: 28,
+                    imm: -1,
+                },
+            ]);
+            let loop_bne = (loop_top as i64) - ((worker.len() * 4) as i64);
+            worker.push(Instr::Bne {
+                rs1: 28,
+                rs2: 0,
+                offset: loop_bne,
+            });
+            // Mark done
+            worker.push(Instr::Addi {
+                rd: 5,
+                rs1: 18,
+                imm: 0x18,
+            });
+            worker.push(Instr::AmoaddD {
+                rd: 0,
+                rs1: 5,
+                rs2: 29,
+                aq: true,
+                rl: true,
+            });
+            worker.push(Instr::Csrrs {
+                rd: 10,
+                rs1: 0,
+                csr: CSR_MHARTID,
+            });
+            let h0_branch_idx = worker.len();
+            worker.push(Instr::Beq {
+                rs1: 10,
+                rs2: 0,
+                offset: 8, // +8 skips `wfi` + `j -4` directly into Hart 0 wait loop
+            });
+            worker.push(Instr::Wfi);
+            worker.push(Instr::Jal { rd: 0, offset: -4 });
+            // Verify branch target offset cleanly matches (2 instructions skipped = +12? wait: beq=4, wfi=4, jal=4 -> 12!)
+            let _ = h0_branch_idx;
+            worker[h0_branch_idx] = Instr::Beq {
+                rs1: 10,
+                rs2: 0,
+                offset: 12,
+            };
+
+            let wait_done = worker.len() * 4;
+            worker.push(Instr::Ld {
+                rd: 5,
+                rs1: 18,
+                offset: 0x18,
+            });
+            worker.push(Instr::Addi {
+                rd: 6,
+                rs1: 0,
+                imm: 4,
+            });
+            let wait_bne = (wait_done as i64) - ((worker.len() * 4) as i64);
+            worker.push(Instr::Bne {
+                rs1: 5,
+                rs2: 6,
+                offset: wait_bne,
+            });
+            worker.push(Instr::Ld {
+                rd: 10,
+                rs1: 18,
+                offset: 8,
+            });
+            worker.push(Instr::Ebreak);
+
+            m.load_flat_binary(DRAM_BASE, &assemble_words(&h0)).unwrap();
+            m.load_flat_binary(sec_entry, &assemble_words(&sec)).unwrap();
+            m.load_flat_binary(worker_addr, &assemble_words(&worker))
+                .unwrap();
+
+            let out = m.run_steps(40_000);
+            assert_eq!(
+                out.reason,
+                StopReason::Exited(MachineExit::Ebreak {
+                    hart_id: 0,
+                    exit_code: 200
+                })
+            );
+            let locked = m.bus.read_u64(shared_base + 8, BusAccessKind::Load).unwrap();
+            let amo = m
+                .bus
+                .read_u64(shared_base + 0x10, BusAccessKind::Load)
+                .unwrap();
+            let done = m
+                .bus
+                .read_u64(shared_base + 0x18, BusAccessKind::Load)
+                .unwrap();
+            let woken = m
+                .bus
+                .read_u64(shared_base + 0x20, BusAccessKind::Load)
+                .unwrap();
+            assert_eq!(locked, 200);
+            assert_eq!(amo, 200);
+            assert_eq!(done, 4);
+            assert_eq!(woken, 3, "all 3 secondary harts woke cleanly via CLINT MMIO MSIP");
+            for hid in 0..4 {
+                assert_eq!(m.bus.clint.msip_for(hid), 0);
+            }
+            results.push((locked, amo, woken));
+        }
+        assert_eq!(results[0], results[1]);
     }
 }
