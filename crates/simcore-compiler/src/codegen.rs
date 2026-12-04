@@ -1,4 +1,4 @@
-//! Stage 4: RV64IMAC 汇编代码生成器 / RV64 Assembly Code Generator (`codegen.rs`)
+//! Phase 4: RV64IMAC 汇编代码生成器 / RV64 Assembly Code Generator (`codegen.rs`)
 //!
 //! 将优化后的 `TacProgram` 翻译为符合 RISC-V LP64 / RV64 标准调用约定的可读汇编代码：
 //! - 调用约定：`a0`..`a7` 传递前 8 个参数，`a0` 返回值，`ra` 保存返回地址，`s0` (`fp`) 作为帧指针，`sp` 严格保持 16 字节对齐

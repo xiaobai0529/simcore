@@ -1,4 +1,4 @@
-//! Stage 3b & 4b: 三地址码（TAC）多遍优化器与 RV64 窥孔优化器 / TAC & RV64 Peephole Optimizer (`opt.rs`)
+//! Phase 3b & 4b: 三地址码（TAC）多遍优化器与 RV64 窥孔优化器 / TAC & RV64 Peephole Optimizer (`opt.rs`)
 //!
 //! 支持可配置优化等级（`opt_level: 0 | 1 | 2 | 3`）：
 //! - `-O0` (`opt_level == 0`)：零优化直通，完整保留原始 TAC 指令与基础指令选择结果，便于教学对比调试。
@@ -145,6 +145,7 @@ fn pass_propagate_constants_and_copies(func: &mut TacFunc) -> usize {
     let mut block_val: HashMap<VReg, Operand> = HashMap::new();
     let mut block_slot_addr: HashMap<VReg, (SlotId, i64)> = dom_slot_addr.clone();
     let mut block_glob_addr: HashMap<VReg, (String, i64)> = dom_glob_addr.clone();
+    let mut block_cast: HashMap<VReg, CastKind> = HashMap::new();
     let mut replacements = 0usize;
 
     for ins in &mut func.instrs {
@@ -152,32 +153,40 @@ fn pass_propagate_constants_and_copies(func: &mut TacFunc) -> usize {
             block_val.clear();
             block_slot_addr = dom_slot_addr.clone();
             block_glob_addr = dom_glob_addr.clone();
+            block_cast.clear();
             continue;
         }
 
         // 先替换读取操作数
         replacements += rewrite_instr_operands(ins, &dom_val, &block_val);
 
-        // 地址 + 常量偏移合并：`dst = add addr_v, C` -> `AddrOfSlot` / `AddrOfGlobal`
-        if let TacInstr::BinOp {
-            dst,
-            op: TacBinOp::Add,
-            lhs: Operand::VReg(base_v),
-            rhs: Operand::Const(delta),
-        } = ins
-        {
-            if let Some(&(slot, base_off)) = block_slot_addr.get(base_v) {
-                let d = *dst;
-                let combined = base_off.wrapping_add(*delta);
+        // 地址 + 常量偏移合并（支持可交换的 `add addr_v, C` 与 `add C, addr_v`）-> `AddrOfSlot` / `AddrOfGlobal`
+        let addr_fold_parts = match ins {
+            TacInstr::BinOp {
+                dst,
+                op: TacBinOp::Add,
+                lhs: Operand::VReg(base_v),
+                rhs: Operand::Const(delta),
+            }
+            | TacInstr::BinOp {
+                dst,
+                op: TacBinOp::Add,
+                lhs: Operand::Const(delta),
+                rhs: Operand::VReg(base_v),
+            } => Some((*dst, *base_v, *delta)),
+            _ => None,
+        };
+        if let Some((d, base_v, delta)) = addr_fold_parts {
+            if let Some(&(slot, base_off)) = block_slot_addr.get(&base_v) {
+                let combined = base_off.wrapping_add(delta);
                 *ins = TacInstr::AddrOfSlot {
                     dst: d,
                     slot,
                     offset: combined,
                 };
                 replacements += 1;
-            } else if let Some((gname, base_off)) = block_glob_addr.get(base_v).cloned() {
-                let d = *dst;
-                let combined = base_off.wrapping_add(*delta);
+            } else if let Some((gname, base_off)) = block_glob_addr.get(&base_v).cloned() {
+                let combined = base_off.wrapping_add(delta);
                 *ins = TacInstr::AddrOfGlobal {
                     dst: d,
                     name: gname,
@@ -187,12 +196,45 @@ fn pass_propagate_constants_and_copies(func: &mut TacFunc) -> usize {
             }
         }
 
-        // 若当前指令改写了虚拟寄存器 `d`，先失效所有依赖 `d` 的局部拷贝关系
+        // 消除基本块内连续幂等 `Cast(k, Cast(k, v))`
+        if let TacInstr::Cast {
+            dst,
+            kind,
+            src: Operand::VReg(sv),
+        } = ins
+        {
+            if block_cast.get(sv) == Some(kind) {
+                let d = *dst;
+                let s = *sv;
+                *ins = TacInstr::Copy {
+                    dst: d,
+                    src: Operand::VReg(s),
+                };
+                replacements += 1;
+            }
+        }
+
+        // 在失效 `dst` 映射之前捕获源操作数已确认的位宽转换属性
+        let propagated_cast = match ins {
+            TacInstr::Copy {
+                src: Operand::VReg(sv),
+                ..
+            } => block_cast.get(sv).copied(),
+            TacInstr::Cast { kind, .. } => Some(*kind),
+            _ => None,
+        };
+
+        // 若当前指令改写了虚拟寄存器 `d`，先失效所有依赖 `d` 的局部映射关系
         if let Some(d) = ins.def_vreg() {
             block_val.remove(&d);
             block_val.retain(|_, mapped| *mapped != Operand::VReg(d));
             block_slot_addr.remove(&d);
             block_glob_addr.remove(&d);
+            block_cast.remove(&d);
+        }
+
+        if let (Some(d), Some(k)) = (ins.def_vreg(), propagated_cast) {
+            block_cast.insert(d, k);
         }
 
         match ins {
@@ -1356,7 +1398,7 @@ fn pass_local_cse(func: &mut TacFunc) -> usize {
 }
 
 // ============================================================================
-// Stage 4b: RV64 汇编级窥孔优化器 / RV64 Assembly Peephole Optimizer
+// Phase 4b: RV64 汇编级窥孔优化器 / RV64 Assembly Peephole Optimizer
 // ============================================================================
 
 /// 对生成的 RV64 汇编文本执行窥孔优化：

@@ -240,16 +240,16 @@ int main() {
     exec_shell_cmd(&ctx, "arena_ptr", &records[2]);
     exec_shell_cmd(&ctx, "sig_hash",  &records[3]);
 
-    // 汇总审计所有诊断记录并校验结构体数组完整性
-    int audit_ok = 1;
+    // 汇总校验所有诊断记录并检查结构体数组完整性
+    int diag_ok = 1;
     for (int i = 0; i < 4; i++) {
         if (records[i].passed != 1 || records[i].cmd_id != i + 1) {
-            audit_ok = 0;
+            diag_ok = 0;
             break;
         }
     }
 
-    if (audit_ok && ctx.passed_cnt == 4 && ctx.total_cmds == 4) {
+    if (diag_ok && ctx.passed_cnt == 4 && ctx.total_cmds == 4) {
         uart_puts("[PASS] Lab8: SysC Optimizing Compiler Kernel Shell & Diagnostics Verified!\n");
         return 0;
     }

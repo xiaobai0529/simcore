@@ -1,4 +1,4 @@
-//! Stage 1: SysC 词法分析器 / Lexical Analyzer (`lexer.rs`)
+//! Phase 1: SysC 词法分析器 / Lexical Analyzer (`lexer.rs`)
 //!
 //! 将 SysC 源代码字符流切分为带有精确行列号定位（`line:col`）的词法单元（`Token`）序列。
 //! 支持：

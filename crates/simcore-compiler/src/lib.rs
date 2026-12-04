@@ -5,7 +5,7 @@
 //! GCC/Clang 工具链的前提下，将类 C 高级系统代码直接编译为可在 SimCore 全系统模拟器裸机或内核态运行的
 //! 标准 RV64IMAC 汇编代码，贯通 **编译技术 × 操作系统原理 × 计算机体系结构** 三大核心课程：
 //!
-//! ## 四阶段编译流水线 / Four-Stage Inspectable Pipeline
+//! ## 四阶段编译流水线 / Four-Phase Inspectable Pipeline
 //! 1. **词法分析 (`lexer`)**：支持 `//` 与 `/* ... */` 注释、十六进制/二进制/十进制字面量、转义字符/字符串及精确 `line:col` 诊断。
 //! 2. **语法分析与静态类型检查 (`parser`, `sema`)**：完整 C 运算符优先级、词法嵌套作用域、结构体自然对齐字段偏移计算、**强类型指针步长自动缩放**（`ptr + k` 按 `sizeof(*ptr)` 字节缩放）。
 //! 3. **三地址中间表示与多级优化器 (`ir`, `opt`)**：生成可读的 `TacFunc`/`TacInstr` 三地址码，在 `-O1`/`-O2` 下执行常量折叠、跨块安全常量与拷贝传播、代数恒等式化简、乘除移位强度削减（`x * 8 -> x << 3`, 无符号 `x / 4 -> x >> 2`）、死分支与死临时变量消除。
@@ -41,7 +41,7 @@ pub use sema::{
     SemanticContext, SemanticInfo, StructLayout,
 };
 
-/// 编译错误发生的流水线阶段 / Compiler pipeline stage where a `CompileError` originated.
+/// 编译错误发生的流水线阶段 / Compiler pipeline phase where a `CompileError` originated.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ErrorStage {
     /// 词法分析阶段 (`lexer.rs`)
@@ -57,7 +57,7 @@ pub enum ErrorStage {
 }
 
 impl ErrorStage {
-    /// 阶段名称字符串 / Stage display label.
+    /// 阶段名称字符串 / Pipeline phase display label.
     pub const fn as_str(self) -> &'static str {
         match self {
             ErrorStage::Lexer => "Lexer",
@@ -78,7 +78,7 @@ impl fmt::Display for ErrorStage {
 /// 结构化编译诊断错误（含精确源码行列号）/ Structured compilation error with 1-based `line:col`.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CompileError {
-    /// 报错所属编译阶段 / Pipeline stage
+    /// 报错所属编译阶段 / Pipeline phase
     pub stage: ErrorStage,
     /// 1-based 源码行号 / 1-based line number
     pub line: usize,
@@ -184,29 +184,29 @@ pub struct CompileOutput {
 /// assert!(out.ir_after_opt.contains("ret 42"));
 /// ```
 pub fn compile(source: &str, opts: &CompileOptions) -> Result<CompileOutput, CompileError> {
-    // Stage 1: 词法分析
+    // Phase 1: 词法分析
     let tokens = lexer::tokenize(source)?;
     let token_count = tokens.len().saturating_sub(1);
 
-    // Stage 2a: 语法分析
+    // Phase 2a: 语法分析
     let mut program = parser::parse_program(tokens)?;
 
-    // Stage 2b: 语义与静态类型检查
+    // Phase 2b: 语义与静态类型检查
     let sema_info = sema::check_program(&mut program)?;
     let ast_summary = ast::summarize_ast(&program, &sema_info);
 
-    // Stage 3a: 降级至三地址中间表示（TAC IR）
+    // Phase 3a: 降级至三地址中间表示（TAC IR）
     let mut tac_prog = ir::lower_program(&program, &sema_info)?;
     let ir_instrs_before = tac_prog.instr_count();
     let ir_before_opt = tac_prog.to_string();
     let fn_count = tac_prog.functions.len();
 
-    // Stage 3b: TAC 多遍优化
+    // Phase 3b: TAC 多遍优化
     opt::optimize_ir(&mut tac_prog, opts.opt_level);
     let ir_instrs_after = tac_prog.instr_count();
     let ir_after_opt = tac_prog.to_string();
 
-    // Stage 4: RV64 汇编代码生成（含窥孔优化）
+    // Phase 4: RV64 汇编代码生成（含窥孔优化）
     let assembly = codegen::emit_rv64_asm(&tac_prog, opts)?;
     let asm_lines = assembly
         .lines()
@@ -2057,6 +2057,150 @@ mod tests {
             let out = compile(src, &CompileOptions::bare_metal(opt)).unwrap();
             let vm = MiniRv64Vm::run_asm(&out.assembly);
             assert_eq!(vm.regs[10], 3176, "Zbs bitmanip mismatch at -O{opt}");
+        }
+    }
+
+    #[test]
+    fn test_47_const_expr_signed_vs_unsigned_shr_and_ternary() {
+        let src = r#"
+            const NEG_SHIFT = (-16) >> 2;
+            const U64_SHIFT = ((u64)(-1)) >> 60;
+            const TERNARY_C = (NEG_SHIFT < 0) ? 100 : 200;
+            const LOG_AND_SC = (0 && (10 / 0)) ? 1 : 7;
+
+            i64 g_neg = (-16) >> 2;
+            u64 g_u64 = ((u64)(-1)) >> 60;
+
+            int main() {
+                int ok1 = (NEG_SHIFT == -4) && (g_neg == -4);
+                int ok2 = (U64_SHIFT == 15) && (g_u64 == 15ULL);
+                int ok3 = (TERNARY_C == 100) && (LOG_AND_SC == 7);
+                return ok1 * 100 + ok2 * 10 + ok3;
+            }
+        "#;
+
+        for opt in [0, 1, 2, 3] {
+            let out = compile(src, &CompileOptions::bare_metal(opt)).unwrap();
+            assert!(out.ast_summary.contains("const NEG_SHIFT = -4 "));
+            assert!(out.ast_summary.contains("const U64_SHIFT = 15 "));
+            assert!(out.ast_summary.contains("const TERNARY_C = 100 "));
+            let vm = MiniRv64Vm::run_asm(&out.assembly);
+            assert_eq!(vm.regs[10], 111, "const expr signedness/ternary mismatch at -O{opt}");
+        }
+    }
+
+    #[test]
+    fn test_48_u32_subword_wrapping_bitnot_neg_and_shift_lockstep() {
+        let wrap_src = r#"
+            u32 add_u32_wrap(u32 a, u32 b) {
+                u32 sum = a + b;
+                return sum;
+            }
+        "#;
+        let wrap_o0 = compile(wrap_src, &CompileOptions::library(0)).unwrap();
+        let wrap_o2 = compile(wrap_src, &CompileOptions::library(2)).unwrap();
+        assert_eq!(wrap_o0.ir_before_opt.matches("zext.u32").count(), 3);
+        assert_eq!(wrap_o2.ir_after_opt.matches("zext.u32").count(), 1);
+
+        let src = r#"
+            u64 check_u32_ops(u32 a, u32 b, u8 ch) {
+                u32 x = (u32)(-1);
+                u32 z = 0;
+                u32 msb = (u32)0x80000000;
+                int c1 = (~x == 0) ? 1 : 0;
+                int c2 = (~z == 0xFFFFFFFF) ? 1 : 0;
+                int c3 = ((msb << 1) == 0) ? 1 : 0;
+                int c4 = (((z - 1U) >> 1) == 0x7FFFFFFF) ? 1 : 0;
+                int c5 = (-(u32)1 == 0xFFFFFFFF) ? 1 : 0;
+                int c6 = (~ch == 0) ? 1 : 0;
+                u32 sum = a + b;
+                int c7 = (sum == 1) && (((a + b) >> 1) == 0);
+                return (u64)(c1 + c2 * 2 + c3 * 4 + c4 * 8 + c5 * 16 + c6 * 32 + c7 * 64);
+            }
+
+            int main() {
+                return (int)check_u32_ops((u32)0xFFFFFFFF, 2U, (u8)0xFF);
+            }
+        "#;
+
+        for opt in [0, 1, 2, 3] {
+            let out = compile(src, &CompileOptions::bare_metal(opt)).unwrap();
+            let vm = MiniRv64Vm::run_asm(&out.assembly);
+            assert_eq!(vm.regs[10], 127, "u32/subword wrapping mismatch at -O{opt}");
+        }
+    }
+
+    #[test]
+    fn test_49_mixed_signed_unsigned_integer_promotion_cmp_div_minmax() {
+        let src = r#"
+            int check_mixed(u8 a8, u16 b16, u32 u32_max, u32 u32_msb, int s_neg5, int s_neg2, i64 s64_neg5) {
+                int r = 0;
+                if (a8 > s_neg5) r += 1;
+                if (b16 > s_neg5) r += 2;
+                if (((-10) / a8) == -1) r += 4;
+                if (min(a8, s_neg5) == -5) r += 8;
+                if (((u32)10 > s64_neg5)) r += 16;
+                if (u32_max == (int)-1) r += 32;
+                if (!(u32_max < s_neg2)) r += 64;
+                if ((s_neg2 / (u32)2) == 0x7FFFFFFF) r += 128;
+                if (max(s_neg2, u32_msb) == 0xFFFFFFFE) r += 256;
+                return r;
+            }
+
+            int main() {
+                return check_mixed(10, 10, (u32)0xFFFFFFFF, (u32)0x80000000, -5, -2, -5);
+            }
+        "#;
+
+        for opt in [0, 1, 2, 3] {
+            let out = compile(src, &CompileOptions::bare_metal(opt)).unwrap();
+            let vm = MiniRv64Vm::run_asm(&out.assembly);
+            assert_eq!(vm.regs[10], 511, "mixed signed/unsigned promotion mismatch at -O{opt}");
+        }
+    }
+
+    #[test]
+    fn test_50_symmetric_const_index_plus_ptr_folding_and_o3_cse() {
+        let src = r#"
+            int g_vec[5] = {10, 20, 30, 40, 50};
+
+            int read_sym(int idx) {
+                int local[5] = {1, 2, 3, 4, 5};
+                int a = *(2 + local);
+                int b = *(local + 2);
+                int c = *(3 + g_vec);
+                int d = *(g_vec + idx);
+                return a + b + c + d;
+            }
+
+            int main() {
+                return read_sym(4);
+            }
+        "#;
+
+        let o2 = compile(src, &CompileOptions::bare_metal(2)).unwrap();
+        let o3 = compile(src, &CompileOptions::bare_metal(3)).unwrap();
+        assert!(
+            o2.ir_after_opt.contains("addr_slot $slot0 + 8"),
+            "expected symmetric local offset folding at -O2:\n{}",
+            o2.ir_after_opt
+        );
+        assert!(
+            o2.ir_after_opt.contains("addr_global @g_vec + 12"),
+            "expected symmetric global offset folding at -O2:\n{}",
+            o2.ir_after_opt
+        );
+        assert!(
+            o3.assembly.contains("sh2add "),
+            "expected Zba sh2add for dynamic index at -O3:\n{}",
+            o3.assembly
+        );
+
+        for opt in [0, 1, 2, 3] {
+            let out = compile(src, &CompileOptions::bare_metal(opt)).unwrap();
+            let vm = MiniRv64Vm::run_asm(&out.assembly);
+            // 3 + 3 + 40 + 50 = 96
+            assert_eq!(vm.regs[10], 96, "symmetric pointer offset mismatch at -O{opt}");
         }
     }
 }

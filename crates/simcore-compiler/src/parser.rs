@@ -1,4 +1,4 @@
-//! Stage 2a: SysC 递归下降与算符优先语法分析器 / Recursive-Descent & Precedence Parser (`parser.rs`)
+//! Phase 2a: SysC 递归下降与算符优先语法分析器 / Recursive-Descent & Precedence Parser (`parser.rs`)
 //!
 //! 将词法单元序列解析为结构化 `Program` AST，支持：
 //! - 顶层编译期常量 `const NAME = expr;`、结构体 `struct Name { ... };`、全局变量与一维数组
@@ -127,34 +127,44 @@ impl Parser {
     // ========================================================================
 
     fn eval_const_expr(&self, expr: &Expr) -> Result<i64, CompileError> {
+        Ok(self.eval_const_typed(expr)?.0)
+    }
+
+    fn eval_const_typed(&self, expr: &Expr) -> Result<(i64, bool), CompileError> {
         match &expr.kind {
-            ExprKind::IntLit(v) => Ok(*v as i64),
-            ExprKind::CharLit(c) => Ok(*c as i64),
-            ExprKind::Ident(name) => self.const_env.get(name).copied().ok_or_else(|| {
-                self.err(
-                    expr.span,
-                    format!("`{name}` is not a compile-time constant"),
-                )
-            }),
+            ExprKind::IntLit(v) => Ok((*v as i64, *v > i64::MAX as u64)),
+            ExprKind::CharLit(c) => Ok((*c as i64, true)),
+            ExprKind::Ident(name) => self
+                .const_env
+                .get(name)
+                .copied()
+                .map(|v| (v, false))
+                .ok_or_else(|| {
+                    self.err(
+                        expr.span,
+                        format!("`{name}` is not a compile-time constant"),
+                    )
+                }),
             ExprKind::Cast { target_ty, expr: inner } => {
-                let v = self.eval_const_expr(inner)?;
+                let (v, _) = self.eval_const_typed(inner)?;
                 Ok(match target_ty {
-                    SysType::U8 => (v as u8) as i64,
-                    SysType::I8 => (v as i8) as i64,
-                    SysType::U16 => (v as u16) as i64,
-                    SysType::I16 => (v as i16) as i64,
-                    SysType::U32 => (v as u32) as i64,
-                    SysType::I32 => (v as i32) as i64,
-                    _ => v,
+                    SysType::U8 => ((v as u8) as i64, true),
+                    SysType::I8 => ((v as i8) as i64, false),
+                    SysType::U16 => ((v as u16) as i64, true),
+                    SysType::I16 => ((v as i16) as i64, false),
+                    SysType::U32 => ((v as u32) as i64, true),
+                    SysType::I32 => ((v as i32) as i64, false),
+                    SysType::U64 | SysType::Ptr(_) => (v, true),
+                    _ => (v, false),
                 })
             }
             ExprKind::Unary { op, expr: inner } => {
-                let v = self.eval_const_expr(inner)?;
+                let (v, u) = self.eval_const_typed(inner)?;
                 match op {
-                    UnaryOp::Neg => Ok(v.wrapping_neg()),
-                    UnaryOp::Plus => Ok(v),
-                    UnaryOp::BitNot => Ok(!v),
-                    UnaryOp::LogNot => Ok(if v == 0 { 1 } else { 0 }),
+                    UnaryOp::Neg => Ok((v.wrapping_neg(), u)),
+                    UnaryOp::Plus => Ok((v, u)),
+                    UnaryOp::BitNot => Ok((!v, u)),
+                    UnaryOp::LogNot => Ok((i64::from(v == 0), false)),
                     _ => Err(self.err(
                         expr.span,
                         "unsupported unary operator in compile-time constant expression",
@@ -162,37 +172,80 @@ impl Parser {
                 }
             }
             ExprKind::Binary { op, lhs, rhs } => {
-                let l = self.eval_const_expr(lhs)?;
-                let r = self.eval_const_expr(rhs)?;
+                if *op == BinOp::LogAnd {
+                    let (l, _) = self.eval_const_typed(lhs)?;
+                    if l == 0 {
+                        return Ok((0, false));
+                    }
+                    let (r, _) = self.eval_const_typed(rhs)?;
+                    return Ok((i64::from(r != 0), false));
+                }
+                if *op == BinOp::LogOr {
+                    let (l, _) = self.eval_const_typed(lhs)?;
+                    if l != 0 {
+                        return Ok((1, false));
+                    }
+                    let (r, _) = self.eval_const_typed(rhs)?;
+                    return Ok((i64::from(r != 0), false));
+                }
+                let (l, lu) = self.eval_const_typed(lhs)?;
+                let (r, ru) = self.eval_const_typed(rhs)?;
+                let unsigned_pair = lu || ru;
+                let sh = (r & 63) as u32;
                 match op {
-                    BinOp::Add => Ok(l.wrapping_add(r)),
-                    BinOp::Sub => Ok(l.wrapping_sub(r)),
-                    BinOp::Mul => Ok(l.wrapping_mul(r)),
+                    BinOp::Add => Ok((l.wrapping_add(r), unsigned_pair)),
+                    BinOp::Sub => Ok((l.wrapping_sub(r), unsigned_pair)),
+                    BinOp::Mul => Ok((l.wrapping_mul(r), unsigned_pair)),
                     BinOp::Div => {
                         if r == 0 {
                             return Err(self.err(expr.span, "division by zero in constant expression"));
                         }
-                        Ok(l.wrapping_div(r))
+                        if unsigned_pair {
+                            Ok(((l as u64).wrapping_div(r as u64) as i64, true))
+                        } else {
+                            Ok((l.wrapping_div(r), false))
+                        }
                     }
                     BinOp::Rem => {
                         if r == 0 {
                             return Err(self.err(expr.span, "modulo by zero in constant expression"));
                         }
-                        Ok(l.wrapping_rem(r))
+                        if unsigned_pair {
+                            Ok(((l as u64).wrapping_rem(r as u64) as i64, true))
+                        } else {
+                            Ok((l.wrapping_rem(r), false))
+                        }
                     }
-                    BinOp::BitAnd => Ok(l & r),
-                    BinOp::BitOr => Ok(l | r),
-                    BinOp::BitXor => Ok(l ^ r),
-                    BinOp::Shl => Ok(l.wrapping_shl((r & 63) as u32)),
-                    BinOp::Shr => Ok(((l as u64).wrapping_shr((r & 63) as u32)) as i64),
-                    BinOp::Eq => Ok(i64::from(l == r)),
-                    BinOp::Ne => Ok(i64::from(l != r)),
-                    BinOp::Lt => Ok(i64::from(l < r)),
-                    BinOp::Le => Ok(i64::from(l <= r)),
-                    BinOp::Gt => Ok(i64::from(l > r)),
-                    BinOp::Ge => Ok(i64::from(l >= r)),
-                    BinOp::LogAnd => Ok(i64::from(l != 0 && r != 0)),
-                    BinOp::LogOr => Ok(i64::from(l != 0 || r != 0)),
+                    BinOp::BitAnd => Ok((l & r, unsigned_pair)),
+                    BinOp::BitOr => Ok((l | r, unsigned_pair)),
+                    BinOp::BitXor => Ok((l ^ r, unsigned_pair)),
+                    BinOp::Shl => Ok((l.wrapping_shl(sh), lu)),
+                    BinOp::Shr => {
+                        if lu {
+                            Ok((((l as u64).wrapping_shr(sh)) as i64, true))
+                        } else {
+                            Ok((l.wrapping_shr(sh), false))
+                        }
+                    }
+                    BinOp::Eq => Ok((i64::from(l == r), false)),
+                    BinOp::Ne => Ok((i64::from(l != r), false)),
+                    BinOp::Lt => Ok((
+                        i64::from(if unsigned_pair { (l as u64) < (r as u64) } else { l < r }),
+                        false,
+                    )),
+                    BinOp::Le => Ok((
+                        i64::from(if unsigned_pair { (l as u64) <= (r as u64) } else { l <= r }),
+                        false,
+                    )),
+                    BinOp::Gt => Ok((
+                        i64::from(if unsigned_pair { (l as u64) > (r as u64) } else { l > r }),
+                        false,
+                    )),
+                    BinOp::Ge => Ok((
+                        i64::from(if unsigned_pair { (l as u64) >= (r as u64) } else { l >= r }),
+                        false,
+                    )),
+                    BinOp::LogAnd | BinOp::LogOr => unreachable!("handled above"),
                 }
             }
             ExprKind::Ternary {
@@ -200,11 +253,11 @@ impl Parser {
                 then_expr,
                 else_expr,
             } => {
-                let c = self.eval_const_expr(cond)?;
+                let (c, _) = self.eval_const_typed(cond)?;
                 if c != 0 {
-                    self.eval_const_expr(then_expr)
+                    self.eval_const_typed(then_expr)
                 } else {
-                    self.eval_const_expr(else_expr)
+                    self.eval_const_typed(else_expr)
                 }
             }
             _ => Err(self.err(expr.span, "expression is not a compile-time constant")),

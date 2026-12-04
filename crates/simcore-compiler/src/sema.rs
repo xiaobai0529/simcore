@@ -1,4 +1,4 @@
-//! Stage 2b: SysC 语义与静态类型检查器 / Semantic & Static Type Checker (`sema.rs`)
+//! Phase 2b: SysC 语义与静态类型检查器 / Semantic & Static Type Checker (`sema.rs`)
 //!
 //! 对语法树执行两遍语义验证与类型推导（并将推导后的精确 `SysType` 回填至每个 `Expr.ty` 节点）：
 //! 1. **结构体自然对齐内存布局计算**：计算每个字段的字节偏移（`offset`）、对齐边界（`align`）与总大小（`size`），拒绝非法递归值嵌套与重复字段。
@@ -423,12 +423,16 @@ impl TypeChecker {
     }
 
     fn eval_sema_const(&self, expr: &Expr) -> Result<i64, CompileError> {
+        Ok(self.eval_sema_const_typed(expr)?.0)
+    }
+
+    fn eval_sema_const_typed(&self, expr: &Expr) -> Result<(i64, bool), CompileError> {
         match &expr.kind {
-            ExprKind::IntLit(v) => Ok(*v as i64),
-            ExprKind::CharLit(c) => Ok(*c as i64),
+            ExprKind::IntLit(v) => Ok((*v as i64, *v > i64::MAX as u64)),
+            ExprKind::CharLit(c) => Ok((*c as i64, true)),
             ExprKind::Ident(name) => {
                 if let Some(ScopeEntry::Const(v)) = self.lookup_symbol(name) {
-                    Ok(v)
+                    Ok((v, false))
                 } else {
                     Err(self.err(
                         expr.span,
@@ -439,62 +443,118 @@ impl TypeChecker {
             ExprKind::SizeofType(ty) => self
                 .info
                 .size_of(ty)
-                .map(|n| n as i64)
+                .map(|n| (n as i64, true))
                 .map_err(|m| self.err(expr.span, m)),
             ExprKind::Cast { target_ty, expr: inner } => {
-                let v = self.eval_sema_const(inner)?;
+                let (v, _) = self.eval_sema_const_typed(inner)?;
                 Ok(match target_ty {
-                    SysType::U8 => (v as u8) as i64,
-                    SysType::I8 => (v as i8) as i64,
-                    SysType::U16 => (v as u16) as i64,
-                    SysType::I16 => (v as i16) as i64,
-                    SysType::U32 => (v as u32) as i64,
-                    SysType::I32 => (v as i32) as i64,
-                    _ => v,
+                    SysType::U8 => ((v as u8) as i64, true),
+                    SysType::I8 => ((v as i8) as i64, false),
+                    SysType::U16 => ((v as u16) as i64, true),
+                    SysType::I16 => ((v as i16) as i64, false),
+                    SysType::U32 => ((v as u32) as i64, true),
+                    SysType::I32 => ((v as i32) as i64, false),
+                    SysType::U64 | SysType::Ptr(_) => (v, true),
+                    _ => (v, false),
                 })
             }
             ExprKind::Unary { op, expr: inner } => {
-                let v = self.eval_sema_const(inner)?;
+                let (v, u) = self.eval_sema_const_typed(inner)?;
                 match op {
-                    UnaryOp::Neg => Ok(v.wrapping_neg()),
-                    UnaryOp::Plus => Ok(v),
-                    UnaryOp::BitNot => Ok(!v),
-                    UnaryOp::LogNot => Ok(i64::from(v == 0)),
+                    UnaryOp::Neg => Ok((v.wrapping_neg(), u)),
+                    UnaryOp::Plus => Ok((v, u)),
+                    UnaryOp::BitNot => Ok((!v, u)),
+                    UnaryOp::LogNot => Ok((i64::from(v == 0), false)),
                     _ => Err(self.err(expr.span, "invalid unary operator in constant expression")),
                 }
             }
             ExprKind::Binary { op, lhs, rhs } => {
-                let l = self.eval_sema_const(lhs)?;
-                let r = self.eval_sema_const(rhs)?;
+                if *op == BinOp::LogAnd {
+                    let (l, _) = self.eval_sema_const_typed(lhs)?;
+                    if l == 0 {
+                        return Ok((0, false));
+                    }
+                    let (r, _) = self.eval_sema_const_typed(rhs)?;
+                    return Ok((i64::from(r != 0), false));
+                }
+                if *op == BinOp::LogOr {
+                    let (l, _) = self.eval_sema_const_typed(lhs)?;
+                    if l != 0 {
+                        return Ok((1, false));
+                    }
+                    let (r, _) = self.eval_sema_const_typed(rhs)?;
+                    return Ok((i64::from(r != 0), false));
+                }
+                let (l, lu) = self.eval_sema_const_typed(lhs)?;
+                let (r, ru) = self.eval_sema_const_typed(rhs)?;
+                let unsigned_pair = lu || ru;
+                let sh = (r & 63) as u32;
                 match op {
-                    BinOp::Add => Ok(l.wrapping_add(r)),
-                    BinOp::Sub => Ok(l.wrapping_sub(r)),
-                    BinOp::Mul => Ok(l.wrapping_mul(r)),
+                    BinOp::Add => Ok((l.wrapping_add(r), unsigned_pair)),
+                    BinOp::Sub => Ok((l.wrapping_sub(r), unsigned_pair)),
+                    BinOp::Mul => Ok((l.wrapping_mul(r), unsigned_pair)),
                     BinOp::Div => {
                         if r == 0 {
                             return Err(self.err(expr.span, "division by zero in constant expression"));
                         }
-                        Ok(l.wrapping_div(r))
+                        if unsigned_pair {
+                            Ok(((l as u64).wrapping_div(r as u64) as i64, true))
+                        } else {
+                            Ok((l.wrapping_div(r), false))
+                        }
                     }
                     BinOp::Rem => {
                         if r == 0 {
                             return Err(self.err(expr.span, "modulo by zero in constant expression"));
                         }
-                        Ok(l.wrapping_rem(r))
+                        if unsigned_pair {
+                            Ok(((l as u64).wrapping_rem(r as u64) as i64, true))
+                        } else {
+                            Ok((l.wrapping_rem(r), false))
+                        }
                     }
-                    BinOp::BitAnd => Ok(l & r),
-                    BinOp::BitOr => Ok(l | r),
-                    BinOp::BitXor => Ok(l ^ r),
-                    BinOp::Shl => Ok(l.wrapping_shl((r & 63) as u32)),
-                    BinOp::Shr => Ok(((l as u64).wrapping_shr((r & 63) as u32)) as i64),
-                    BinOp::Eq => Ok(i64::from(l == r)),
-                    BinOp::Ne => Ok(i64::from(l != r)),
-                    BinOp::Lt => Ok(i64::from(l < r)),
-                    BinOp::Le => Ok(i64::from(l <= r)),
-                    BinOp::Gt => Ok(i64::from(l > r)),
-                    BinOp::Ge => Ok(i64::from(l >= r)),
-                    BinOp::LogAnd => Ok(i64::from(l != 0 && r != 0)),
-                    BinOp::LogOr => Ok(i64::from(l != 0 || r != 0)),
+                    BinOp::BitAnd => Ok((l & r, unsigned_pair)),
+                    BinOp::BitOr => Ok((l | r, unsigned_pair)),
+                    BinOp::BitXor => Ok((l ^ r, unsigned_pair)),
+                    BinOp::Shl => Ok((l.wrapping_shl(sh), lu)),
+                    BinOp::Shr => {
+                        if lu {
+                            Ok((((l as u64).wrapping_shr(sh)) as i64, true))
+                        } else {
+                            Ok((l.wrapping_shr(sh), false))
+                        }
+                    }
+                    BinOp::Eq => Ok((i64::from(l == r), false)),
+                    BinOp::Ne => Ok((i64::from(l != r), false)),
+                    BinOp::Lt => Ok((
+                        i64::from(if unsigned_pair { (l as u64) < (r as u64) } else { l < r }),
+                        false,
+                    )),
+                    BinOp::Le => Ok((
+                        i64::from(if unsigned_pair { (l as u64) <= (r as u64) } else { l <= r }),
+                        false,
+                    )),
+                    BinOp::Gt => Ok((
+                        i64::from(if unsigned_pair { (l as u64) > (r as u64) } else { l > r }),
+                        false,
+                    )),
+                    BinOp::Ge => Ok((
+                        i64::from(if unsigned_pair { (l as u64) >= (r as u64) } else { l >= r }),
+                        false,
+                    )),
+                    BinOp::LogAnd | BinOp::LogOr => unreachable!("handled above"),
+                }
+            }
+            ExprKind::Ternary {
+                cond,
+                then_expr,
+                else_expr,
+            } => {
+                let (c, _) = self.eval_sema_const_typed(cond)?;
+                if c != 0 {
+                    self.eval_sema_const_typed(then_expr)
+                } else {
+                    self.eval_sema_const_typed(else_expr)
                 }
             }
             _ => Err(self.err(expr.span, "expected compile-time constant expression")),

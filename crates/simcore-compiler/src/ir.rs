@@ -1,4 +1,4 @@
-//! Stage 3a: 三地址中间表示（TAC IR）定义与 AST 降级器 / Three-Address Code IR & Lowering (`ir.rs`)
+//! Phase 3a: 三地址中间表示（TAC IR）定义与 AST 降级器 / Three-Address Code IR & Lowering (`ir.rs`)
 //!
 //! 将通过静态类型检查的 `Program` AST 降级为结构清晰、适合多遍数据流分析与教学可视化的三地址码（TAC）：
 //! - `TacProgram` 包含函数列表 `TacFunc`、已解析全局数据段 `TacGlobal` 与去重字符串字面量池
@@ -820,6 +820,24 @@ impl<'a> IrBuilder<'a> {
     }
 }
 
+fn common_arith_type(l_ty: &SysType, r_ty: &SysType) -> SysType {
+    if l_ty.is_pointer() || r_ty.is_pointer() {
+        return SysType::U64;
+    }
+    let rank = l_ty.int_rank().max(4).max(r_ty.int_rank().max(4));
+    if rank >= 8 {
+        if *l_ty == SysType::U64 || *r_ty == SysType::U64 {
+            SysType::U64
+        } else {
+            SysType::I64
+        }
+    } else if *l_ty == SysType::U32 || *r_ty == SysType::U32 {
+        SysType::U32
+    } else {
+        SysType::I32
+    }
+}
+
 fn mem_access_spec(ty: &SysType) -> (MemWidth, bool) {
     match ty {
         SysType::I8 => (MemWidth::B1, true),
@@ -1569,7 +1587,12 @@ impl<'b, 'a> FuncLowerCtx<'b, 'a> {
                         op: TacUnaryOp::Neg,
                         src,
                     });
-                    Ok(Some(Operand::VReg(dst)))
+                    let res = if expr.ty == SysType::U32 {
+                        self.coerce_scalar(Operand::VReg(dst), &SysType::U32)
+                    } else {
+                        Operand::VReg(dst)
+                    };
+                    Ok(Some(res))
                 }
                 UnaryOp::BitNot => {
                     let src = self.lower_rvalue(inner)?;
@@ -1579,7 +1602,12 @@ impl<'b, 'a> FuncLowerCtx<'b, 'a> {
                         op: TacUnaryOp::BitNot,
                         src,
                     });
-                    Ok(Some(Operand::VReg(dst)))
+                    let res = if matches!(expr.ty, SysType::U8 | SysType::U16 | SysType::U32) {
+                        self.coerce_scalar(Operand::VReg(dst), &expr.ty)
+                    } else {
+                        Operand::VReg(dst)
+                    };
+                    Ok(Some(res))
                 }
                 UnaryOp::LogNot => {
                     let src = self.lower_rvalue(inner)?;
@@ -1934,25 +1962,66 @@ impl<'b, 'a> FuncLowerCtx<'b, 'a> {
     fn emit_scalar_binop(
         &mut self,
         op: BinOp,
-        l_op: Operand,
+        mut l_op: Operand,
         l_ty: &SysType,
-        r_op: Operand,
+        mut r_op: Operand,
         r_ty: &SysType,
     ) -> Operand {
-        let unsigned_pair = l_ty.is_unsigned() || r_ty.is_unsigned();
+        if op == BinOp::Shl {
+            let dst = self.alloc_vreg();
+            self.emit(TacInstr::BinOp {
+                dst,
+                op: TacBinOp::Shl,
+                lhs: l_op,
+                rhs: r_op,
+            });
+            return if matches!(l_ty, SysType::U8 | SysType::U16 | SysType::U32) {
+                self.coerce_scalar(Operand::VReg(dst), &SysType::U32)
+            } else {
+                Operand::VReg(dst)
+            };
+        }
+        if op == BinOp::Shr {
+            let dst = self.alloc_vreg();
+            self.emit(TacInstr::BinOp {
+                dst,
+                op: if l_ty.is_unsigned() {
+                    TacBinOp::LShr
+                } else {
+                    TacBinOp::Shr
+                },
+                lhs: l_op,
+                rhs: r_op,
+            });
+            return Operand::VReg(dst);
+        }
+
+        let common_ty = common_arith_type(l_ty, r_ty);
+        let is_unsigned = common_ty.is_unsigned();
+        if common_ty == SysType::U32
+            && !matches!(op, BinOp::Add | BinOp::Sub | BinOp::Mul)
+        {
+            if l_ty.is_signed() {
+                l_op = self.coerce_scalar(l_op, &SysType::U32);
+            }
+            if r_ty.is_signed() {
+                r_op = self.coerce_scalar(r_op, &SysType::U32);
+            }
+        }
+
         let tac_op = match op {
             BinOp::Add => TacBinOp::Add,
             BinOp::Sub => TacBinOp::Sub,
             BinOp::Mul => TacBinOp::Mul,
             BinOp::Div => {
-                if unsigned_pair {
+                if is_unsigned {
                     TacBinOp::UDiv
                 } else {
                     TacBinOp::SDiv
                 }
             }
             BinOp::Rem => {
-                if unsigned_pair {
+                if is_unsigned {
                     TacBinOp::URem
                 } else {
                     TacBinOp::SRem
@@ -1961,44 +2030,37 @@ impl<'b, 'a> FuncLowerCtx<'b, 'a> {
             BinOp::BitAnd => TacBinOp::And,
             BinOp::BitOr => TacBinOp::Or,
             BinOp::BitXor => TacBinOp::Xor,
-            BinOp::Shl => TacBinOp::Shl,
-            BinOp::Shr => {
-                if l_ty.is_unsigned() {
-                    TacBinOp::LShr
-                } else {
-                    TacBinOp::Shr
-                }
-            }
             BinOp::Eq => TacBinOp::Eq,
             BinOp::Ne => TacBinOp::Ne,
             BinOp::Lt => {
-                if unsigned_pair {
+                if is_unsigned {
                     TacBinOp::Sltu
                 } else {
                     TacBinOp::Slt
                 }
             }
             BinOp::Le => {
-                if unsigned_pair {
+                if is_unsigned {
                     TacBinOp::Ule
                 } else {
                     TacBinOp::Sle
                 }
             }
             BinOp::Gt => {
-                if unsigned_pair {
+                if is_unsigned {
                     TacBinOp::Ugt
                 } else {
                     TacBinOp::Sgt
                 }
             }
             BinOp::Ge => {
-                if unsigned_pair {
+                if is_unsigned {
                     TacBinOp::Uge
                 } else {
                     TacBinOp::Sge
                 }
             }
+            BinOp::Shl | BinOp::Shr => unreachable!("handled above"),
             BinOp::LogAnd | BinOp::LogOr => unreachable!("handled by short-circuit"),
         };
 
@@ -2009,7 +2071,11 @@ impl<'b, 'a> FuncLowerCtx<'b, 'a> {
             lhs: l_op,
             rhs: r_op,
         });
-        Operand::VReg(dst)
+        if common_ty == SysType::U32 && matches!(op, BinOp::Add | BinOp::Sub | BinOp::Mul) {
+            self.coerce_scalar(Operand::VReg(dst), &SysType::U32)
+        } else {
+            Operand::VReg(dst)
+        }
     }
 
     fn lower_intrinsic(
@@ -2141,10 +2207,19 @@ impl<'b, 'a> FuncLowerCtx<'b, 'a> {
             IntrinsicKind::Min | IntrinsicKind::Max => {
                 let l_ty = args[0].ty.decay();
                 let r_ty = args[1].ty.decay();
-                let l_op = self.lower_rvalue(&args[0])?;
-                let r_op = self.lower_rvalue(&args[1])?;
-                let unsigned_pair = l_ty.is_unsigned() || r_ty.is_unsigned();
-                let op = match (kind, unsigned_pair) {
+                let mut l_op = self.lower_rvalue(&args[0])?;
+                let mut r_op = self.lower_rvalue(&args[1])?;
+                let common_ty = common_arith_type(&l_ty, &r_ty);
+                let is_unsigned = common_ty.is_unsigned();
+                if common_ty == SysType::U32 {
+                    if l_ty.is_signed() {
+                        l_op = self.coerce_scalar(l_op, &SysType::U32);
+                    }
+                    if r_ty.is_signed() {
+                        r_op = self.coerce_scalar(r_op, &SysType::U32);
+                    }
+                }
+                let op = match (kind, is_unsigned) {
                     (IntrinsicKind::Min, false) => TacBinOp::SMin,
                     (IntrinsicKind::Min, true) => TacBinOp::UMin,
                     (IntrinsicKind::Max, false) => TacBinOp::SMax,
