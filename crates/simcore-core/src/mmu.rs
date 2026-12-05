@@ -38,8 +38,10 @@ pub const PTE_A: u64 = 1 << 6;
 /// Sv39 PTE Bit 7: Dirty (`D`).
 pub const PTE_D: u64 = 1 << 7;
 
-/// Reserved upper bits in a standard Sv39 PTE (`[63:54]` when Svnapot/Svpbmt are absent).
+/// Reserved upper bits in a standard Sv39/Sv48 PTE (`[63:54]` when Svnapot/Svpbmt are absent).
 const PTE_RESERVED_HIGH_MASK: u64 = 0xFFC0_0000_0000_0000;
+/// Bits reserved (`D`, `A`, `U`) in non-leaf (`V=1, R=0, W=0, X=0`) Sv39/Sv48 PTEs.
+const PTE_NONLEAF_RESERVED_MASK: u64 = PTE_D | PTE_A | PTE_U;
 
 /// Memory access intent passed to the Sv39 MMU.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -164,7 +166,7 @@ fn write_pte_phys(
         .map_err(|_| kind.access_fault())
 }
 
-/// Translates virtual address `vaddr` to a physical address `paddr` under Bare or Sv39 mode.
+/// Translates virtual address `vaddr` to a physical address `paddr` under Bare, Sv39, or Sv48 mode.
 ///
 /// Updates [`TlbProfiler`](simcore_hw::TlbProfiler) via `bus.cache.record_tlb_lookup(vpn, asid)`
 /// and atomically sets hardware `A`/`D` bits in physical DRAM on valid Sv39 leaf translations.
@@ -311,9 +313,9 @@ pub(crate) fn translate_vaddr_with_pt_track(
             return Err(access_kind.page_fault());
         }
 
-        // Pointer to next-level page table
+        // Pointer to next-level page table (`D`, `A`, `U` reserved and must be zero)
         if !r && !x {
-            if level == 0 {
+            if level == 0 || (pte & PTE_NONLEAF_RESERVED_MASK) != 0 {
                 return Err(access_kind.page_fault());
             }
             let next_ppn = (pte >> 10) & SATP_PPN_MASK;
@@ -432,7 +434,7 @@ pub fn peek_translate_vaddr(
             return None;
         }
         if !r && !x {
-            if level == 0 {
+            if level == 0 || (pte & PTE_NONLEAF_RESERVED_MASK) != 0 {
                 return None;
             }
             table_pa = ((pte >> 10) & SATP_PPN_MASK) << 12;
@@ -467,7 +469,7 @@ pub struct PageTableMapping {
     pub flags_raw: u8,
     /// Formatted 8-character PTE permission string (e.g. `"DAG-XWRV"`).
     pub flags_str: String,
-    /// Sv39 page table level (`2` = 1 GiB gigapage, `1` = 2 MiB megapage, `0` = 4 KiB page).
+    /// Page table leaf level (`3` = 512 GiB terapage, `2` = 1 GiB gigapage, `1` = 2 MiB megapage, `0` = 4 KiB page).
     pub level: u8,
     /// Number of contiguous same-level leaf PTEs coalesced into this entry.
     pub page_count: usize,
@@ -572,7 +574,7 @@ fn walk_page_table_inspect(
         let ppn = (pte >> 10) & SATP_PPN_MASK;
 
         if !r && !x {
-            if level > 0 {
+            if level > 0 && (pte & PTE_NONLEAF_RESERVED_MASK) == 0 {
                 walk_page_table_inspect(
                     dram,
                     ppn << 12,

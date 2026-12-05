@@ -325,8 +325,8 @@ fn invalidate_on_virtio_mmio(
 #[inline]
 fn record_l1d_fast(bus: &mut SystemBus, dc: &mut DecodeCache, paddr: u64, is_write: bool) {
     let line = paddr >> 6;
-    if dc.mru_l1d_gen == dc.l1d_gen
-        && dc.mru_l1d_line == line
+    let same_mru_line = dc.mru_l1d_gen == dc.l1d_gen && dc.mru_l1d_line == line;
+    if same_mru_line
         && (!is_write || dc.mru_l1d_dirty)
         && bus.cache.l1d.config.line_bytes == 64
     {
@@ -344,8 +344,9 @@ fn record_l1d_fast(bus: &mut SystemBus, dc: &mut DecodeCache, paddr: u64, is_wri
         dc.bump_l1d_gen();
     }
     if bus.cache.l1d.config.line_bytes == 64 {
+        let preserved_dirty = same_mru_line && dc.mru_l1d_dirty && hit;
         dc.mru_l1d_line = line;
-        dc.mru_l1d_dirty = is_write || (dc.mru_l1d_line == line && dc.mru_l1d_dirty && hit);
+        dc.mru_l1d_dirty = is_write || preserved_dirty;
         dc.mru_l1d_gen = dc.l1d_gen;
     }
 }

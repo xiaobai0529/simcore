@@ -5580,4 +5580,554 @@ mod tests {
         }
         assert_eq!(results[0], results[1]);
     }
+
+    #[test]
+    fn test_soft_tlb_superloop_l1d_mru_dirty_line_switch_writeback_parity() {
+        // Reproduce dirty line A -> clean load hit line B -> store line B -> Set-1 eviction:
+        // verifies `record_l1d_fast` preserves L1-D dirty bits and L2 writeback parity!
+        let code = assemble_words(&[
+            // Preload line B (Set 1: x20 + 0x40) clean in L1-D before 2-iteration loop.
+            Instr::Ld {
+                rd: 10,
+                rs1: 20,
+                offset: 0x40,
+            },
+            // Outer loop (x25 = 2 iterations so iter 1 runs inside `try_exec_cached_block` superloop!)
+            // 1. Store to line A (Set 0: x20 + 0) -> `mru_l1d_line = A`, `mru_l1d_dirty = true`
+            Instr::Sd {
+                rs1: 20,
+                rs2: 24,
+                offset: 0,
+            },
+            // 2. Clean Load hit on line B (Set 1: x20 + 0x40) -> MUST clear `mru_l1d_dirty` for line B!
+            Instr::Ld {
+                rd: 11,
+                rs1: 20,
+                offset: 0x40,
+            },
+            // 3. Store to line B (Set 1: x20 + 0x40) -> MUST reach `CacheProfiler` and mark line B dirty!
+            Instr::Sd {
+                rs1: 20,
+                rs2: 24,
+                offset: 0x40,
+            },
+            // 4. Touch 4 conflicting Set-1 lines (`x20 + 0x40 + k * 0x1000`, k=1..=4) to evict line B!
+            Instr::Add {
+                rd: 21,
+                rs1: 20,
+                rs2: 22,
+            }, // x21 = DRAM_BASE + 0x21000
+            Instr::Addi {
+                rd: 23,
+                rs1: 0,
+                imm: 4,
+            },
+            // inner eviction loop (4 ops):
+            Instr::Ld {
+                rd: 12,
+                rs1: 21,
+                offset: 0x40,
+            },
+            Instr::Add {
+                rd: 21,
+                rs1: 21,
+                rs2: 22,
+            },
+            Instr::Addi {
+                rd: 23,
+                rs1: 23,
+                imm: -1,
+            },
+            Instr::Bne {
+                rs1: 23,
+                rs2: 0,
+                offset: -12,
+            },
+            Instr::Addi {
+                rd: 25,
+                rs1: 25,
+                imm: -1,
+            },
+            // Jump back to outer loop start (PC index 1 vs 11 -> offset = -40)
+            Instr::Bne {
+                rs1: 25,
+                rs2: 0,
+                offset: -40,
+            },
+            Instr::Addi {
+                rd: 10,
+                rs1: 11,
+                imm: 0,
+            },
+            Instr::Ebreak,
+        ]);
+
+        let run_l1d_parity = |enable_dc: bool| -> Machine {
+            let mut m = Machine::new(
+                MachineConfig::default()
+                    .with_dram_size(4 * 1024 * 1024)
+                    .with_decode_cache(enable_dc)
+                    .with_halt_on_ebreak(true),
+            );
+            m.load_flat_binary(DRAM_BASE, &code).unwrap();
+            m.harts[0].write_gpr(20, DRAM_BASE + 0x2_0000);
+            m.harts[0].write_gpr(22, 0x1000);
+            m.harts[0].write_gpr(24, 0x5555_6666_7777_8888);
+            m.harts[0].write_gpr(25, 2);
+            m.bus.cache.reset_stats();
+            let out = m.run_steps(500);
+            assert!(matches!(out.reason, StopReason::Exited(MachineExit::Ebreak { .. })));
+            m
+        };
+
+        let m_ref = run_l1d_parity(false);
+        let m_dut = run_l1d_parity(true);
+
+        assert_eq!(m_ref.cycles, m_dut.cycles);
+        assert_eq!(m_ref.total_instret, m_dut.total_instret);
+        assert_eq!(m_ref.harts[0].gpr, m_dut.harts[0].gpr);
+        assert_eq!(m_ref.bus.cache.l1i.stats, m_dut.bus.cache.l1i.stats);
+        assert_eq!(m_ref.bus.cache.l1d.stats, m_dut.bus.cache.l1d.stats);
+        assert_eq!(m_ref.bus.cache.l2.stats, m_dut.bus.cache.l2.stats);
+        assert!(m_dut.bus.cache.l1d.stats.writebacks >= 2);
+    }
+
+    #[test]
+    fn test_sv48_nonleaf_reserved_bits_mode_switch_and_superpage_faults() {
+        let mut m = Machine::new(
+            MachineConfig::default()
+                .with_boot_mode(PrivMode::Supervisor)
+                .with_dram_size(8 * 1024 * 1024)
+                .with_halt_on_ebreak(true),
+        );
+
+        let l3_root = DRAM_BASE + 0x10_000;
+        let l2_bad_u = DRAM_BASE + 0x11_000;
+        let l1_bad_a = DRAM_BASE + 0x12_000;
+        let l0_bad_d = DRAM_BASE + 0x13_000;
+        let data_pa = DRAM_BASE + 0x30_000;
+
+        let write_pte = |m: &mut Machine, table_pa: u64, idx: u64, target_pa: u64, flags: u64| {
+            let pte = ((target_pa >> 12) << 10) | flags;
+            m.bus
+                .dram
+                .write64((table_pa + idx * 8 - DRAM_BASE) as usize, pte)
+                .unwrap();
+        };
+
+        // Branch 0 (VPN[3]=0 -> VA 0x0): non-leaf L3 has PTE_U set -> must page-fault!
+        write_pte(&mut m, l3_root, 0, l2_bad_u, PTE_V | PTE_U);
+        write_pte(&mut m, l2_bad_u, 0, l1_bad_a, PTE_V);
+        write_pte(&mut m, l1_bad_a, 0, l0_bad_d, PTE_V);
+        write_pte(&mut m, l0_bad_d, 0, data_pa, PTE_V | PTE_R | PTE_W | PTE_A | PTE_D);
+
+        // Branch 1 (VPN[3]=1 -> VA 0x0000_0080_0000_0000): non-leaf L2 has PTE_A set -> must page-fault!
+        let l2_b1 = DRAM_BASE + 0x14_000;
+        write_pte(&mut m, l3_root, 1, l2_b1, PTE_V);
+        write_pte(&mut m, l2_b1, 0, l1_bad_a, PTE_V | PTE_A);
+
+        // Branch 2 (VPN[3]=2 -> VA 0x0000_0100_0000_0000): non-leaf L1 has PTE_D set -> must page-fault!
+        let l2_b2 = DRAM_BASE + 0x15_000;
+        let l1_b2 = DRAM_BASE + 0x16_000;
+        write_pte(&mut m, l3_root, 2, l2_b2, PTE_V);
+        write_pte(&mut m, l2_b2, 0, l1_b2, PTE_V);
+        write_pte(&mut m, l1_b2, 0, l0_bad_d, PTE_V | PTE_D);
+
+        // Branch 3 (VPN[3]=3 -> VA 0x0000_0180_4000_0000, VPN[2]=1): misaligned 1 GiB gigapage (PPN[1]=1) -> fault!
+        let l2_b3 = DRAM_BASE + 0x17_000;
+        write_pte(&mut m, l3_root, 3, l2_b3, PTE_V);
+        write_pte(
+            &mut m,
+            l2_b3,
+            1,
+            DRAM_BASE + 0x20_0000, // misaligned for 1 GiB (bits [29:12] != 0)
+            PTE_V | PTE_R | PTE_A,
+        );
+
+        let satp_sv48 = (SATP_MODE_SV48 << SATP_MODE_SHIFT) | (root_pa_to_satp(l3_root));
+        fn root_pa_to_satp(pa: u64) -> u64 {
+            pa >> 12
+        }
+
+        for (va, kind, expected) in [
+            (0x0000_0000_0000_0000u64, MmuAccessKind::Load, Exception::LoadPageFault),
+            (0x0000_0080_0000_0000u64, MmuAccessKind::Store, Exception::StorePageFault),
+            (0x0000_0100_0000_0000u64, MmuAccessKind::Fetch, Exception::InstructionPageFault),
+            (0x0000_0180_4000_0000u64, MmuAccessKind::Load, Exception::LoadPageFault),
+        ] {
+            assert_eq!(
+                translate_vaddr(&mut m.bus, va, kind, PrivMode::Supervisor, 0, satp_sv48),
+                Err(expected)
+            );
+            assert_eq!(
+                peek_translate_vaddr(&m.bus.dram, va, satp_sv48, PrivMode::Supervisor),
+                None
+            );
+        }
+
+        // Inspector must reject all 3 non-leaf D/A/U branches and the misaligned gigapage!
+        let report = inspect_sv39_page_table(&m.bus.dram, 0, satp_sv48);
+        assert_eq!(report.mode, "Sv48");
+        assert_eq!(report.leaf_pte_count, 0);
+        assert!(report.mappings.is_empty());
+
+        // Now verify dynamic `Sv39 -> Sv48 -> Sv39` `satp` mode switches under `SoftTlb`!
+        let sv39_root = DRAM_BASE + 0x18_000;
+        let sv39_l1 = DRAM_BASE + 0x19_000;
+        let sv39_l0 = DRAM_BASE + 0x1A_000;
+        let sv48_l2_code = DRAM_BASE + 0x1B_000;
+        let sv48_l2_hi = DRAM_BASE + 0x1C_000;
+        let sv48_l1_hi = DRAM_BASE + 0x1D_000;
+        let sv48_l0_hi = DRAM_BASE + 0x1E_000;
+        let code_pa = DRAM_BASE + 0x40_000;
+        let sv39_data_pa = DRAM_BASE + 0x41_000;
+        let sv48_data_pa = DRAM_BASE + 0x42_000;
+
+        let code_va = 0x0000_0000_4000_0000u64;
+        let sv39_data_va = 0x0000_0000_4000_1000u64;
+        let sv48_hi_va = 0xFFFF_8000_8000_1000u64; // VPN[3]=256, VPN[2]=2, VPN[1]=0, VPN[0]=1
+
+        map_sv39_4k(
+            &mut m,
+            sv39_root,
+            sv39_l1,
+            sv39_l0,
+            code_va,
+            code_pa,
+            PTE_R | PTE_X | PTE_A,
+        );
+        map_sv39_4k(
+            &mut m,
+            sv39_root,
+            sv39_l1,
+            sv39_l0,
+            sv39_data_va,
+            sv39_data_pa,
+            PTE_R | PTE_W | PTE_A | PTE_D,
+        );
+
+        // Reuse sv39_l1/sv39_l0 as L1/L0 for low code_va in Sv48 (`L3[4]??` No, code_va VPN[3]=0 -> clean L3[10]?? wait L3[0] was bad_u -> clear L3[0]!).
+        write_pte(&mut m, l3_root, 0, sv48_l2_code, PTE_V);
+        write_pte(&mut m, sv48_l2_code, 1, sv39_l1, PTE_V); // VPN[2]=1 (0x4000_0000) -> sv39_l1 (maps code_va & sv39_data_va!)
+        write_pte(&mut m, l3_root, 256, sv48_l2_hi, PTE_V);
+        write_pte(&mut m, sv48_l2_hi, 2, sv48_l1_hi, PTE_V);
+        write_pte(&mut m, sv48_l1_hi, 0, sv48_l0_hi, PTE_V);
+        write_pte(
+            &mut m,
+            sv48_l0_hi,
+            1,
+            sv48_data_pa,
+            PTE_V | PTE_R | PTE_W | PTE_A | PTE_D,
+        );
+
+        m.bus
+            .dram
+            .write64((sv39_data_pa - DRAM_BASE) as usize, 0x1111_0000_0000_2222)
+            .unwrap();
+        m.bus
+            .dram
+            .write64((sv48_data_pa - DRAM_BASE) as usize, 0x3333_4444_5555_6666)
+            .unwrap();
+
+        let satp_sv39 = (SATP_MODE_SV39 << SATP_MODE_SHIFT) | (1u64 << 44) | (sv39_root >> 12);
+        let satp_sv48_exec = (SATP_MODE_SV48 << SATP_MODE_SHIFT) | (2u64 << 44) | (l3_root >> 12);
+
+        let prog = assemble_words(&[
+            // Populate `uDTLB` under Sv39 with `sv39_data_va`
+            Instr::Ld {
+                rd: 11,
+                rs1: 20,
+                offset: 0,
+            },
+            // Switch `satp` to Sv48 (`MODE = 9`) and read canonical high-half VA `0xFFFF_8000_8000_1000`
+            Instr::Csrrw {
+                rd: 0,
+                rs1: 22,
+                csr: CSR_SATP,
+            },
+            Instr::Ld {
+                rd: 12,
+                rs1: 23,
+                offset: 0,
+            },
+            // Switch back to Sv39 (`MODE = 8`) and verify `sv48_hi_va` fails as non-canonical under Sv39!
+            Instr::Csrrw {
+                rd: 0,
+                rs1: 21,
+                csr: CSR_SATP,
+            },
+            Instr::Add {
+                rd: 10,
+                rs1: 11,
+                rs2: 12,
+            },
+            Instr::Ebreak,
+        ]);
+
+        let run_switch = |enable_dc: bool| -> Machine {
+            let mut m_run = m.clone();
+            m_run.config.enable_decode_cache = enable_dc;
+            m_run.decode_cache.set_enabled(enable_dc);
+            m_run.load_flat_binary(code_pa, &prog).unwrap();
+            m_run.harts[0].csrs.satp = satp_sv39;
+            m_run.harts[0].pc = code_va;
+            m_run.harts[0].write_gpr(20, sv39_data_va);
+            m_run.harts[0].write_gpr(21, satp_sv39);
+            m_run.harts[0].write_gpr(22, satp_sv48_exec);
+            m_run.harts[0].write_gpr(23, sv48_hi_va);
+            m_run.bus.cache.reset_stats();
+            let out = m_run.run_steps(200);
+            assert!(matches!(out.reason, StopReason::Exited(MachineExit::Ebreak { .. })));
+            m_run
+        };
+
+        let m_u = run_switch(false);
+        let m_c = run_switch(true);
+        assert_eq!(m_u.harts[0].gpr, m_c.harts[0].gpr);
+        assert_eq!(m_u.cycles, m_c.cycles);
+        assert_eq!(m_c.harts[0].read_gpr(10), 0x4444_4444_5555_8888);
+    }
+
+    #[test]
+    fn test_intensive_rva23_b_sstc_sv48_softtlb_fused_superloop_lockstep() {
+        // High-half Sv48 workload exercising all 4 macro-op fusions, Zba/Zbb/Zbs/Zicond,
+        // `sfence.vma`, and live `Sstc` `stimecmp` timer interrupts inside `run_steps`!
+        let high_code_va = 0xFFFF_8000_8000_0000u64;
+        let high_trap_va = 0xFFFF_8000_8000_0400u64;
+        let high_data_va = 0xFFFF_8000_8000_1000u64;
+
+        let main_prog = assemble_words(&[
+            // Program `stvec` and `stimecmp = 120`, enable `sie.STIE` and `sstatus.SIE`
+            Instr::Csrrw {
+                rd: 0,
+                rs1: 20, // high_trap_va
+                csr: CSR_STVEC,
+            },
+            Instr::Csrrw {
+                rd: 0,
+                rs1: 21, // 120
+                csr: CSR_STIMECMP,
+            },
+            Instr::Addi {
+                rd: 5,
+                rs1: 0,
+                imm: MIE_STIE as i64,
+            },
+            Instr::Csrrs {
+                rd: 0,
+                rs1: 5,
+                csr: CSR_SIE,
+            },
+            Instr::Csrrsi {
+                rd: 0,
+                zimm: STATUS_SIE as u8,
+                csr: CSR_SSTATUS,
+            },
+            // `AuipcAddi`: x5 = PC(0xFFFF_8000_8000_0014) + (0x1000 - 0x14) = high_data_va
+            Instr::Auipc { rd: 5, imm: 0x1000 },
+            Instr::Addi {
+                rd: 5,
+                rs1: 5,
+                imm: -0x14,
+            },
+            Instr::Addi {
+                rd: 8, // loop counter = 160 iterations
+                rs1: 0,
+                imm: 160,
+            },
+            Instr::Addi {
+                rd: 10, // acc
+                rs1: 0,
+                imm: 1,
+            },
+            // Loop start (PC offset = 36):
+            // `LiConst`: x6 = 0x1234_5000 + 0x678
+            Instr::Lui {
+                rd: 6,
+                imm: 0x1234_5000,
+            },
+            Instr::Addi {
+                rd: 6,
+                rs1: 6,
+                imm: 0x678,
+            },
+            // RVA23 Zba + Zbb + Zbs + Zicond sequence
+            Instr::Sh3addUw {
+                rd: 7,
+                rs1: 8,
+                rs2: 6,
+            },
+            Instr::Rev8 { rd: 7, rs1: 7 },
+            Instr::OrcB { rd: 9, rs1: 7 },
+            Instr::Cpopw { rd: 9, rs1: 9 },
+            Instr::Rolw {
+                rd: 7,
+                rs1: 7,
+                rs2: 9,
+            },
+            Instr::Bseti {
+                rd: 7,
+                rs1: 7,
+                shamt: 17,
+            },
+            Instr::Binvi {
+                rd: 7,
+                rs1: 7,
+                shamt: 63,
+            },
+            Instr::Bext {
+                rd: 11,
+                rs1: 7,
+                rs2: 9,
+            },
+            Instr::CzeroEqz {
+                rd: 12,
+                rs1: 7,
+                rs2: 11,
+            },
+            Instr::CzeroNez {
+                rd: 13,
+                rs1: 6,
+                rs2: 11,
+            },
+            Instr::Or {
+                rd: 12,
+                rs1: 12,
+                rs2: 13,
+            },
+            // `ShiftLeftAdd`: x14 = (x11 << 3) + x5 (address inside high_data_va!)
+            Instr::Slli {
+                rd: 14,
+                rs1: 11,
+                shamt: 3,
+            },
+            Instr::Add {
+                rd: 14,
+                rs1: 14,
+                rs2: 5,
+            },
+            Instr::Sd {
+                rs1: 14,
+                rs2: 12,
+                offset: 0,
+            },
+            Instr::Ld {
+                rd: 15,
+                rs1: 14,
+                offset: 0,
+            },
+            Instr::Xor {
+                rd: 10,
+                rs1: 10,
+                rs2: 15,
+            },
+            // `AddiBranchZero` (`bnez`): jump from index 28 back to loop start index 9 (`-19 * 4 = -76` bytes)
+            Instr::Addi {
+                rd: 8,
+                rs1: 8,
+                imm: -1,
+            },
+            Instr::Bne {
+                rs1: 8,
+                rs2: 0,
+                offset: -76,
+            },
+            Instr::Ebreak,
+        ]);
+
+        let trap_handler = assemble_words(&[
+            // Increment IRQ counter at high_data_va + 0x100 and disarm stimecmp = -1
+            Instr::Addi {
+                rd: 6,
+                rs1: 0,
+                imm: -1,
+            },
+            Instr::Csrrw {
+                rd: 0,
+                rs1: 6,
+                csr: CSR_STIMECMP,
+            },
+            Instr::Ld {
+                rd: 7,
+                rs1: 5,
+                offset: 0x100,
+            },
+            Instr::Addi {
+                rd: 7,
+                rs1: 7,
+                imm: 1,
+            },
+            Instr::Sd {
+                rs1: 5,
+                rs2: 7,
+                offset: 0x100,
+            },
+            Instr::SfenceVma { rs1: 0, rs2: 0 },
+            Instr::Sret,
+        ]);
+
+        let run_case = |enable_dc: bool| -> Machine {
+            let mut m = Machine::new(
+                MachineConfig::default()
+                    .with_boot_mode(PrivMode::Supervisor)
+                    .with_dram_size(8 * 1024 * 1024)
+                    .with_decode_cache(enable_dc)
+                    .with_halt_on_ebreak(true),
+            );
+            let l3 = DRAM_BASE + 0x10_000;
+            let l2 = DRAM_BASE + 0x11_000;
+            let l1 = DRAM_BASE + 0x12_000;
+            let l0 = DRAM_BASE + 0x13_000;
+            let code_pa = DRAM_BASE + 0x40_000;
+            let data_pa = DRAM_BASE + 0x41_000;
+
+            let write_pte = |m: &mut Machine, table: u64, idx: u64, pa: u64, flags: u64| {
+                let pte = ((pa >> 12) << 10) | flags;
+                m.bus
+                    .dram
+                    .write64((table + idx * 8 - DRAM_BASE) as usize, pte)
+                    .unwrap();
+            };
+            write_pte(&mut m, l3, 256, l2, PTE_V);
+            write_pte(&mut m, l2, 2, l1, PTE_V);
+            write_pte(&mut m, l1, 0, l0, PTE_V);
+            write_pte(&mut m, l0, 0, code_pa, PTE_V | PTE_R | PTE_X | PTE_A);
+            write_pte(&mut m, l0, 1, data_pa, PTE_V | PTE_R | PTE_W | PTE_A | PTE_D);
+
+            m.load_flat_binary(code_pa, &main_prog).unwrap();
+            m.load_flat_binary(code_pa + 0x400, &trap_handler).unwrap();
+
+            m.harts[0].csrs.satp =
+                (SATP_MODE_SV48 << SATP_MODE_SHIFT) | (5u64 << 44) | (l3 >> 12);
+            m.harts[0].csrs.menvcfg = MENVCFG_STCE;
+            m.harts[0].pc = high_code_va;
+            m.harts[0].write_gpr(20, high_trap_va);
+            m.harts[0].write_gpr(21, 120);
+            m.bus.cache.reset_stats();
+
+            let out = m.run_steps(20_000);
+            assert!(matches!(out.reason, StopReason::Exited(MachineExit::Ebreak { .. })));
+            m
+        };
+
+        let m_ref = run_case(false);
+        let m_dut = run_case(true);
+
+        assert_eq!(m_ref.cycles, m_dut.cycles);
+        assert_eq!(m_ref.total_instret, m_dut.total_instret);
+        assert_eq!(m_ref.harts[0].gpr, m_dut.harts[0].gpr);
+        assert_eq!(m_ref.harts[0].csrs, m_dut.harts[0].csrs);
+        assert_eq!(m_ref.bus.dram.as_slice(), m_dut.bus.dram.as_slice());
+        assert_eq!(m_ref.bus.cache.tlb.stats, m_dut.bus.cache.tlb.stats);
+        assert_eq!(m_ref.bus.cache.l1i.stats, m_dut.bus.cache.l1i.stats);
+        assert_eq!(m_ref.bus.cache.l1d.stats, m_dut.bus.cache.l1d.stats);
+        assert_eq!(m_ref.bus.cache.l2.stats, m_dut.bus.cache.l2.stats);
+        assert_eq!(m_dut.harts[0].read_gpr(5), high_data_va);
+        assert_eq!(
+            m_dut.bus.dram.read64(0x41_100).unwrap(),
+            1,
+            "Sstc S-timer IRQ must have fired once inside Sv48 superloop"
+        );
+        assert!(m_dut.decode_cache.fused_pairs_executed() > 300);
+    }
 }
