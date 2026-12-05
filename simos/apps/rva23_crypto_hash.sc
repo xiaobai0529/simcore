@@ -43,8 +43,8 @@ const SIP_C3 = 0x7465646279746573ULL;
 const FRAME_WORDS = 8;
 const KEY_SLOTS   = 4;
 
-// 单项密码学原语自检审计记录
-struct CryptoAudit {
+// 单项密码学原语自检记录
+struct CryptoRecord {
     int suite_id;       // 测试套件编号 (1..4)
     int passed;         // 自检通过标志 (1=PASS, 0=FAIL)
     u64 digest;         // 主输出摘要或 MAC 标签
@@ -289,16 +289,16 @@ int main() {
     uart_put_u64(hart);
     uart_puts(" | ISA : RV64IMAC + Zba(sh3add) + Zbb(rev8/cpop/clz) + Zicond\n");
 
-    struct CryptoAudit audits[4];
+    struct CryptoRecord checks[4];
 
     // --- Suite 1: IETF FNV-1a 64-bit 标准测试向量校验 ---
     u64 fnv_empty  = fnv1a_64_str("");
     u64 fnv_foobar = fnv1a_64_str("foobar");
     u64 fnv_blocks = fnv1a_64_rva23_blocks(g_auth_frame, g_round_tweaks, FRAME_WORDS);
-    audits[0].suite_id = 1;
-    audits[0].digest   = fnv_foobar;
-    audits[0].metric   = fnv_blocks;
-    audits[0].passed   = (fnv_empty == (u64)FNV64_OFFSET_BASIS
+    checks[0].suite_id = 1;
+    checks[0].digest   = fnv_foobar;
+    checks[0].metric   = fnv_blocks;
+    checks[0].passed   = (fnv_empty == (u64)FNV64_OFFSET_BASIS
                        && fnv_foobar == (u64)FNV64_KAT_FOOBAR
                        && fnv_blocks != 0ULL) ? 1 : 0;
 
@@ -310,13 +310,13 @@ int main() {
 
     // --- Suite 2: RVA23 Zbb 硬件位操作代数不变量校验 ---
     u64 zbb_score = verify_rva23_bitmanip_identities();
-    audits[1].suite_id = 2;
-    audits[1].digest   = rev8(0x0102030405060708ULL);
-    audits[1].metric   = zbb_score;
-    audits[1].passed   = (zbb_score == 1133ULL && audits[1].digest == 0x0807060504030201ULL) ? 1 : 0;
+    checks[1].suite_id = 2;
+    checks[1].digest   = rev8(0x0102030405060708ULL);
+    checks[1].metric   = zbb_score;
+    checks[1].passed   = (zbb_score == 1133ULL && checks[1].digest == 0x0807060504030201ULL) ? 1 : 0;
 
     uart_puts("  [Suite #2] RVA23 Zbb Invariants    = ");
-    uart_put_hex64(audits[1].digest);
+    uart_put_hex64(checks[1].digest);
     uart_puts(" | Score     = ");
     uart_put_u64(zbb_score);
     uart_putc('\n');
@@ -328,29 +328,29 @@ int main() {
     u64 mac_run2   = siphash24_rva23_mac(g_auth_frame, FRAME_WORDS, key_k0, key_k1);
     u64 mac_altkey = siphash24_rva23_mac(g_auth_frame, FRAME_WORDS, key_k0 ^ 1ULL, key_k1);
 
-    audits[2].suite_id = 3;
-    audits[2].digest   = mac_run1;
-    audits[2].metric   = cpop(mac_run1 ^ mac_altkey);
-    audits[2].passed   = (mac_run1 == mac_run2 && mac_run1 != 0ULL && mac_run1 != mac_altkey) ? 1 : 0;
+    checks[2].suite_id = 3;
+    checks[2].digest   = mac_run1;
+    checks[2].metric   = cpop(mac_run1 ^ mac_altkey);
+    checks[2].passed   = (mac_run1 == mac_run2 && mac_run1 != 0ULL && mac_run1 != mac_altkey) ? 1 : 0;
 
     uart_puts("  [Suite #3] SipHash-2-4 Auth Tag    = ");
     uart_put_hex64(mac_run1);
     uart_puts(" | KeyDiff   = ");
-    uart_put_u64(audits[2].metric);
+    uart_put_u64(checks[2].metric);
     uart_puts(" bits\n");
 
-    // --- Suite 4: 单比特篡改拦截与雪崩效应汉明距离审计 ---
+    // --- Suite 4: 单比特篡改拦截与雪崩效应汉明距离校验 ---
     g_auth_frame[3] ^= 1ULL; // 翻转 Sv39 能力字最低 1 比特模拟恶意篡改
     u64 mac_tampered = siphash24_rva23_mac(g_auth_frame, FRAME_WORDS, key_k0, key_k1);
     g_auth_frame[3] ^= 1ULL; // 恢复原始帧并验证复原可重入性
     u64 mac_restored = siphash24_rva23_mac(g_auth_frame, FRAME_WORDS, key_k0, key_k1);
 
     u64 avalanche_bits = cpop(mac_run1 ^ mac_tampered);
-    audits[3].suite_id = 4;
-    audits[3].digest   = mac_tampered;
-    audits[3].metric   = avalanche_bits;
+    checks[3].suite_id = 4;
+    checks[3].digest   = mac_tampered;
+    checks[3].metric   = avalanche_bits;
     // 理想 64 位 MAC 单比特篡改雪崩期望约 32 bits，严格断言落在 [16, 48] 高扩散区间
-    audits[3].passed   = (mac_tampered != mac_run1
+    checks[3].passed   = (mac_tampered != mac_run1
                        && mac_restored == mac_run1
                        && avalanche_bits >= 16ULL
                        && avalanche_bits <= 48ULL) ? 1 : 0;
@@ -372,7 +372,7 @@ int main() {
 
     int all_ok = 1;
     for (int idx = 0; idx < 4; idx++) {
-        if (audits[idx].passed != 1 || audits[idx].suite_id != idx + 1) {
+        if (checks[idx].passed != 1 || checks[idx].suite_id != idx + 1) {
             all_ok = 0;
             break;
         }

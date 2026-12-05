@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: MulanPSL-2.0 OR Apache-2.0
 """
-mkfs_simfs.py — Deterministic 512B-Sector SimFS Disk Image Builder & Verifier.
+mkfs_simfs.py — Deterministic 512B-Sector SimFS Disk Image Builder & Validator.
 
 Part of SimOS v1.0 on the SimCore RISC-V Full-System Simulator Platform.
 Zero external dependencies (Python 3 standard library only).
@@ -751,7 +751,7 @@ def build_arg_parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(
         prog="mkfs_simfs.py",
         description=(
-            "SimOS v1.0 deterministic 512B-sector SimFS VirtIO disk image builder and verifier."
+            "SimOS v1.0 deterministic 512B-sector SimFS VirtIO disk image builder and validator."
         ),
     )
     parser.add_argument(

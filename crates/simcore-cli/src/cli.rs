@@ -454,6 +454,10 @@ fn cmd_asm(args: &[String]) -> Result<(), String> {
 }
 
 fn cmd_disasm(args: &[String]) -> Result<(), String> {
+    if args.iter().any(|a| a == "-h" || a == "--help") {
+        println!("USAGE: simcore disasm <file.elf>");
+        return Ok(());
+    }
     let in_path = args
         .iter()
         .find(|a| !a.starts_with('-'))
@@ -942,5 +946,26 @@ fn default_elf_output_path(in_path: &str) -> String {
             parent.join(format!("{stem}.elf")).to_string_lossy().into_owned()
         }
         _ => format!("{stem}.elf"),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_cli_help_flags_and_error_handling() {
+        for sub in [
+            "run", "cc", "asm", "disasm", "lab", "fuzz", "bench", "gdb", "tui", "serve",
+        ] {
+            assert!(
+                run_cli_args(&[sub.to_string(), "--help".to_string()]).is_ok(),
+                "'simcore {sub} --help' should return Ok"
+            );
+        }
+        assert!(run_cli_args(&["--version".to_string()]).is_ok());
+        assert!(run_cli_args(&["no_such_subcmd".to_string()]).is_err());
+        assert_eq!(default_elf_output_path("dir/foo.sc"), "dir/foo.elf");
+        assert_eq!(default_elf_output_path("bar.S"), "bar.elf");
     }
 }

@@ -234,7 +234,7 @@ pub fn execute_tui_command(
             let _ = writeln!(s, "  bp <addr>      Set hardware PC breakpoint (e.g. bp 0x80000010)");
             let _ = writeln!(s, "  delbp <addr>   Remove hardware PC breakpoint (or 'delbp all')");
             let _ = writeln!(s, "  hart <N>       Select active SMP hart (0..num_harts-1)");
-            let _ = writeln!(s, "  pt             Inspect active Sv39 virtual memory mappings");
+            let _ = writeln!(s, "  pt             Inspect active Sv39/Sv48 virtual memory mappings");
             let _ = writeln!(s, "  mem <addr> [L] Dump L physical bytes at <addr> (default 64)");
             let _ = writeln!(s, "  ooo            Render 4-Wide OoO ROB/LSQ ASCII stage timeline");
             let _ = writeln!(s, "  reset          Reset machine and Time-Travel timeline to cycle 0");
@@ -397,7 +397,7 @@ pub fn execute_tui_command(
                 .get(2)
                 .and_then(|s| s.parse::<usize>().ok())
                 .unwrap_or(64)
-                .clamp(16, 512);
+                .clamp(1, 512);
             let bytes = session.machine.bus.peek_bytes(addr, len);
             let mut s = String::with_capacity(len * 4 + 128);
             let _ = writeln!(s, "[Physical Memory @ {} ({} bytes)]", fmt_addr(addr), len);
@@ -513,4 +513,43 @@ pub fn run_tui_interactive(session: &mut SimSession, target_label: &str) -> Resu
         let _ = io::stdout().flush();
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::session::SessionConfig;
+
+    #[test]
+    fn test_tui_commands_bp_hart_mem_and_unknown() {
+        let mut session = SimSession::new(SessionConfig {
+            num_harts: 2,
+            dram_size: 1024 * 1024,
+            enable_difftest: false,
+            ..SessionConfig::default()
+        });
+        session.load_lab("lab1_hello_uart").unwrap();
+
+        let mut active_hart = 0usize;
+        let (out_bp, q) = execute_tui_command(&mut session, &mut active_hart, "lab1", "bp 0x80000004");
+        assert!(!q);
+        assert!(out_bp.contains("0x80000004"));
+        assert!(session.machine.breakpoints.contains(&0x8000_0004));
+
+        let (out_del, _) =
+            execute_tui_command(&mut session, &mut active_hart, "lab1", "delbp all");
+        assert!(out_del.contains("cleared"));
+        assert!(session.machine.breakpoints.is_empty());
+
+        let (out_mem, _) =
+            execute_tui_command(&mut session, &mut active_hart, "lab1", "mem 0x80000000 8");
+        assert!(out_mem.contains("(8 bytes)"));
+
+        let (out_hart, _) = execute_tui_command(&mut session, &mut active_hart, "lab1", "hart 9");
+        assert_eq!(active_hart, 1);
+        assert!(out_hart.contains("Hart 1"));
+
+        let (out_unk, _) = execute_tui_command(&mut session, &mut active_hart, "lab1", "foobar");
+        assert!(out_unk.contains("Unknown command"));
+    }
 }

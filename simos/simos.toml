@@ -74,7 +74,7 @@ id = "buddy_alloc_sim"
 source = "simos/apps/buddy_alloc_sim.sc"
 opt_level = 3
 expected_uart = "[PASS] SimOS App buddy_alloc_sim: Verified!"
-description = "64 页帧内存位图/伙伴物理页分配器分配、合并与元数据审计"
+description = "64 页帧内存位图/伙伴物理页分配器分配、合并与元数据校验"
 
 [commands]
 run_kernel = "simcore run simos/kernel/simos_v1.S --difftest --pipeline ooo"

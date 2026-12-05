@@ -5,7 +5,7 @@
 //! loads the same constrained-random program at `DRAM_BASE`, and steps both in lockstep
 //! through [`simcore_frontier::DiffTestEngine`].
 
-use crate::generator::{generate_fuzz_program, SplitMix64};
+use crate::generator::{generate_fuzz_program, SplitMix64, FUZZ_SCRATCH_BASE, FUZZ_SCRATCH_END};
 use simcore_core::{Machine, MachineConfig, SSTATUS_READ_MASK};
 use simcore_frontier::{ArchStateFrame, DiffTestEngine};
 use simcore_hw::DRAM_BASE;
@@ -169,17 +169,19 @@ pub fn run_differential_fuzz(config: &FuzzConfig) -> Result<FuzzReport, String> 
             ..MachineConfig::default()
         };
 
-        let mut dut = Machine::new(dut_cfg);
+        let mut dut = Machine::new(dut_cfg.clone());
         let mut golden = Machine::new(ref_cfg);
 
         dut.load_flat_binary(DRAM_BASE, &program)?;
         golden.load_flat_binary(DRAM_BASE, &program)?;
 
         let mut difftest = DiffTestEngine::new(32);
+        let mut cycles_executed = 0u64;
 
         for _step in 0..config.steps_per_case {
             let dut_res = dut.step_cycle();
             let ref_res = golden.step_cycle();
+            cycles_executed = golden.cycles;
 
             if dut_res.exit != ref_res.exit {
                 return Err(format!(
@@ -235,6 +237,46 @@ pub fn run_differential_fuzz(config: &FuzzConfig) -> Result<FuzzReport, String> 
             }
         }
 
+        // Also execute the exact same program through the fused Superloop fast-path (`run_steps`)
+        // and verify bit-exact architectural state, cycle count, exit reason, and scratch DRAM.
+        if cycles_executed > 0 {
+            let mut dut_superloop = Machine::new(dut_cfg);
+            dut_superloop.load_flat_binary(DRAM_BASE, &program)?;
+            let sl_out = dut_superloop.run_steps(cycles_executed);
+
+            if dut_superloop.exit != golden.exit {
+                return Err(format!(
+                    "Case {case_idx} (seed=0x{case_seed:016x}) Superloop exit mismatch: SL={:?} REF={:?}",
+                    dut_superloop.exit, golden.exit
+                ));
+            }
+            if sl_out.total_cycles != golden.cycles {
+                return Err(format!(
+                    "Case {case_idx} (seed=0x{case_seed:016x}) Superloop cycle mismatch: SL={} REF={}",
+                    sl_out.total_cycles, golden.cycles
+                ));
+            }
+
+            let sl_frame = extract_arch_frame(&dut_superloop, 0);
+            let ref_frame = extract_arch_frame(&golden, 0);
+            let mut sl_checker = DiffTestEngine::new(4);
+            if let Err(mismatch) = sl_checker.compare_frames(&sl_frame, &ref_frame) {
+                return Err(format!(
+                    "Case {case_idx} (seed=0x{case_seed:016x}) Superloop diverged from Golden Ref:\n{}",
+                    mismatch.format_report()
+                ));
+            }
+
+            let scratch_len = (FUZZ_SCRATCH_END - FUZZ_SCRATCH_BASE) as usize;
+            let sl_mem = dut_superloop.bus.peek_bytes(FUZZ_SCRATCH_BASE, scratch_len);
+            let ref_mem = golden.bus.peek_bytes(FUZZ_SCRATCH_BASE, scratch_len);
+            if sl_mem != ref_mem {
+                return Err(format!(
+                    "Case {case_idx} (seed=0x{case_seed:016x}): Superloop scratch DRAM diverged from Golden Ref"
+                ));
+            }
+        }
+
         total_instructions_verified += difftest.verified_instructions();
     }
 
@@ -253,7 +295,7 @@ pub fn run_differential_fuzz(config: &FuzzConfig) -> Result<FuzzReport, String> 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::generator::{seed_edge_prologue, FUZZ_SCRATCH_BASE, FUZZ_SCRATCH_END};
+    use crate::generator::seed_edge_prologue;
     use simcore_core::MachineExit;
     use simcore_isa::{decode, decode_rvc};
 
@@ -413,5 +455,18 @@ mod tests {
             .compare_frames(&extract_arch_frame(&dut, 0), &extract_arch_frame(&golden, 0))
             .expect_err("DiffTestEngine must catch injected 1-bit divergence");
         assert!(err.format_report().contains("x10 (a0)"));
+    }
+
+    #[test]
+    fn test_superloop_run_steps_matches_golden_step_cycle_across_random_programs() {
+        let cfg = FuzzConfig {
+            seed: 0xFACE_B00C_1357_2468,
+            cases: 12,
+            steps_per_case: 450,
+        };
+        let report = run_differential_fuzz(&cfg)
+            .expect("Superloop run_steps and lockstep step_cycle must stay bit-exact");
+        assert_eq!(report.cases_passed, 12);
+        assert!(report.total_instructions_verified >= 3000);
     }
 }

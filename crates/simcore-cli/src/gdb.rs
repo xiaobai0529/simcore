@@ -335,11 +335,19 @@ impl GdbStub {
             return "E01".to_string();
         };
         let capped = len.min(4096);
-        let paddr = self.translate_debug_addr(vaddr);
-        let bytes = self.session.machine.bus.peek_bytes(paddr, capped);
-        let mut out = String::with_capacity(bytes.len() * 2);
-        for b in bytes {
-            let _ = write!(out, "{b:02x}");
+        let mut out = String::with_capacity(capped * 2);
+        let mut done = 0usize;
+        // Translate per 4 KiB page chunk so multi-page Sv39/Sv48 accesses follow real PTE mappings.
+        while done < capped {
+            let cur_va = vaddr.wrapping_add(done as u64);
+            let page_rem = 4096usize - ((cur_va as usize) & 0xfff);
+            let chunk_len = (capped - done).min(page_rem);
+            let paddr = self.translate_debug_addr(cur_va);
+            let bytes = self.session.machine.bus.peek_bytes(paddr, chunk_len);
+            for b in bytes {
+                let _ = write!(out, "{b:02x}");
+            }
+            done += chunk_len;
         }
         out
     }
@@ -363,16 +371,24 @@ impl GdbStub {
         if bytes.len() != len {
             return "E01".to_string();
         }
-        let paddr = self.translate_debug_addr(vaddr);
         for (i, &b) in bytes.iter().enumerate() {
-            let cur = paddr.wrapping_add(i as u64);
-            if self.session.machine.bus.write_u8(cur, b).is_err() {
+            let cur_va = vaddr.wrapping_add(i as u64);
+            let cur_pa = self.translate_debug_addr(cur_va);
+            if self.session.machine.bus.write_u8(cur_pa, b).is_err() {
                 return "E14".to_string();
             }
-            self.session.machine.decode_cache.notify_phys_write(cur, 1);
+            self.session.machine.decode_cache.notify_phys_write(cur_pa, 1);
             if let Some(ref mut rm) = self.session.ref_machine {
-                let _ = rm.bus.write_u8(cur, b);
-                rm.decode_cache.notify_phys_write(cur, 1);
+                let _ = rm.bus.write_u8(cur_pa, b);
+                rm.decode_cache.notify_phys_write(cur_pa, 1);
+            }
+        }
+        for hart in &mut self.session.machine.harts {
+            hart.block_cursor = None;
+        }
+        if let Some(ref mut rm) = self.session.ref_machine {
+            for hart in &mut rm.harts {
+                hart.block_cursor = None;
             }
         }
         "OK".to_string()
@@ -636,4 +652,96 @@ fn parse_tid(raw: &str) -> Option<usize> {
     }
     let tid = usize::from_str_radix(tid_part, 16).ok()?;
     Some(tid.saturating_sub(1))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::session::SessionConfig;
+    use simcore_isa::PrivMode;
+
+    fn write_u64_dram(stub: &mut GdbStub, pa: u64, val: u64) {
+        let bytes = val.to_le_bytes();
+        for (i, &b) in bytes.iter().enumerate() {
+            stub.session
+                .machine
+                .bus
+                .write_u8(pa + i as u64, b)
+                .unwrap();
+        }
+    }
+
+    #[test]
+    fn test_gdb_sv39_cross_page_memory_read_and_write() {
+        let cfg = SessionConfig {
+            num_harts: 1,
+            dram_size: 2 * 1024 * 1024,
+            enable_difftest: false,
+            ..SessionConfig::default()
+        };
+        let mut stub = GdbStub::new(SimSession::new(cfg));
+
+        // Build Sv39 page tables mapping VA 0x4000_0000 -> PA 0x8002_0000
+        // and non-adjacent VA 0x4000_1000 -> PA 0x8003_5000.
+        let root_pa = 0x8001_0000u64; // L2
+        let l1_pa = 0x8001_1000u64; // L1 for 0x4000_0000 (VPN2=1)
+        let l0_pa = 0x8001_2000u64; // L0 for 0x4000_0000.. (VPN1=0)
+        let page0_pa = 0x8002_0000u64;
+        let page1_pa = 0x8003_5000u64;
+
+        let pte_ptr = |pa: u64| ((pa >> 12) << 10) | 0x01; // V=1 non-leaf
+        let pte_leaf = |pa: u64| ((pa >> 12) << 10) | 0xCF; // V|R|W|X|A|D
+
+        write_u64_dram(&mut stub, root_pa + 8, pte_ptr(l1_pa));
+        write_u64_dram(&mut stub, l1_pa, pte_ptr(l0_pa));
+        write_u64_dram(&mut stub, l0_pa, pte_leaf(page0_pa));
+        write_u64_dram(&mut stub, l0_pa + 8, pte_leaf(page1_pa));
+
+        stub.session.machine.harts[0].priv_mode = PrivMode::Supervisor;
+        stub.session.machine.harts[0].csrs.satp = (8u64 << 60) | (root_pa >> 12);
+
+        // Write 16 bytes across boundary 0x4000_0ff8..0x4000_1008 via GDB RSP `M`.
+        let reply = stub.handle_command("M40000ff8,10:00112233445566778899aabbccddeeff");
+        assert_eq!(reply.payload, "OK");
+
+        // Verify the bytes landed in two distinct non-contiguous physical pages.
+        assert_eq!(
+            stub.session.machine.bus.peek_bytes(page0_pa + 0xff8, 8),
+            vec![0x00, 0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77]
+        );
+        assert_eq!(
+            stub.session.machine.bus.peek_bytes(page1_pa, 8),
+            vec![0x88, 0x99, 0xaa, 0xbb, 0xcc, 0xdd, 0xee, 0xff]
+        );
+
+        // Read back across the page boundary via GDB RSP `m`.
+        let rd = stub.handle_command("m40000ff8,10");
+        assert_eq!(rd.payload, "00112233445566778899aabbccddeeff");
+    }
+
+    #[test]
+    fn test_gdb_thread_info_no_ack_and_reg_validation() {
+        let cfg = SessionConfig {
+            num_harts: 2,
+            dram_size: 1024 * 1024,
+            enable_difftest: false,
+            ..SessionConfig::default()
+        };
+        let mut stub = GdbStub::new(SimSession::new(cfg));
+        assert_eq!(stub.handle_command("qfThreadInfo").payload, "m1,2");
+        assert_eq!(stub.handle_command("qsThreadInfo").payload, "l");
+        assert_eq!(stub.handle_command("T1").payload, "OK");
+        assert_eq!(stub.handle_command("T3").payload, "E01");
+        assert_eq!(stub.handle_command("Hg2").payload, "OK");
+        assert_eq!(stub.handle_command("qC").payload, "QC02");
+
+        // Write and read GPR x10 (`a0`) on hart 1, verify `no_ack_mode` & checksum framing.
+        assert_eq!(stub.handle_command("QStartNoAckMode").payload, "OK");
+        assert!(stub.no_ack_mode);
+        assert_eq!(stub.handle_command("Pa=2a00000000000000").payload, "OK");
+        assert_eq!(stub.handle_command("pa").payload, "2a00000000000000");
+        assert_eq!(stub.handle_command("Pzzzz=1").payload, "E01");
+        assert_eq!(stub.handle_command("p9999").payload, "E02");
+        assert_eq!(frame_rsp_packet("OK"), "$OK#9a");
+    }
 }

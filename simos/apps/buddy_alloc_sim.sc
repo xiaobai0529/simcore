@@ -1,11 +1,11 @@
 // =============================================================================
 // SimOS v1.0 System Application 3 — Physical Page Bitmap & Buddy Frame Allocator
-// 复旦大学 SimCore 操作系统系统应用三：64 页物理内存伙伴系统（Buddy + Bitmap + CoW 元数据审计）
+// 复旦大学 SimCore 操作系统系统应用三：64 页物理内存伙伴系统（Buddy + Bitmap + CoW 元数据校验）
 // =============================================================================
 // 本裸机系统应用在真实物理 DRAM 竞技场 (0x8010_0000 .. 0x8014_0000, 共 64 x 4KiB = 256KiB)
 // 上实现面向教学实验的物理内存管理器（Physical Memory Manager, PMM），包含三项核心机制：
 //   1. 64 位硬件位图加速（64-Bit Allocation Bitmap + RVA23 `cpop`/`ctz`/`clz`）：
-//      单字 `u64 alloc_bitmap` 精确映射 64 个物理页帧（PFN 0..63），通过单周期 `cpop` 审计已用页数，
+//      单字 `u64 alloc_bitmap` 精确映射 64 个物理页帧（PFN 0..63），通过单周期 `cpop` 统计已用页数，
 //      通过 `ctz(~bitmap)` 单指令定位最低空闲物理帧。
 //   2. 多阶异或伙伴分裂与合并（Order 0..6 XOR Buddy System）：
 //      维护 Order 0 (4KiB) 至 Order 6 (256KiB) 共 7 条双向空闲链表；分配时按需向下对半分裂，
@@ -43,7 +43,7 @@ const FRAME_FREE_HEAD  = 1; // 挂入 Order k 空闲双向链表的伙伴块首�
 const FRAME_ALLOC_HEAD = 2; // 已分配块的领头页帧（记录分配阶数与引用计数）
 const FRAME_ALLOC_TAIL = 3; // 已分配复合页（Compound Page）的尾随页帧
 
-// --- 内核子系统内存归属审计标签 (Owner Tags) ---
+// --- 内核子系统内存归属标签 (Owner Tags) ---
 const TAG_SV39_PGTBL   = 0x5356_3339_5054_424cULL; // "SV39PTBL"
 const TAG_KSTACK       = 0x4b52_4e4c_5354_434bULL; // "KRNLSTCK"
 const TAG_VIRTIO_DMA   = 0x5652_5449_4f44_4d41ULL; // "VRTIODMA"
@@ -361,10 +361,10 @@ int buddy_free(struct BuddyZone* z, int head_pfn) {
 }
 
 // -----------------------------------------------------------------------------
-// 4. 五重强不变量审计器（Conservation + Bitmap + Alignment + No-Orphan + Canary）
+// 4. 五重强不变量检查器（Conservation + Bitmap + Alignment + No-Orphan + Canary）
 // -----------------------------------------------------------------------------
 
-int buddy_audit_invariants(struct BuddyZone* z) {
+int buddy_check_invariants(struct BuddyZone* z) {
     // 1) RVA23 `cpop` 单指令统计位图中已分配总帧数
     u64 used_frames = cpop(z->alloc_bitmap);
 
@@ -465,7 +465,7 @@ void print_zone_snapshot(char* phase, struct BuddyZone* z) {
 }
 
 // -----------------------------------------------------------------------------
-// 5. 裸机主入口：五阶段物理内存压力演练与闭环审计
+// 5. 裸机主入口：五阶段物理内存压力演练与闭环校验
 // -----------------------------------------------------------------------------
 
 int main() {
@@ -475,14 +475,14 @@ int main() {
     u64 i0 = csr_read(CSR_MINSTRET);
 
     uart_puts("========================================================================\n");
-    uart_puts("[SimOS App: buddy_alloc_sim] 64-Frame Bitmap/Buddy PMM & CoW Auditor\n");
+    uart_puts("[SimOS App: buddy_alloc_sim] 64-Frame Bitmap/Buddy PMM & CoW Checker\n");
     uart_puts("========================================================================\n");
     uart_puts("  Hart ID : ");
     uart_put_u64(hart);
     uart_puts(" | Arena : 0x80100000..0x80140000 (64x4KiB = 256KiB, Orders 0..6)\n");
 
     buddy_init(&g_zone, (u64)PHYS_ARENA_BASE);
-    int ok_init = buddy_audit_invariants(&g_zone);
+    int ok_init = buddy_check_invariants(&g_zone);
     print_zone_snapshot("Phase 0: Init    ", &g_zone);
 
     // --- Phase 1: 多阶异构分配（触发 Order 6 -> 0 级联分裂与伙伴对齐放置） ---
@@ -491,7 +491,7 @@ int main() {
     int pfn_dma  = buddy_alloc(&g_zone, 1, (u64)TAG_VIRTIO_DMA); // 2 frames -> PFN 2..3
     int pfn_pgc  = buddy_alloc(&g_zone, 3, (u64)TAG_PGCACHE);    // 8 frames -> PFN 8..15
     int pfn_cow  = buddy_alloc(&g_zone, 2, (u64)TAG_USER_COW);   // 4 frames -> PFN 16..19
-    int ok_p1 = buddy_audit_invariants(&g_zone)
+    int ok_p1 = buddy_check_invariants(&g_zone)
              && (pfn_pt == 0 && pfn_dma == 2 && pfn_kstk == 4 && pfn_pgc == 8 && pfn_cow == 16)
              && (cpop(g_zone.alloc_bitmap) == 19ULL);
     print_zone_snapshot("Phase 1: Subsys  ", &g_zone);
@@ -499,7 +499,7 @@ int main() {
     // --- Phase 2: Sv39 写时复制 (CoW) 引用计数共享与延迟回收验证 ---
     int new_ref = buddy_share_cow(pfn_cow);          // refcount: 1 -> 2
     int free_while_shared = buddy_free(&g_zone, pfn_cow); // 应仅递减至 1 并返回 0，不释放物理页
-    int ok_p2 = buddy_audit_invariants(&g_zone)
+    int ok_p2 = buddy_check_invariants(&g_zone)
              && (new_ref == 2)
              && (free_while_shared == 0)
              && (cpop(g_zone.alloc_bitmap) == 19ULL);
@@ -507,7 +507,7 @@ int main() {
     // --- Phase 3: 大页分配 (Order 5 = 32 帧) 与优雅 OOM 边界拦截 ---
     int pfn_huge = buddy_alloc(&g_zone, 5, (u64)TAG_HUGE_ARENA); // 32 frames -> PFN 32..63
     int pfn_oom  = buddy_alloc(&g_zone, 5, (u64)TAG_HUGE_ARENA); // 剩余仅 13 帧，预期返回 -1
-    int ok_p3 = buddy_audit_invariants(&g_zone)
+    int ok_p3 = buddy_check_invariants(&g_zone)
              && (pfn_huge == 32)
              && (pfn_oom == -1)
              && (cpop(g_zone.alloc_bitmap) == 51ULL);
@@ -520,7 +520,7 @@ int main() {
     int f4 = buddy_free(&g_zone, pfn_pt);
     int f5 = buddy_free(&g_zone, pfn_pgc);
     int f6 = buddy_free(&g_zone, pfn_cow); // CoW 最后一份引用归零，触发全局合并回 Order 6
-    int ok_p4 = buddy_audit_invariants(&g_zone)
+    int ok_p4 = buddy_check_invariants(&g_zone)
              && (f1 == 1 && f2 == 1 && f3 == 1 && f4 == 1 && f5 == 1 && f6 == 1)
              && (g_zone.alloc_bitmap == 0ULL)
              && (g_zone.free_count[MAX_ORDER] == 1)
@@ -530,11 +530,11 @@ int main() {
 
     // --- Phase 5: 全竞技场整块 Order-6 (64 帧 = 256KiB) 满载分配与终态归零 ---
     int pfn_full = buddy_alloc(&g_zone, MAX_ORDER, (u64)TAG_HUGE_ARENA);
-    int ok_full  = buddy_audit_invariants(&g_zone)
+    int ok_full  = buddy_check_invariants(&g_zone)
                 && (pfn_full == 0)
                 && (g_zone.alloc_bitmap == ~0ULL);
     int f_full   = buddy_free(&g_zone, pfn_full);
-    int ok_final = buddy_audit_invariants(&g_zone)
+    int ok_final = buddy_check_invariants(&g_zone)
                 && (f_full == 1)
                 && (g_zone.alloc_bitmap == 0ULL)
                 && (g_zone.free_count[MAX_ORDER] == 1);
@@ -542,7 +542,7 @@ int main() {
     u64 i1 = csr_read(CSR_MINSTRET);
     u64 c1 = csr_read(CSR_MCYCLE);
 
-    uart_puts("  [Audit] allocs=");
+    uart_puts("  [Summary] allocs=");
     uart_put_u64(g_zone.alloc_calls);
     uart_puts(" frees=");
     uart_put_u64(g_zone.free_calls);
@@ -561,6 +561,6 @@ int main() {
         return 0;
     }
 
-    uart_puts("[FAIL] SimOS App buddy_alloc_sim: Buddy Invariant Audit Failed!\n");
+    uart_puts("[FAIL] SimOS App buddy_alloc_sim: Buddy Invariant Check Failed!\n");
     return 1;
 }

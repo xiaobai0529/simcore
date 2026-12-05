@@ -39,7 +39,7 @@ simos/
 | [`kernel/simos_v1.S`](kernel/simos_v1.S) | `simcore-asm` (RV64) | 集成 PMP、Sv39 高半核+U 态隔离、`Sstc` 抢占、RTC 与系统调用微内核 | `[PASS] SimOS v1.0: Integrated Sv39 + Sstc + RTC + U-Mode Syscall Kernel Verified!` |
 | [`apps/matrix_roofline.sc`](apps/matrix_roofline.sc) | `SysC -O3 (RVA23)` | 对比 `Naive-IJK` / `Blocked-4x4` / `Blocked-2x2` / `Streaming-IKJ` 算术强度与缓存复用 | `[PASS] SimOS App matrix_roofline: Verified!` |
 | [`apps/rva23_crypto_hash.sc`](apps/rva23_crypto_hash.sc) | `SysC -O3 (RVA23)` | 演示 `Zbb (rev8/cpop/clz)`、`Zicond` 无分支三元选择与 `Zba (sh3add)` 密码学哈希 | `[PASS] SimOS App rva23_crypto_hash: Verified!` |
-| [`apps/buddy_alloc_sim.sc`](apps/buddy_alloc_sim.sc) | `SysC -O3 (RVA23)` | 64 页帧（256 KiB）Order `0..6` 异或伙伴系统、硬件位图加速与 CoW 引用计数审计 | `[PASS] SimOS App buddy_alloc_sim: Verified!` |
+| [`apps/buddy_alloc_sim.sc`](apps/buddy_alloc_sim.sc) | `SysC -O3 (RVA23)` | 64 页帧（256 KiB）Order `0..6` 异或伙伴系统、硬件位图加速与 CoW 引用计数校验 | `[PASS] SimOS App buddy_alloc_sim: Verified!` |
 | [`tools/mkfs_simfs.py`](tools/mkfs_simfs.py) | Python 3 标准库 | 构建与校验 512B 扇区确定性 `SimFS` 镜像（支持 `--verify` 与 `--selftest`） | `[PASS] mkfs_simfs.py --selftest: all 5 suites verified ...` |
 
 ---
@@ -62,7 +62,7 @@ flowchart TB
         SYSCALL["系统调用服务层 (SYS_WRITE=64 | SYS_GETTIME=169 | SYS_GETPID=172 | SYS_EXIT=93)"]
         SUM_GATE["跨态安全拷贝门控 (sstatus.SUM 按需开启与地址边界校验)"]
         SSTC["RVA23 Sstc 零 M 陷入时钟抢占 (直写 CSR stimecmp 0x14D, M 态陷入 = 0)"]
-        PCB["进程控制块 PCB (PID=1, 运行状态机, Tick 计数, Syscall 审计计数)"]
+        PCB["进程控制块 PCB (PID=1, 运行状态机, Tick 计数, Syscall 计数)"]
     end
 
     subgraph M_MODE["M-Mode 硬件安全基座与固件接口层 (_start @ PA 0x8000_0000)"]
@@ -91,7 +91,7 @@ flowchart TB
     SYSCALL --> PCB
     SYSCALL --> UART
     SYSCALL --> RTC
-    SYSCALL -->|"SYS_EXIT 审计通过"| SBI
+    SYSCALL -->|"SYS_EXIT 校验通过"| SBI
 ```
 
 ### 1. 微内核五阶段执行流水线
@@ -131,7 +131,7 @@ flowchart TB
 | `SYS_WRITE` | `64` | `a0=fd(1)`, `a1=user_buf_va`, `a2=len` | 实际写入字节数（或 `-1`） | 校验 `[buf, buf+len)` 严格落于 U 态地址窗，受控开启 `sstatus.SUM` 逐字节输出至 `UART0` |
 | `SYS_GETTIME` | `169` | `a0=user_u64_ptr`（可选非零） | 64 位实时钟纳秒值 | 通过 Sv39 MMIO 读取 `Goldfish RTC`，若 `a0 != 0` 则经 `SUM` 门控写回用户空间指针 |
 | `SYS_GETPID` | `172` | 无 | 当前任务 `PID`（`1`） | 从 S 态当前活动 `PCB` 结构体偏移 `+8` (`PCB_PID`) 读取进程号 |
-| `SYS_EXIT` | `93` | `a0=exit_status` | 不返回（转入内核终态审计） | 更新 `PCB_STATE = TASK_EXITED`，验证 `Sstc` 抢占计数与系统调用链后调用 `SimSBI SRST` 停机 |
+| `SYS_EXIT` | `93` | `a0=exit_status` | 不返回（转入内核终态校验） | 更新 `PCB_STATE = TASK_EXITED`，验证 `Sstc` 抢占计数与系统调用链后调用 `SimSBI SRST` 停机 |
 
 ---
 
@@ -173,7 +173,7 @@ flowchart LR
 | `+0x20` | `volume_label` | `u8[16]` (`16s`) | 默认 `"SIMOS_SIMFS_V1\0\0"` | NUL 结尾并零填充的 UTF-8 卷标字符串（最长 15 字节正文） |
 | `+0x30` | `used_sectors` | `u32` (`<I`) | `2 + sum(sector_count)` | 已分配扇区总数（含超级块与 Inode 表占用的前 2 个扇区） |
 | `+0x34` | `superblock_crc32` | `u32` (`<I`) | IEEE 802.3 CRC-32 | 覆盖超级块前 `52` 字节（`[0x00..0x34)`）的无符号 CRC-32 头部校验码 |
-| `+0x38` | `reserved` | `u8[456]` | 全 `0x00` | 超级块保留区，校验器强制审计全零以杜绝宿主机脏内存残留 |
+| `+0x38` | `reserved` | `u8[456]` | 全 `0x00` | 超级块保留区，校验器强制检查全零以杜绝宿主机脏内存残留 |
 
 ### 3. Sector 1：索引节点表（Inode Table，偏移 `0x0200..0x03FF`，`8 × 64B = 512 Bytes`）
 
@@ -219,10 +219,10 @@ python simos/tools/mkfs_simfs.py -o target/simos_disk.img \
     simos/apps/buddy_alloc_sim.sc \
     --label SIMOS_V1_DISK
 
-# 3) 对磁盘镜像执行严格的超级块、64B Inode 表、扇区连续性与逐文件 CRC-32 完整性审计
+# 3) 对磁盘镜像执行严格的超级块、64B Inode 表、扇区连续性与逐文件 CRC-32 完整性校验
 python simos/tools/mkfs_simfs.py --verify target/simos_disk.img
 
-# 4) 输出机器可读的 JSON 审计报告（便于自动化评分脚本集成）或解包提取全部文件
+# 4) 输出机器可读的 JSON 校验报告（便于自动化评分脚本集成）或解包提取全部文件
 python simos/tools/mkfs_simfs.py --verify target/simos_disk.img --json
 python simos/tools/mkfs_simfs.py --extract target/simos_disk.img --out-dir target/simfs_extracted
 ```
@@ -237,7 +237,7 @@ python simos/tools/mkfs_simfs.py --extract target/simos_disk.img --out-dir targe
 | :--- | :--- | :--- | :--- |
 | [`apps/matrix_roofline.sc`](apps/matrix_roofline.sc) | **分块矩阵乘法与缓存局部性剖析** | `Zba` `sh3add`（64 位数组单周期变址乘加）、2 的幂移位强度削减、局部 `CSE` | 对比 `Naive-IJK` / `Blocked-4x4` / `Blocked-2x2` / `Streaming-IKJ` 的 IPC、L1 命中率与 **Berkeley Roofline** 算术强度迁移 |
 | [`apps/rva23_crypto_hash.sc`](apps/rva23_crypto_hash.sc) | **恒定时间密码学哈希与侧信道防御** | `Zbb` `rev8` / `cpop` / `clz`、**`Zicond` 无分支三元选择 (`czero.eqz + czero.nez + or`)**、`Zba` `sh3add` | 验证 IETF `FNV-1a` KAT 向量与 `SipHash-2-4` MAC、零秘密相关条件跳转指令、篡改前后雪崩位翻转距离（`~32/64 bits`） |
-| [`apps/buddy_alloc_sim.sc`](apps/buddy_alloc_sim.sc) | **物理页帧伙伴系统与 CoW 引用计数** | 自然对齐嵌套 `struct` 寻址、`Zbb` `cpop`（已用页审计）/`ctz`（最低空闲帧扫描）/`clz`、`Zba` 结构体数组索引 | 在 `0x8010_0000` 真实 `256 KiB` DRAM 池管理 64 个 4 KiB 页帧（Order `0..6`），验证异或伙伴分裂/合并守恒、CoW 共享计数与 Canary 防越界 |
+| [`apps/buddy_alloc_sim.sc`](apps/buddy_alloc_sim.sc) | **物理页帧伙伴系统与 CoW 引用计数** | 自然对齐嵌套 `struct` 寻址、`Zbb` `cpop`（已用页统计）/`ctz`（最低空闲帧扫描）/`clz`、`Zba` 结构体数组索引 | 在 `0x8010_0000` 真实 `256 KiB` DRAM 池管理 64 个 4 KiB 页帧（Order `0..6`），验证异或伙伴分裂/合并守恒、CoW 共享计数与 Canary 防越界 |
 
 ### 1. 应用一：[`apps/matrix_roofline.sc`](apps/matrix_roofline.sc) — 分块 GEMM 与 Roofline 算术强度剖析
 - **算法设计**：在 `8×8` 稠密 64 位整数矩阵（单矩阵 `512 B = 8` 条 `64 B` 缓存行，共 `1,024` 次乘加运算）上依次运行四种访存模式迥异的算子：`Naive-IJK`（内层沿列跨 `64 B` 步长访存）、`Blocked-4x4`、`Blocked-2x2`（寄存器与 L1 子块复用）以及 `Streaming-IKJ`（步长为 1 的顺序流式读写）。
@@ -245,7 +245,7 @@ python simos/tools/mkfs_simfs.py --extract target/simos_disk.img --out-dir targe
 
 ### 2. 应用二：[`apps/rva23_crypto_hash.sc`](apps/rva23_crypto_hash.sc) — RVA23 无分支恒定时间密码学认证自检
 - **编译与微架构协同**：传统 C 代码中的密钥/掩码条件选择 `cond ? a : b` 会编译为条件分支指令，不仅在伪随机密码学比特流上引发严重的分支预测失误冲刷，还会向攻击者暴露分支预测器时序侧信道。在 `SysC -O3` 下，三元表达式被自动转换为 RVA23 **`Zicond` 无分支指令序列（`czero.eqz` + `czero.nez` + `or`）**，配合 `Zbb` 单周期字节序反转 `rev8` 与置位计数 `cpop`，实现真正的恒定时间（Constant-Time）执行。
-- **自检闭环**：依次执行 IETF `FNV-1a` 标准测试向量 `"foobar"`（`0x85944171f73967e8`）、`SipHash-2-4` 消息认证、无分支轮密钥扰动以及单比特篡改雪崩效应审计（`cpop(tag0 ^ tag1)`），全部通过后输出 `[PASS] SimOS App rva23_crypto_hash: Verified!`。
+- **自检闭环**：依次执行 IETF `FNV-1a` 标准测试向量 `"foobar"`（`0x85944171f73967e8`）、`SipHash-2-4` 消息认证、无分支轮密钥扰动以及单比特篡改雪崩效应验证（`cpop(tag0 ^ tag1)`），全部通过后输出 `[PASS] SimOS App rva23_crypto_hash: Verified!`。
 
 ### 3. 应用三：[`apps/buddy_alloc_sim.sc`](apps/buddy_alloc_sim.sc) — 64 页帧位图与异或伙伴物理内存分配器
 - **内核数据结构建模**：以 `0x8010_0000 .. 0x8014_0000`（`64 × 4 KiB = 256 KiB`）作为受管物理页帧竞技场，维护单字 `u64 alloc_bitmap`、Order `0`（`4 KiB`）至 Order `6`（`256 KiB`）共 7 级双向空闲链表以及 `struct FrameMeta` 元数据数组（记录块状态、阶数、子系统归属标签 `SV39PTBL`/`KRNLSTCK`/`VRTIODMA`/`USER_COW` 与写时复制引用计数 `refcount`）。

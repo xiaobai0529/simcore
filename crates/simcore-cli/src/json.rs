@@ -259,12 +259,27 @@ impl<'a> Parser<'a> {
                     b't' => raw_utf8.push(b'\t'),
                     b'u' => {
                         let code = self.parse_hex4()?;
-                        if let Some(ch) = char::from_u32(code as u32) {
+                        if (0xD800..=0xDBFF).contains(&code)
+                            && self.bytes.get(self.pos..self.pos + 2) == Some(b"\\u")
+                        {
+                            self.pos += 2;
+                            let low = self.parse_hex4()?;
+                            if (0xDC00..=0xDFFF).contains(&low) {
+                                let cp = 0x10000
+                                    + (((code as u32 - 0xD800) << 10) | (low as u32 - 0xDC00));
+                                if let Some(ch) = char::from_u32(cp) {
+                                    let mut buf = [0u8; 4];
+                                    raw_utf8.extend_from_slice(ch.encode_utf8(&mut buf).as_bytes());
+                                    continue;
+                                }
+                            }
+                            return Err("Invalid UTF-16 surrogate pair in JSON string".to_string());
+                        } else if let Some(ch) = char::from_u32(code as u32) {
                             let mut buf = [0u8; 4];
                             let s = ch.encode_utf8(&mut buf);
                             raw_utf8.extend_from_slice(s.as_bytes());
                         } else {
-                            raw_utf8.push(b'?');
+                            return Err("Unpaired UTF-16 surrogate in JSON string".to_string());
                         }
                     }
                     other => {
@@ -391,5 +406,29 @@ impl<'a> Parser<'a> {
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn test_parse_json_utf16_surrogate_pair_and_escapes() {
+        let doc = r#"{"msg":"hi \uD83D\uDE80 \t\n\\","n":1e2,"ok":true}"#;
+        let parsed = parse_json(doc).expect("valid JSON with surrogate pair");
+        assert_eq!(parsed.get_str("msg"), Some("hi \u{1F680} \t\n\\"));
+        assert_eq!(parsed.get_u64("n"), Some(100));
+        assert_eq!(parsed.get_bool("ok"), Some(true));
+    }
+
+    #[test]
+    fn test_parse_u64_auto_and_errors() {
+        assert_eq!(parse_u64_auto("0x8000_0000"), Some(0x8000_0000));
+        assert_eq!(parse_u64_auto("1_024"), Some(1024));
+        assert_eq!(parse_u64_auto("0x"), None);
+        assert_eq!(parse_u64_auto(""), None);
+        assert!(parse_json("{\"a\":\\uD800}").is_err());
+        assert!(parse_json("{\"a\":1} trailing").is_err());
     }
 }

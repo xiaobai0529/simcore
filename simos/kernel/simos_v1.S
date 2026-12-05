@@ -25,7 +25,7 @@
 #          * SYS_WRITE   (64)  : 受控验证用户缓冲区并通过 Sv39 UART0 输出字节流
 #          * SYS_GETTIME (169) : 读取 Sv39 映射下的 Goldfish RTC 64 位纳秒时钟并写回用户空间
 #          * SYS_GETPID  (172) : 从当前运行任务 PCB 读取进程标识符 (PID = 1)
-#          * SYS_EXIT    (93)  : 回收任务状态、执行全子系统不变量审计并通过 SimSBI SRST 关机
+#          * SYS_EXIT    (93)  : 回收任务状态、执行全子系统不变量校验并通过 SimSBI SRST 关机
 # ==============================================================================
 
 # ------------------------------------------------------------------------------
@@ -583,7 +583,7 @@ s_trap_restore:
     sret
 
 # ==============================================================================
-# 阶段三：SYS_EXIT (93) 回收审计与 SimSBI SRST 优雅关机
+# 阶段三：SYS_EXIT (93) 回收校验与 SimSBI SRST 优雅关机
 # ==============================================================================
 .Lsys_exit:
     ld      s1, 72(sp)               # U 态进程退出码 exit_code
@@ -591,7 +591,7 @@ s_trap_restore:
     sd      t0, PCB_STATE(s0)
     sd      s1, PCB_EXIT_CODE(s0)
 
-    # 切回内核主栈执行最终全子系统一致性审计
+    # 切回内核主栈执行最终全子系统一致性检查
     la      sp, k_boot_stack_top
     li      t0, MIE_STIE
     csrc    sie, t0
@@ -620,7 +620,7 @@ s_trap_restore:
     ld      s2, 0(t0)
     bleu    s2, t1, simos_fail
 
-    la      a0, msg_audit_ok
+    la      a0, msg_summary_ok
     call    uart_puts
     mv      a0, s2
     call    uart_put_hex64
@@ -841,8 +841,8 @@ msg_sv39_ok:
     .asciz "[SimOS MMU]  Sv39 3-level page tables active (Kernel + High-VA + UART0 + RTC + U-Task).\n"
 msg_sstc_ok:
     .asciz "[SimOS Sstc] Direct stimecmp S-Timer preemptions serviced in S-mode (0 M-traps).\n"
-msg_audit_ok:
-    .asciz "[SimOS Audit] U-Task exited(0), 6 syscalls, RTC final ns = 0x"
+msg_summary_ok:
+    .asciz "[SimOS Check] U-Task exited(0), 6 syscalls, RTC final ns = 0x"
 msg_newline:
     .asciz "\n"
 msg_pass_banner:

@@ -13,6 +13,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
+use simcore_core::peek_translate_vaddr;
 use simcore_frontier::RptState;
 use simcore_isa::REG_ABI_NAMES;
 
@@ -176,6 +177,7 @@ pub fn run_studio_server_blocking(bind_addr: &str, initial_lab: Option<&str>) ->
     Ok(())
 }
 
+const MAX_HTTP_HEADER_BYTES: usize = 64 * 1024;
 const MAX_HTTP_REQUEST_BYTES: usize = 2 * 1024 * 1024;
 
 fn handle_client_stream(mut stream: TcpStream, shared_session: &Arc<Mutex<SimSession>>) {
@@ -221,7 +223,10 @@ fn read_http_request(stream: &mut TcpStream) -> Option<(String, String, String)>
     let mut content_len = 0usize;
 
     loop {
-        if buf.len() > MAX_HTTP_REQUEST_BYTES {
+        let max_total = header_end.map_or(MAX_HTTP_HEADER_BYTES + MAX_HTTP_REQUEST_BYTES, |h| {
+            h + 4 + MAX_HTTP_REQUEST_BYTES
+        });
+        if buf.len() > max_total {
             return None;
         }
         let n = match stream.read(&mut temp) {
@@ -233,12 +238,17 @@ fn read_http_request(stream: &mut TcpStream) -> Option<(String, String, String)>
 
         if header_end.is_none() {
             if let Some(pos) = find_double_crlf(&buf) {
+                if pos > MAX_HTTP_HEADER_BYTES {
+                    return None;
+                }
                 header_end = Some(pos);
                 let hdr_str = String::from_utf8_lossy(&buf[..pos]);
                 content_len = parse_content_length(&hdr_str);
                 if content_len > MAX_HTTP_REQUEST_BYTES {
                     return None;
                 }
+            } else if buf.len() > MAX_HTTP_HEADER_BYTES {
+                return None;
             }
         }
 
@@ -518,7 +528,7 @@ pub fn handle_api_request(
             HttpResponse::json_ok(serialize_state_json(session, selected_hart))
         }
 
-        // 11. GET /api/memory?addr=0x80000000&len=256
+        // 11. GET /api/memory?addr=0x80000000&len=256[&hart=N][&phys=1]
         ("GET", "/api/memory") => {
             let addr = params
                 .iter()
@@ -531,7 +541,29 @@ pub fn handle_api_request(
                 .and_then(|(_, v)| v.parse::<usize>().ok())
                 .unwrap_or(256)
                 .clamp(1, 4096);
-            let bytes = session.machine.bus.peek_bytes(addr, len);
+            let force_phys = params
+                .iter()
+                .find(|(k, _)| k == "phys")
+                .is_some_and(|(_, v)| v == "1" || v.eq_ignore_ascii_case("true"));
+            let h_idx = selected_hart.min(session.machine.harts.len().saturating_sub(1));
+            let satp = session.machine.harts[h_idx].csrs.satp;
+            let priv_mode = session.machine.harts[h_idx].priv_mode;
+
+            let mut bytes = Vec::with_capacity(len);
+            let mut done = 0usize;
+            while done < len {
+                let cur_addr = addr.wrapping_add(done as u64);
+                let page_rem = 4096usize - ((cur_addr as usize) & 0xfff);
+                let chunk_len = (len - done).min(page_rem);
+                let paddr = if force_phys {
+                    cur_addr
+                } else {
+                    peek_translate_vaddr(&session.machine.bus.dram, cur_addr, satp, priv_mode)
+                        .unwrap_or(cur_addr)
+                };
+                bytes.extend_from_slice(&session.machine.bus.peek_bytes(paddr, chunk_len));
+                done += chunk_len;
+            }
             let mut out = String::with_capacity(bytes.len() * 4 + 64);
             let _ = write!(out, "{{\"base\":{},\"bytes\":[", json_quote(&fmt_addr(addr)));
             for (i, b) in bytes.iter().enumerate() {
@@ -1079,5 +1111,95 @@ fn describe_mesi_states(st: &[&str; 4]) -> &'static str {
         "干净共享缓存行 (Shared)"
     } else {
         "未缓存 / 已作废 (Invalid)"
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::session::SessionConfig;
+    use simcore_isa::PrivMode;
+
+    fn write_u64_dram(session: &mut SimSession, pa: u64, val: u64) {
+        for (i, &b) in val.to_le_bytes().iter().enumerate() {
+            session.machine.bus.write_u8(pa + i as u64, b).unwrap();
+        }
+    }
+
+    #[test]
+    fn test_server_api_memory_translates_sv39_across_pages_and_respects_phys_flag() {
+        let cfg = SessionConfig {
+            num_harts: 1,
+            dram_size: 2 * 1024 * 1024,
+            enable_difftest: false,
+            ..SessionConfig::default()
+        };
+        let mut session = SimSession::new(cfg);
+
+        let root_pa = 0x8001_0000u64;
+        let l1_pa = 0x8001_1000u64;
+        let l0_pa = 0x8001_2000u64;
+        let page0_pa = 0x8002_0000u64;
+        let page1_pa = 0x8003_4000u64;
+
+        write_u64_dram(&mut session, root_pa + 8, ((l1_pa >> 12) << 10) | 0x01);
+        write_u64_dram(&mut session, l1_pa, ((l0_pa >> 12) << 10) | 0x01);
+        write_u64_dram(&mut session, l0_pa, ((page0_pa >> 12) << 10) | 0xCF);
+        write_u64_dram(&mut session, l0_pa + 8, ((page1_pa >> 12) << 10) | 0xCF);
+
+        session.machine.bus.write_u8(page0_pa + 0xffe, 0xAA).unwrap();
+        session.machine.bus.write_u8(page0_pa + 0xfff, 0xBB).unwrap();
+        session.machine.bus.write_u8(page1_pa, 0xCC).unwrap();
+        session.machine.bus.write_u8(page1_pa + 1, 0xDD).unwrap();
+
+        session.machine.harts[0].priv_mode = PrivMode::Supervisor;
+        session.machine.harts[0].csrs.satp = (8u64 << 60) | (root_pa >> 12);
+
+        let resp_va = handle_api_request(&mut session, "GET", "/api/memory?addr=0x40000ffe&len=4", "");
+        assert_eq!(resp_va.status, 200);
+        let parsed = parse_json(&String::from_utf8(resp_va.body).unwrap()).unwrap();
+        let bytes: Vec<u64> = parsed
+            .get("bytes")
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_u64().unwrap())
+            .collect();
+        assert_eq!(bytes, vec![0xAA, 0xBB, 0xCC, 0xDD]);
+
+        // &phys=1 reads unmapped physical address 0x4000_0ffe directly (0s)
+        let resp_pa = handle_api_request(
+            &mut session,
+            "GET",
+            "/api/memory?addr=0x40000ffe&len=4&phys=1",
+            "",
+        );
+        let parsed_pa = parse_json(&String::from_utf8(resp_pa.body).unwrap()).unwrap();
+        let zeros: Vec<u64> = parsed_pa
+            .get("bytes")
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|v| v.as_u64().unwrap())
+            .collect();
+        assert_eq!(zeros, vec![0, 0, 0, 0]);
+    }
+
+    #[test]
+    fn test_server_http_error_and_cors_status_codes() {
+        let mut session = SimSession::new_studio();
+        let bad = handle_api_request(&mut session, "POST", "/api/step", "{bad json");
+        assert_eq!(bad.status, 400);
+
+        let missing = handle_api_request(&mut session, "GET", "/api/nonexistent", "");
+        assert_eq!(missing.status, 404);
+
+        let static_post = serve_static_asset("POST", "/index.html");
+        assert_eq!(static_post.status, 405);
+
+        assert_eq!(parse_content_length("POST / HTTP/1.1\r\nContent-Length: 42\r\n"), 42);
+        assert_eq!(percent_decode("lab10%5Fcow+test"), "lab10_cow test");
     }
 }

@@ -360,7 +360,7 @@ int main() {
     int diff_ikj   = count_mismatches(g_mat_c_naive, g_mat_c_ikj);
     int corners_ok = verify_corner_dot_products(g_mat_a, g_mat_b, g_mat_c_tile4);
 
-    uart_puts("  [Audit] Tr(C)=");
+    uart_puts("  [Summary] Tr(C)=");
     uart_put_i64(prof_naive.trace_sum);
     uart_puts(" C[0,0]=");
     uart_put_i64(g_mat_c_naive[0]);
