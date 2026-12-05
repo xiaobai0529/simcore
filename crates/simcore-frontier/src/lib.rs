@@ -14,7 +14,7 @@
 //!    speculative prefetches (`addr + d * stride`) while quantifying **Prefetch Coverage**,
 //!    **Prefetch Accuracy**, **Late/Redundant Prefetches**, and **Cache Pollution**.
 //! 3. **[`difftest`] — XiangShan/NEMU-Style `DiffTest` Lockstep Cosimulation Engine**:
-//!    Instruction-commit-level golden reference verifier comparing full `ArchStateFrame` (`pc`,
+//!    Instruction-commit-level golden reference checker comparing full `ArchStateFrame` (`pc`,
 //!    `priv_mode`, `x0..x31`, privileged CSRs) with a trailing retired-instruction ring buffer.
 //! 4. **[`simprobe`] & [`kanata`] — eBPF-Inspired Safe `SimProbe` VM & `Kanata` v0004 Exporter**:
 //!    Guaranteed-terminating static-verified kernel probe bytecode VM rendering `bpftrace`-style
@@ -162,7 +162,7 @@ mod integration_tests {
         ));
         assert_eq!(mem_analysis.bottleneck, BottleneckKind::MemoryBoundDRAM);
 
-        let svg = render_roofline_svg(&roofline, "SimCore Wave-4 Frontier Roofline");
+        let svg = render_roofline_svg(&roofline, "SimCore Frontier Roofline");
         assert!(svg.contains("<svg") && svg.contains("clear_page_loop"));
     }
 }

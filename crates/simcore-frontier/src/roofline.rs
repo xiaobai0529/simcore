@@ -246,6 +246,8 @@ impl RooflineModel {
         };
 
         let dram_ridge = self.ceilings.dram_ridge_point();
+        let l2_ridge = self.ceilings.l2_ridge_point();
+        let l1_ridge = self.ceilings.l1_ridge_point();
         let peak = self.ceilings.peak_ops_per_cycle();
 
         let (bottleneck, recommendation) = if intensity < dram_ridge {
@@ -260,15 +262,25 @@ impl RooflineModel {
                     BottleneckKind::MemoryBoundDRAM,
                     "Capped by DRAM bandwidth; enable RPT stride prefetcher, blocking, or data compression.",
                 )
-            } else if attained <= l2_ceil * 1.10 {
+            } else if intensity < l2_ridge && attained <= l2_ceil * 1.10 {
                 (
                     BottleneckKind::MemoryBoundL2,
                     "Working set spills L1 into L2; apply loop tiling or RPT degree-2 stride prefetching.",
                 )
-            } else {
+            } else if intensity < l1_ridge {
                 (
                     BottleneckKind::MemoryBoundL1,
                     "Capped by L1 load/store port bandwidth; fuse address math via RVA23 Zba sh2add/sh3add.",
+                )
+            } else if attained >= peak * 0.45 {
+                (
+                    BottleneckKind::ComputeBound,
+                    "Compute/issue-width bound inside cache; exploit 4-wide OoO renaming, CSE, and Zbb bitmanip intrinsics.",
+                )
+            } else {
+                (
+                    BottleneckKind::ControlStallBound,
+                    "Cache-resident throughput stalled below compute roof; apply Seznec TAGE & Zicond czero.",
                 )
             }
         } else {
@@ -713,5 +725,22 @@ mod tests {
         let pts: Vec<&str> = pts_attr.split_whitespace().collect();
         assert_eq!(pts.len(), 3);
         assert_eq!(pts[1], pts[2], "Clamped ridge > x_max must end smoothly at right border");
+    }
+
+    #[test]
+    fn roofline_classifies_cache_resident_compute_and_control_stall_plateaus() {
+        let mut model = RooflineModel::new(RooflineCeilings::new(4.0, 32.0, 8.0, 2.0));
+        // dram_ridge = 2.0, l2_ridge = 0.5, l1_ridge = 0.125
+
+        // At I = 0.6 (l2_ridge <= I < dram_ridge): dram_ceil = 1.2, dram_ceil*1.15 = 1.38.
+        let compute_cache = model.add_workload(WorkloadPoint::new("CacheCompute", 2600, 4333, 1000));
+        assert_eq!(compute_cache.bottleneck, BottleneckKind::ComputeBound);
+
+        let stall_cache = model.add_workload(WorkloadPoint::new("CacheControlStall", 1500, 2500, 1000));
+        assert_eq!(stall_cache.bottleneck, BottleneckKind::ControlStallBound);
+
+        // At I = 0.25 (l1_ridge <= I < l2_ridge): l2_ceil = 2.0, l2_ceil*1.10 = 2.20, attained = 2.8.
+        let l1_plateau = model.add_workload(WorkloadPoint::new("L1ComputePlateau", 2800, 11_200, 1000));
+        assert_eq!(l1_plateau.bottleneck, BottleneckKind::ComputeBound);
     }
 }

@@ -550,7 +550,11 @@ pub fn parse_kanata_v0004(log: &str) -> Result<ParsedKanataTrace, KanataParseErr
             "I" => {
                 let id = parse_u64_field(&parts, 1, line_no)?;
                 let sim_id = parse_u64_field(&parts, 2, line_no)?;
-                let tid = parse_u64_field(&parts, 3, line_no)? as u32;
+                let tid_raw = parse_u64_field(&parts, 3, line_no)?;
+                let tid = u32::try_from(tid_raw).map_err(|_| KanataParseError::MalformedRecord {
+                    line_no,
+                    detail: format!("thread id {tid_raw} exceeds u32::MAX in I record"),
+                })?;
                 instructions.insert(
                     id,
                     ParsedKanataInsn {
@@ -821,5 +825,15 @@ mod tests {
         let parsed_custom = parse_kanata_v0004(&exp_custom.export()).unwrap();
         assert_eq!(parsed_custom.instructions[&cid].stages[0].0, "LSQ wait 1");
         assert_eq!(parsed_custom.instructions[&cid].stages[0].2, Some(2));
+    }
+
+    #[test]
+    fn kanata_parser_rejects_thread_id_overflowing_u32() {
+        let log = "Kanata\t0004\nC=\t0\nI\t0\t1\t4294967296\n";
+        let err = parse_kanata_v0004(log).expect_err("thread id exceeding u32::MAX must error");
+        assert!(matches!(
+            err,
+            KanataParseError::MalformedRecord { line_no: 3, .. }
+        ));
     }
 }

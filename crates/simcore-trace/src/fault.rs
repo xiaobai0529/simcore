@@ -54,7 +54,7 @@ pub enum FaultAction {
 }
 
 impl FaultAction {
-    /// 生成可读的硬件故障动作描述字符串（用于审计日志与 Markdown/JSON 报告）。
+    /// 生成可读的硬件故障动作描述字符串（用于事件日志与 Markdown/JSON 报告）。
     /// Formats a concise human-readable description of this fault action.
     pub fn describe(&self) -> String {
         match self {
@@ -114,10 +114,10 @@ pub struct FaultRule {
     pub action: FaultAction,
 }
 
-/// 故障实际触发审计条目。
-/// Audit log record emitted each time a `FaultRule` fires.
+/// 故障实际触发事件条目。
+/// Event log record emitted each time a `FaultRule` fires.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct FaultAuditEntry {
+pub struct FaultEventEntry {
     /// 触发规则的 ID / Fired rule ID.
     pub rule_id: u32,
     /// 触发规则的名称 / Fired rule name.
@@ -168,13 +168,13 @@ impl RuleRuntimeState {
 }
 
 /// 确定性硬件故障注入调度器与韧性评估报告生成器。
-/// Deterministic hardware fault injector, audit recorder, and resilience report generator.
+/// Deterministic hardware fault injector, event recorder, and resilience report generator.
 #[derive(Debug, Clone)]
 pub struct FaultInjector {
     enabled: bool,
     next_rule_id: u32,
     states: Vec<RuleRuntimeState>,
-    audit_log: Vec<FaultAuditEntry>,
+    event_log: Vec<FaultEventEntry>,
     recovery_notes: Vec<FaultRecoveryNote>,
     last_polled_instret: u64,
 }
@@ -186,7 +186,7 @@ impl FaultInjector {
             enabled: true,
             next_rule_id: 1,
             states: Vec::new(),
-            audit_log: Vec::new(),
+            event_log: Vec::new(),
             recovery_notes: Vec::new(),
             last_polled_instret: 0,
         }
@@ -272,18 +272,18 @@ impl FaultInjector {
         self.states.len() != before
     }
 
-    /// 重置所有规则的触发计数、清空审计日志与恢复记录（保留规则定义本身）。
-    /// Resets firing counters and clears audit/recovery logs while preserving configured rules.
+    /// 重置所有规则的触发计数、清空事件日志与恢复记录（保留规则定义本身）。
+    /// Resets firing counters and clears event/recovery logs while preserving configured rules.
     pub fn reset(&mut self) {
         for state in &mut self.states {
             state.reset();
         }
-        self.audit_log.clear();
+        self.event_log.clear();
         self.recovery_notes.clear();
         self.last_polled_instret = 0;
     }
 
-    /// 在当前退休指令数 `current_instret` 轮询所有规则，返回本拍应立即执行的 `FaultAction` 列表并写入审计日志。
+    /// 在当前退休指令数 `current_instret` 轮询所有规则，返回本拍应立即执行的 `FaultAction` 列表并写入事件日志。
     ///
     /// - 单次规则（`repeat_every: None`）在首次满足 `current_instret >= trigger_instret` 时触发且仅触发一次；
     /// - 周期规则（`repeat_every: Some(period)`）按无漂移基准步进 `next_trigger`，且单次 `poll` 对同一规则最多触发一次（避免同拍偶数次异或抵消位翻转），直至达到 `max_fires`。
@@ -305,7 +305,7 @@ impl FaultInjector {
 
             let action = state.rule.action.clone();
             let action_desc = action.describe();
-            self.audit_log.push(FaultAuditEntry {
+            self.event_log.push(FaultEventEntry {
                 rule_id: state.rule.id,
                 name: state.rule.name.clone(),
                 fired_at_instret: current_instret,
@@ -357,9 +357,9 @@ impl FaultInjector {
         });
     }
 
-    /// 获取完整故障触发审计日志切片 / Returns all recorded `FaultAuditEntry` items.
-    pub fn audit_log(&self) -> &[FaultAuditEntry] {
-        &self.audit_log
+    /// 获取完整故障触发事件日志切片 / Returns all recorded `FaultEventEntry` items.
+    pub fn event_log(&self) -> &[FaultEventEntry] {
+        &self.event_log
     }
 
     /// 获取恢复观测记录列表 / Returns all recorded OS recovery observations.
@@ -369,7 +369,7 @@ impl FaultInjector {
 
     /// 获取累计触发总次数 / Returns total number of faults injected so far.
     pub fn total_fires(&self) -> usize {
-        self.audit_log.len()
+        self.event_log.len()
     }
 
     /// 获取已注册规则数量 / Returns the number of configured fault rules.
@@ -390,7 +390,7 @@ impl FaultInjector {
         self.states.iter().map(|s| s.rule.clone()).collect()
     }
 
-    /// 导出结构化 GitHub-Flavored Markdown 故障韧性评估报告（含规则汇总表、审计时间线与恢复记录）。
+    /// 导出结构化 GitHub-Flavored Markdown 故障韧性评估报告（含规则汇总表、事件时间线与恢复记录）。
     /// Exports a formatted Markdown OS Fault Resilience Report.
     pub fn export_markdown_report(&self) -> String {
         let mut md = String::with_capacity(2048);
@@ -399,7 +399,7 @@ impl FaultInjector {
             "- **Injector Status**: {}\n- **Configured Rules**: {}\n- **Total Faults Fired**: {}\n- **Recorded Recovery Events**: {}\n- **Last Polled Instret**: {}\n\n",
             if self.enabled { "Enabled" } else { "Suspended" },
             self.states.len(),
-            self.audit_log.len(),
+            self.event_log.len(),
             self.recovery_notes.len(),
             self.last_polled_instret
         ));
@@ -424,13 +424,13 @@ impl FaultInjector {
             ));
         }
 
-        md.push_str("\n## 2. Fault Injection Audit Timeline\n\n");
-        if self.audit_log.is_empty() {
+        md.push_str("\n## 2. Fault Injection Event Timeline\n\n");
+        if self.event_log.is_empty() {
             md.push_str("_No hardware faults were triggered during this session._\n");
         } else {
             md.push_str("| # | Fired At (`instret`) | Rule ID | Rule Name | Injected Action |\n");
             md.push_str("| ---: | ---: | ---: | :--- | :--- |\n");
-            for (idx, entry) in self.audit_log.iter().enumerate() {
+            for (idx, entry) in self.event_log.iter().enumerate() {
                 md.push_str(&format!(
                     "| {} | {} | {} | `{}` | `{}` |\n",
                     idx + 1,
@@ -463,7 +463,7 @@ impl FaultInjector {
         md
     }
 
-    /// 导出严格符合 RFC 8259 的 JSON 故障审计与韧性评估报告。
+    /// 导出严格符合 RFC 8259 的 JSON 故障事件与韧性评估报告。
     /// Exports a valid JSON Fault Injection & Resilience Report.
     pub fn export_json_report(&self) -> String {
         let mut json = String::with_capacity(2048);
@@ -473,7 +473,7 @@ impl FaultInjector {
             self.enabled,
             self.last_polled_instret,
             self.states.len(),
-            self.audit_log.len()
+            self.event_log.len()
         ));
 
         // Rules array
@@ -501,9 +501,9 @@ impl FaultInjector {
         }
         json.push_str("],");
 
-        // Audit log array
-        json.push_str("\"auditLog\":[");
-        for (idx, entry) in self.audit_log.iter().enumerate() {
+        // Event log array
+        json.push_str("\"eventLog\":[");
+        for (idx, entry) in self.event_log.iter().enumerate() {
             if idx > 0 {
                 json.push(',');
             }

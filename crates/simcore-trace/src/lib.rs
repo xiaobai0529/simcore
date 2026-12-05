@@ -613,7 +613,7 @@ mod tests {
     // =========================================================================
 
     #[test]
-    fn test_fault_injector_one_shot_trigger_and_audit() {
+    fn test_fault_injector_one_shot_trigger_and_event_log() {
         let mut inj = FaultInjector::new();
         let id = inj.add_one_shot(
             "seu_page_table_root",
@@ -639,8 +639,8 @@ mod tests {
         assert!(inj.poll(500).is_empty());
         assert!(inj.poll(1000).is_empty());
         assert_eq!(inj.fires_for_rule(id), Some(1));
-        assert_eq!(inj.audit_log().len(), 1);
-        assert_eq!(inj.audit_log()[0].fired_at_instret, 500);
+        assert_eq!(inj.event_log().len(), 1);
+        assert_eq!(inj.event_log()[0].fired_at_instret, 500);
     }
 
     #[test]
@@ -664,7 +664,7 @@ mod tests {
         assert!(inj.poll(500).is_empty());
 
         assert_eq!(inj.fires_for_rule(id), Some(3));
-        let fired_instrets: Vec<u64> = inj.audit_log().iter().map(|e| e.fired_at_instret).collect();
+        let fired_instrets: Vec<u64> = inj.event_log().iter().map(|e| e.fired_at_instret).collect();
         assert_eq!(fired_instrets, vec![100, 152, 200]);
     }
 
@@ -992,5 +992,122 @@ mod tests {
         assert_eq!(log.current_instret(), 120);
         assert!(log.trap_history().is_empty());
         assert_eq!(log.reverse_to_pc_before(0x8000_dead, 200), None);
+    }
+
+    #[test]
+    fn test_symbol_table_200_local_zero_size_labels_and_u64_max_boundary() {
+        let mut symtab = SymbolTable::new();
+        symtab.add_symbol(0x8000_0000, 0x1000, "big_kernel_fn");
+        for i in 1..=200u64 {
+            symtab.add_symbol(0x8000_0000 + i * 4, 0, format!(".L_local_{}", i));
+        }
+
+        // Lookup past 200 zero-size local labels must still find the enclosing span.
+        let (entry, off) = symtab.lookup(0x8000_0f00).unwrap();
+        assert_eq!(entry.name, "big_kernel_fn");
+        assert_eq!(off, 0xf00);
+
+        // Exact hit on a zero-size local label resolves cleanly with offset 0.
+        let (lbl, lbl_off) = symtab.lookup(0x8000_0320).unwrap();
+        assert_eq!(lbl.name, ".L_local_200");
+        assert_eq!(lbl_off, 0);
+
+        // Unmapped hole terminates cleanly.
+        assert_eq!(symtab.lookup(0x8000_2000), None);
+
+        // Out-of-order insertion overlapping earlier spans updates prefix maxima properly.
+        symtab.add_symbol(0x8000_3000, 0x20, "inner_short");
+        symtab.add_symbol(0x8000_2800, 0x1000, "outer_spanning");
+        let (outer, outer_off) = symtab.lookup(0x8000_3400).unwrap();
+        assert_eq!(outer.name, "outer_spanning");
+        assert_eq!(outer_off, 0xc00);
+
+        // Span extending up to u64::MAX must match u64::MAX exactly.
+        symtab.add_symbol(u64::MAX - 3, 4, "high_vec");
+        let (high, high_off) = symtab.lookup(u64::MAX).unwrap();
+        assert_eq!(high.name, "high_vec");
+        assert_eq!(high_off, 3);
+
+        // Zero-size symbol located directly at u64::MAX.
+        let mut max_zero = SymbolTable::new();
+        max_zero.add_symbol(u64::MAX, 0, "top_zero");
+        assert_eq!(max_zero.lookup(u64::MAX).unwrap().0.name, "top_zero");
+        assert_eq!(max_zero.lookup(u64::MAX - 1), None);
+    }
+
+    #[test]
+    fn test_profiler_hardware_trap_vector_without_is_call_and_nested_irq() {
+        let mut symtab = SymbolTable::new();
+        symtab.add_symbol(0x0001_0000, 0x100, "user_app");
+        symtab.add_symbol(0x8000_4000, 0x100, "stvec_handler");
+        symtab.add_symbol(0x8000_5000, 0x100, "ext_irq_handler");
+
+        let mut prof = ExecutionProfiler::new(symtab);
+        prof.on_step(0, 0x0001_0000, 0, false, false, 20);
+
+        // Hardware trap vectoring enters `stvec_handler` with `is_call = false`.
+        prof.on_trap_enter(0, 5, true, 0x0001_0004);
+        prof.on_step(0, 0x8000_4000, 1, false, false, 15);
+        prof.on_step(0, 0x8000_4004, 1, false, false, 10);
+
+        // Nested external interrupt handled inside `ext_irq_handler` with `is_call = false`.
+        prof.on_trap_enter(0, 9, true, 0x8000_4008);
+        prof.on_step(0, 0x8000_5000, 1, false, false, 12);
+        prof.on_trap_exit(0);
+
+        // Back in outer `stvec_handler`, then `sret` to `user_app`.
+        prof.on_step(0, 0x8000_4008, 1, false, false, 5);
+        prof.on_trap_exit(0);
+        prof.on_step(0, 0x0001_0004, 0, false, false, 10);
+
+        assert_eq!(prof.total_cycles(), 72);
+        assert_eq!(prof.trap_spans().len(), 2);
+
+        let report = prof.hotspot_report(20);
+        let stvec = report.iter().find(|h| h.symbol == "stvec_handler").unwrap();
+        let ext = report.iter().find(|h| h.symbol == "ext_irq_handler").unwrap();
+        let timer_trap = report
+            .iter()
+            .find(|h| h.symbol == "[IRQ:SupervisorTimer(#5)]")
+            .unwrap();
+        let user = report.iter().find(|h| h.symbol == "user_app").unwrap();
+
+        assert_eq!(stvec.self_cycles, 30);
+        assert_eq!(stvec.inclusive_cycles, 42);
+        assert_eq!(stvec.calls, 1);
+
+        assert_eq!(ext.self_cycles, 12);
+        assert_eq!(ext.inclusive_cycles, 12);
+        assert_eq!(ext.calls, 1);
+
+        assert_eq!(timer_trap.self_cycles, 0);
+        assert_eq!(timer_trap.inclusive_cycles, 42);
+
+        assert_eq!(user.self_cycles, 30);
+        assert_eq!(user.inclusive_cycles, 72);
+    }
+
+    #[test]
+    fn test_timetravel_set_current_instret_then_step_prunes_stale_future_history() {
+        let mut log = TimeTravelLog::new(8, 100);
+        let dram = [0u8; DRAM_PAGE_SIZE];
+
+        log.record_step(10, 0, 0x8000_0010);
+        log.record_step(20, 0, 0x8000_0020);
+        log.record_step(30, 0, 0x8000_0030);
+        log.record_trap(35, 0, 0x8000_0034, 5, true);
+        log.record_step(40, 0, 0x8000_0040);
+        log.record_snapshot(40, 40, vec![HartSnapshot::new(0, 0x8000_0040, 1)], vec![], &dram);
+
+        // Move cursor back to 20 explicitly, then take a divergent step at 21 (> 20).
+        log.set_current_instret(20);
+        log.record_step(21, 0, 0x8000_0099);
+
+        let recorded_instrets: Vec<u64> = log.step_history().iter().map(|e| e.instret).collect();
+        assert_eq!(recorded_instrets, vec![10, 20, 21]);
+        assert!(log.trap_history().is_empty());
+        assert!(log.snapshots().iter().all(|s| s.instret <= 21));
+        assert_eq!(log.reverse_to_pc_before(0x8000_0030, 100), None);
+        assert_eq!(log.reverse_to_pc_before(0x8000_0040, 100), None);
     }
 }

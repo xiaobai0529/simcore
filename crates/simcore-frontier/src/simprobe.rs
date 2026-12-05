@@ -1,7 +1,7 @@
 //! eBPF-Inspired Safe Non-Intrusive Kernel Probe VM (`SimProbe`).
 //!
 //! Provides zero-guest-modification dynamic instrumentation modeled after Linux eBPF and
-//! `bpftrace`. Every probe program passes a static bytecode verifier checking instruction
+//! `bpftrace`. Every probe program passes a static bytecode validator checking instruction
 //! count bounds, register indices, and abstract operand-stack depth (`0..=MAX_PROBE_STACK`)
 //! with zero backward jumps — guaranteeing deterministic termination in bounded steps.
 
@@ -172,7 +172,7 @@ impl SimProbeProgram {
     }
 }
 
-/// eBPF-style static abstract verifier proving memory/register safety and bounded termination.
+/// eBPF-style static abstract validator proving memory/register safety and bounded termination.
 pub fn verify_bytecode(ops: &[ProbeOp]) -> Result<(), ProbeVerifyError> {
     if ops.is_empty() {
         return Err(ProbeVerifyError::EmptyProgram);
@@ -685,7 +685,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn verifier_rejects_underflow_overflow_bad_gpr_and_oversized_programs() {
+    fn validator_rejects_underflow_overflow_bad_gpr_and_oversized_programs() {
         assert_eq!(verify_bytecode(&[]), Err(ProbeVerifyError::EmptyProgram));
         assert_eq!(
             verify_bytecode(&[ProbeOp::LoadGpr(32)]),
@@ -888,7 +888,7 @@ mod tests {
     }
 
     #[test]
-    fn simprobe_enforces_x0_hardwired_zero_and_slot_verifier_bounds() {
+    fn simprobe_enforces_x0_hardwired_zero_and_slot_validator_bounds() {
         assert_eq!(
             verify_bytecode(&[ProbeOp::Const(1), ProbeOp::StoreSlot(4)]),
             Err(ProbeVerifyError::InvalidScratchSlot { pc_idx: 1, slot: 4 })

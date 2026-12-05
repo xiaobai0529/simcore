@@ -331,13 +331,14 @@ impl TimeTravelLog {
         id
     }
 
+    fn has_entries_after(&self, instret: u64) -> bool {
+        self.snapshots.last().is_some_and(|s| s.instret > instret)
+            || self.step_history.back().is_some_and(|e| e.instret > instret)
+            || self.trap_history.last().is_some_and(|t| t.instret > instret)
+    }
+
     fn push_snapshot_internal(&mut self, snapshot: MachineSnapshot) {
-        if snapshot.instret < self.current_instret
-            || self
-                .snapshots
-                .last()
-                .is_some_and(|last| snapshot.instret < last.instret)
-        {
+        if snapshot.instret < self.current_instret || self.has_entries_after(snapshot.instret) {
             self.truncate_after(snapshot.instret);
         }
         self.current_instret = snapshot.instret;
@@ -353,7 +354,7 @@ impl TimeTravelLog {
     /// 记录单步指令执行轨迹，供 `reverse_to_pc(pc)` 查询历史命中位置。
     /// Records an executed instruction PC into the bounded trace history.
     pub fn record_step(&mut self, instret: u64, hart_id: usize, pc: u64) {
-        if instret < self.current_instret {
+        if instret < self.current_instret || self.has_entries_after(instret) {
             self.truncate_after(instret);
         }
         self.current_instret = instret;
@@ -380,7 +381,7 @@ impl TimeTravelLog {
         cause: u64,
         is_interrupt: bool,
     ) {
-        if instret < self.current_instret {
+        if instret < self.current_instret || self.has_entries_after(instret) {
             self.truncate_after(instret);
         }
         self.current_instret = instret;
@@ -397,13 +398,7 @@ impl TimeTravelLog {
     /// Prunes checkpoints, step traces, and trap events strictly newer than `instret`.
     pub fn truncate_after(&mut self, instret: u64) {
         self.snapshots.retain(|s| s.instret <= instret);
-        while self
-            .step_history
-            .back()
-            .is_some_and(|entry| entry.instret > instret)
-        {
-            self.step_history.pop_back();
-        }
+        self.step_history.retain(|entry| entry.instret <= instret);
         self.trap_history.retain(|t| t.instret <= instret);
         self.current_instret = instret;
     }
@@ -540,6 +535,11 @@ impl TimeTravelLog {
     /// 按索引获取快照引用 / Returns a reference to the snapshot at `index`.
     pub fn get_snapshot(&self, index: usize) -> Option<&MachineSnapshot> {
         self.snapshots.get(index)
+    }
+
+    /// 获取所有单步 PC 历史记录 / Returns recorded step trace entries.
+    pub fn step_history(&self) -> &VecDeque<StepTraceEntry> {
+        &self.step_history
     }
 
     /// 获取所有异常历史记录 / Returns recorded trap trace entries.

@@ -26,20 +26,41 @@ pub struct SymbolEntry {
 #[derive(Debug, Clone, Default)]
 pub struct SymbolTable {
     entries: Vec<SymbolEntry>,
+    max_end_prefix: Vec<u64>,
 }
 
 impl SymbolTable {
+    #[inline]
+    fn inclusive_end(entry: &SymbolEntry) -> u64 {
+        if entry.size == 0 {
+            entry.start
+        } else {
+            entry.start.saturating_add(entry.size - 1)
+        }
+    }
+
     /// 创建空符号表 / Creates an empty `SymbolTable`.
     pub fn new() -> Self {
         Self {
             entries: Vec::new(),
+            max_end_prefix: Vec::new(),
         }
     }
 
     /// 从符号列表构建并自动按起始地址排序 / Builds a sorted `SymbolTable` from entries.
     pub fn from_entries(mut entries: Vec<SymbolEntry>) -> Self {
         entries.sort_by(|a, b| a.start.cmp(&b.start).then_with(|| b.size.cmp(&a.size)));
-        Self { entries }
+        let mut max_end_prefix = Vec::with_capacity(entries.len());
+        let mut running = 0u64;
+        for (idx, entry) in entries.iter().enumerate() {
+            let end = Self::inclusive_end(entry);
+            running = if idx == 0 { end } else { running.max(end) };
+            max_end_prefix.push(running);
+        }
+        Self {
+            entries,
+            max_end_prefix,
+        }
     }
 
     /// 插入单个符号并保持有序 / Inserts a `SymbolEntry` maintaining sorted order.
@@ -47,7 +68,24 @@ impl SymbolTable {
         let pos = self.entries.partition_point(|e| {
             e.start < entry.start || (e.start == entry.start && e.size > entry.size)
         });
+        let end = Self::inclusive_end(&entry);
         self.entries.insert(pos, entry);
+        let prev_max = if pos == 0 {
+            end
+        } else {
+            self.max_end_prefix[pos - 1].max(end)
+        };
+        if pos == self.max_end_prefix.len() {
+            self.max_end_prefix.push(prev_max);
+        } else {
+            self.max_end_prefix.insert(pos, prev_max);
+            for idx in (pos + 1)..self.max_end_prefix.len() {
+                if self.max_end_prefix[idx] >= prev_max {
+                    break;
+                }
+                self.max_end_prefix[idx] = prev_max;
+            }
+        }
     }
 
     /// 便捷添加符号方法 / Convenience helper to add a symbol span.
@@ -119,14 +157,16 @@ impl SymbolTable {
         if pos == 0 {
             return None;
         }
-        let search_floor = pos.saturating_sub(128);
-        for idx in (search_floor..pos).rev() {
+        for idx in (0..pos).rev() {
+            if self.max_end_prefix[idx] < pc {
+                break;
+            }
             let entry = &self.entries[idx];
             if entry.size == 0 {
                 if pc == entry.start {
                     return Some((entry, 0));
                 }
-            } else if pc >= entry.start && pc < entry.start.saturating_add(entry.size) {
+            } else if pc >= entry.start && (pc - entry.start) < entry.size {
                 return Some((entry, pc - entry.start));
             }
         }
@@ -509,6 +549,18 @@ impl ExecutionProfiler {
                     // `jal`/`jalr` instruction itself inside caller; next step enters callee!
                     state.pending_call = true;
                 }
+            } else if state.call_stack.last().is_some_and(|f| f.is_trap_frame) {
+                // Hardware trap vectoring enters `stvec`/`mtvec` without a `jal` (`is_call == false`):
+                // push the handler frame above the synthetic `[Trap:...]` marker so handler self-cycles
+                // are attributed to the handler symbol rather than the trap frame.
+                state.call_stack.push(ShadowFrame {
+                    sym_id: pc_sym_id,
+                    priv_mode,
+                    is_symbolized,
+                    start_cycle,
+                    is_trap_frame: false,
+                });
+                pushed_new_frame = Some(pc_sym_id);
             } else if is_ret && state.call_stack.len() >= 2 {
                 let len = state.call_stack.len();
                 let top_sym = state.call_stack[len - 1].sym_id;
