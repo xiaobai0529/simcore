@@ -240,7 +240,7 @@ flowchart LR
 ### 7.1 四重微架构加速与安全不变量（Coupled `SoftTLB` + 宏操作融合超循环）
 
 1. **单 4KiB 物理页边界截断**：每个 `DecodedBlock` 最多容纳 `MAX_BLOCK_INSTRS = 16` 条指令，一旦前瞻解码触及 4KiB 物理页边界、控制流/CSR/系统终结符（`is_terminator()`）或潜在非法指令，立即截断基本块。因此块内后续指令绝不会跨越虚拟页或 PMP 保护边界。
-2. **耦合式每核 `SoftTLB (uITLB / uDTLB)` 与宏操作融合超循环（`324.86–368.58 MIPS`）**：仅当硬件 `translate_vaddr` 完整校验 Sv39 权限、16 项硬件 `PMP`（`OFF/TOR/NA4/NAPOT`）并在物理 DRAM 中置位 `PTE.A / PTE.D` 后，才将 `(satp, priv, sum_mxr, vpn) -> ppn_base` 填入每核快表；同时在构建基本块时静态识别相邻指令对并融合为 `FusedOp`（`LiConst`、`AuipcAddi`、`ShiftLeftAdd`、`AddiBranchZero`），由 `try_exec_cached_block` 超循环无分支批量推进，实测将 Sv39 分页吞吐率推升至 **`324.86 MIPS`（`17.30x` 加速）**。
+2. **耦合式每核 `SoftTLB (uITLB / uDTLB)` 与宏操作融合超循环（Linux `159.30–167.49 MIPS`）**：仅当硬件 `translate_vaddr` 完整校验 Sv39/Sv48 权限、16 项硬件 `PMP`（`OFF/TOR/NA4/NAPOT`）并在物理 DRAM 中置位 `PTE.A / PTE.D` 后，才将 `(satp, priv, sum_mxr, vpn) -> ppn_base` 填入每核快表；同时在构建基本块时静态识别相邻指令对并融合为 `FusedOp`（`LiConst`、`AuipcAddi`、`ShiftLeftAdd`、`AddiBranchZero`），由 `try_exec_cached_block` 超循环无分支批量推进，在 Intel Xeon Platinum 8259CL @ 2.50GHz Linux 实测将 Sv39 分页吞吐率推升至 **`159.30 MIPS`（`22.51x` 加速）**。
 3. **双纪元 $O(1)$ 一致性维护**：
    - **全局纪元 `fetch_epoch`**：当任一核执行 `fence.i`、`sfence.vma`、远程 `SBI RFENCE`、`satp/mstatus/pmp*` 写入或重新加载镜像时，立即冲刷快表并将 `fetch_epoch` 自增 1（$O(1)$ 开销）；
    - **页级纪元 `page_epochs[1024]` + `page_has_code[1024]`**：仅当 Store / AMO 落入标记了 `page_has_code[b] == true` 的 4KiB 物理代码页桶时才递增对应 `page_epochs[b]`，对普通内核栈/堆数据写实现零误伤、对自修改代码实现零漏检。
@@ -253,8 +253,8 @@ flowchart LR
 ### 8.1 5 级顺序、双发射与 `4-Wide OoO`（`ROB/PRF/LSQ`）时序建模
 
 除支持单发射经典五级流水线（`issue_width = 1`）与双发射超标量顺序流水线（`issue_width = 2`）外，`simcore-pipeline::ooo::OooCoreSim` 进一步实现了参数化的 **4 发射乱序超标量核心（默认 `width = 4, rob_size = 64, phys_regs = 96, iq_size = 32, lsq_size = 16`）**：
-- **物理寄存器重命名（RAT + PRF）**：每次架构寄存器写操作动态分配新物理寄存器槽位，消除 `WAR` 与 `WAW` 假数据相关（在 `Lab 8` 上消除 `7,791` 次假相关）；
-- **加载存储队列与存储到加载旁路转发（LSQ + STLF）**：对年轻 `Load` 动态检索 LSQ 中同物理地址的年长在途 `Store`，一旦命中即以 1 周期延迟直接完成数据旁路转发（`stlf_hits`），按严格 ROB 程序序退休并将有效 IPC 提升至 **`2.729`（`3.27x` 于 5 级顺序流水线）**。
+- **物理寄存器重命名（RAT + PRF）**：每次架构寄存器写操作动态分配新物理寄存器槽位，消除 `WAR` 与 `WAW` 假数据相关（在 `Lab 8 -O3` 上消除 `7,720` 次假相关）；
+- **加载存储队列与存储到加载旁路转发（LSQ + STLF）**：对年轻 `Load` 动态检索 LSQ 中同物理地址的年长在途 `Store`，一旦命中即以 1 周期延迟直接完成数据旁路转发（`stlf_hits`），按严格 ROB 程序序退休并将有效 IPC 提升至 **`2.721`（相对 5 级顺序流水线 `3.26x`）**。
 
 在顺序流水线对比模型中，仿真器跟踪每条退休指令在 `IF -> ID -> EX -> MEM -> WB` 五个阶段的精确时钟周期时间戳：
 
@@ -301,7 +301,7 @@ stateDiagram-v2
 ### 9.1 Seznec `TAGE` 几何历史分支预测器与 Chen & Baer `RPT` 预取器
 
 1. **TAGE 多表并行架构**：由 2048 项 Bimodal 基础表 $T_0$ 与 4 张带标签几何历史表 $T_1 \dots T_4$（历史长度 $L = [4, 12, 32, 96]$）组成。每个标记表采用双宽度循环移位折叠哈希寄存器（`csr_idx`、`csr_tag0`、`csr_tag1`）在 $O(1)$ 步内维护长达 96 位的全局分支历史摘要；预测时取最长历史命中表为 `Provider`、次长命中表（或 $T_0$）为 `altpred`，利用 4-bit 自适应计数器 `use_alt_on_na` 保护新分配弱表项，并通过奇偶轮交替掩码清零（`u &= 0b01` / `u &= 0b10`）实现 2-bit 有用度位平缓衰减。仿真器同步运行影子 Bimodal 预测器，实时输出两者在相同指令流下的 **MPKI（Mispredictions Per Kilo-Instructions）** 对比与 5 个预测源的贡献占比。
-2. **Chen & Baer 四状态 RPT 步长预取器与影子缓存污染审计**：按访存指令 `PC` 索引引用预测表，维护 `prev_addr`、`stride` 与四状态（`Init`、`Transient`、`Steady`、`NoPred`）。为精确度量硬件预取是否挤占了有用热数据，引擎同步维护一个**纯按需影子缓存（Shadow Demand-Only Cache）**与**被预取驱逐受害者集合（Victim Filter）**：
+2. **Chen & Baer 四状态 RPT 步长预取器与影子缓存污染统计**：按访存指令 `PC` 索引引用预测表，维护 `prev_addr`、`stride` 与四状态（`Init`、`Transient`、`Steady`、`NoPred`）。为精确度量硬件预取是否挤占了有用热数据，引擎同步维护一个**纯按需影子缓存（Shadow Demand-Only Cache）**与**被预取驱逐受害者集合（Victim Filter）**：
    $$\text{Accuracy} = \frac{N_{\text{useful}}}{N_{\text{issued}}}, \quad \text{Coverage} = \frac{N_{\text{useful}}}{N_{\text{demand\_misses}} + N_{\text{useful}}}, \quad \text{PollutionRate} = \frac{N_{\text{pollution\_misses}}}{N_{\text{demand\_misses}}}$$
    当且仅当某缓存行曾被投机预取行驱逐、随后按需访问缺失且影子按需缓存在同一时刻命中该行时，才计入 $N_{\text{pollution\_misses}}$。
 
@@ -355,7 +355,7 @@ sequenceDiagram
 - **`ExecutionProfiler`**：基于每核独立影子调用栈（跟踪 `is_call` / `is_ret` 与 `on_trap_enter` / `on_trap_exit`）统计每个内核符号的自身周期（`self_cycles`）与包含子调用周期（`inclusive_cycles`）：
   - `render_flamegraph_svg`：纯 Rust 直接拼接暖色渐变、支持鼠标悬停详情提示的独立 `<svg>` 矢量火焰图，零 Perl/Python 脚本依赖；
   - `export_chrome_trace_json`：输出符合 Google Chrome `about:tracing` 与 **Perfetto UI** 规范的 JSON 事件流，包含多核函数调用区间（`B`/`E` 事件）、中断/异常生命周期跨度以及周期性 IPC / Cache 命中率 / TLB 缺失率计数器轨道（`C` 事件）。
-- **`FaultInjector`**：支持按精确退休指令计数 `trigger_instret` 单次或周期性注入 5 类硬件级故障——`FlipDramBit`（模拟宇宙射线单粒子翻转 SEU）、`InjectSpuriousIrq`（虚假外部中断压测驱动健壮性）、`CorruptVirtioSector`（磁盘扇区静默位损坏检验校验和逻辑）、`ForceTlbFlush` 与 `StallBusCycles`，并自动生成故障恢复审计报告。
+- **`FaultInjector`**：支持按精确退休指令计数 `trigger_instret` 单次或周期性注入 5 类硬件级故障——`FlipDramBit`（模拟宇宙射线单粒子翻转 SEU）、`InjectSpuriousIrq`（虚假外部中断压测驱动健壮性）、`CorruptVirtioSector`（磁盘扇区静默位损坏检验校验和逻辑）、`ForceTlbFlush` 与 `StallBusCycles`，并自动生成故障恢复事件报告。
 
 ---
 
@@ -546,7 +546,7 @@ Intrinsic    ::= ("mmio_read8" | "mmio_read16" | "mmio_read32" | "mmio_read64") 
 
 ## 15. 十大 Crate 源码模块清单与工程验证矩阵
 
-下表汇总了工作空间全部 **10 个 Crate**（共计 327 项单元、集成与文档测试）的源码模块划分及核心验证不变量：
+下表汇总了工作空间全部 **10 个 Crate**（共计 `369` 项测试：363 项单元与集成测试 + 6 项文档测试）的源码模块划分及核心验证不变量：
 
 | Crate 名称 | 核心源码模块列表 (`src/*.rs`) | 关键验证不变量与测试覆盖域 |
 | :--- | :--- | :--- |
@@ -554,9 +554,9 @@ Intrinsic    ::= ("mmio_read8" | "mmio_read16" | "mmio_read32" | "mmio_read64") 
 | **`simcore-hw`** | `lib.rs`, `bus.rs`, `dram.rs`, `clint.rs`, `plic.rs`, `uart.rs`, `virtio_blk.rs`, `virtio_rng.rs`, `rtc.rs`, `pmp.rs`, `cache.rs`, `dtb.rs` | QEMU `virt` 路由、8 核 CLINT、16 上下文 PLIC、VirtIO-Blk/RNG、`GoldfishRtc` 锁存报警、16 项硬件 PMP 跨界检查与 FDT v17 校验 |
 | **`simcore-asm`** | `lib.rs`, `assembler.rs`, `elf.rs`, `labs.rs` | 双遍重定位、42 条 RVA23 助记符、`stimecmp`/`menvcfg`、64 位 `li` 合成、双向 ELF64 符号解析（含 Sv39/Sv48 高虚址边界）与 10 个内置汇编实验 |
 | **`simcore-compiler`** | `lib.rs`, `lexer.rs`, `ast.rs`, `parser.rs`, `sema.rs`, `ir.rs`, `opt.rs`, `codegen.rs` | 指针缩放、对齐结构体拷贝、`-O0..-O3` 锁步等价（局部 `CSE`、`Zba` 变址、`Zicond` 无分支选择、`Zbb/Zbs` 原语）与 `t6` 前向活性窥孔 |
-| **`simcore-core`** | `lib.rs`, `machine.rs`, `hart.rs`, `exec.rs`, `mmu.rs`, `sbi.rs`, `csr_file.rs`, `decode_cache.rs` | `1..8` 核 SMP、`SimSBI`、`Sstc` 零陷入定时器、16 项 PMP、`Sv39/Sv48` 多级 PTW 与无损重构、耦合式 `SoftTLB` + 宏指令融合超循环 (`324.86 MIPS`) |
+| **`simcore-core`** | `lib.rs`, `machine.rs`, `hart.rs`, `exec.rs`, `mmu.rs`, `sbi.rs`, `csr_file.rs`, `decode_cache.rs` | `1..8` 核 SMP、`SimSBI`、`Sstc` 零陷入定时器、16 项 PMP、`Sv39/Sv48` 多级 PTW 与无损重构、耦合式 `SoftTLB` + 宏指令融合超循环 (`159.30 MIPS` Sv39 / `167.49 MIPS` Bare) |
 | **`simcore-pipeline`** | `lib.rs`, `pipeline.rs`, `ooo.rs`, `branch.rs`, `mesi.rs` | 5 级 / 双发射 / `4-Wide OoO (ROB/PRF/LSQ/STLF + 原子栅栏)` IPC 对比、5 类预测器 + BTB/RAS、`1..8` 核 MESI 侦听与 64B 伪共享检测 |
 | **`simcore-trace`** | `lib.rs`, `timetravel.rs`, `profiler.rs`, `fault.rs` | 4KB 脏页增量快照 (`743.2x` 压缩)、`step_back` / `reverse_to_last_trap`、独立 SVG 火焰图、Perfetto JSON 与 5 类硬件故障注入 |
 | **`simcore-frontier`** | `lib.rs`, `tage.rs`, `prefetcher.rs`, `difftest.rs`, `simprobe.rs`, `roofline.rs`, `kanata.rs` | Seznec TAGE、Chen & Baer RPT 影子缓存污染率、单比特 `DiffTest` 捕获、`SimProbe` 静态校验器、Berkeley `Roofline` `<svg>` 与 `Kanata v0004` |
 | **`simcore-fuzz`** | `lib.rs`, `generator.rs`, `runner.rs` | `SplitMix64` 受约束随机指令序列生成（覆盖边界寄存器极值、RVA23 `B/Zicond`、RVC 与对齐访存/原子指令）及快慢路径锁步差分 Fuzz |
-| **`simcore-cli`** | `lib.rs`, `main.rs`, `cli.rs`, `labs.rs`, `session.rs`, `server.rs`, `tui.rs`, `gdb.rs`, `bench.rs`, `json.rs` | 11 阶实验 `91,766` 次 `DiffTest` 提交零偏差、18 端点 HTTP 服务、`simcore tui` 终端座舱、`simcore fuzz`、GDB RSP (`$bs`/`$bc`) 与 6 项基准套件 |
+| **`simcore-cli`** | `lib.rs`, `main.rs`, `cli.rs`, `labs.rs`, `session.rs`, `server.rs`, `tui.rs`, `gdb.rs`, `bench.rs`, `json.rs` | 11 阶实验 `91,570` 次 `DiffTest` 提交零偏差、18 端点 HTTP 服务、`simcore tui` 终端座舱、`simcore fuzz`、GDB RSP (`$bs`/`$bc`) 与 6 项基准套件 |

@@ -29,7 +29,7 @@
 
 ## 三、诊断终端内置自检流程
 
-`kernel.sc` 启动后依次调度执行 4 条内核诊断命令并将审计结果写入 `struct DiagRecord records[4]`：
+`kernel.sc` 启动后依次调度执行 4 条内核诊断命令并将校验结果写入 `struct DiagRecord records[4]`：
 
 1. **`hartinfo`**：读取 `mhartid` 与 `misa`，输出当前核心编号与 RV64IMAC 架构编码。
 2. **`csr_timer`**：读取 `mcycle` 与 `mstatus`，验证硬件周期计数器单调递增特性。

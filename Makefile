@@ -16,7 +16,7 @@ IMAGE_TAG  ?= simcore:openeuler-24.03
 
 .DEFAULT_GOAL := release
 
-.PHONY: all build release test doc labs bench serve tui audit audit-fast rpm docker clean help
+.PHONY: all build release test doc labs bench serve tui verify verify-fast rpm docker clean help
 
 all: release
 
@@ -53,11 +53,11 @@ tui:
 	$(CARGO) run --release -p simcore-cli -- tui $(LAB)
 
 ## Run full contest readiness gate (static hygiene + tests + docs + DiffTest labs)
-audit:
+verify:
 	$(PYTHON) scripts/verify_contest_ready.py
 
-## Run fast static-only contest readiness audit (< 1s, zero Cargo build required)
-audit-fast:
+## Run fast static-only contest readiness check (< 1s, zero Cargo build required)
+verify-fast:
 	$(PYTHON) scripts/verify_contest_ready.py --fast
 
 ## Build native openEuler 22.03/24.03 LTS RPM package via packaging/openeuler/simcore.spec
@@ -85,8 +85,8 @@ help:
 	@echo "  make bench       Run release benchmarks -> $(BENCH_JSON), $(BENCH_MD)"
 	@echo "  make serve       Start SimCore Studio HTTP server on $(ADDR)"
 	@echo "  make tui         Start headless ANSI terminal debugger on $(LAB)"
-	@echo "  make audit       Run full contest readiness gate (static + test + labs)"
-	@echo "  make audit-fast  Run static hygiene, license, safety & Markdown gate"
+	@echo "  make verify      Run full contest readiness gate (static + test + labs)"
+	@echo "  make verify-fast Run static hygiene, license, safety & Markdown gate"
 	@echo "  make rpm         Build openEuler native RPM package"
 	@echo "  make docker      Build $(IMAGE_TAG) container image"
 	@echo "  make clean       Clean target/ and benchmark output files"

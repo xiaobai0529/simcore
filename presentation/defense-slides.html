@@ -858,7 +858,7 @@
                 </div>
                 <div class="meta-item">
                   <div class="k">自主研发与安全声明</div>
-                  <div class="v">9 大 Rust Crate · <span class="mono">0</span> 外部依赖 · <span class="mono">#![forbid(unsafe_code)]</span></div>
+                  <div class="v">10 大 Rust Crate · <span class="mono">0</span> 外部依赖 · <span class="mono">#![forbid(unsafe_code)]</span></div>
                 </div>
                 <div class="meta-item">
                   <div class="k">双开源合规协议</div>
@@ -892,8 +892,8 @@
                 </g>
                 <text x="230" y="188" text-anchor="middle" fill="var(--accent-cyan)" font-size="24" font-weight="900">SimCore</text>
                 <text x="230" y="213" text-anchor="middle" fill="var(--text-primary)" font-size="13" font-weight="700">RV64IMAC + RVA23</text>
-                <text x="230" y="234" text-anchor="middle" fill="var(--accent-emerald)" font-size="12.5" font-weight="700">1..8 SMP · Sv39 · 4-OoO</text>
-                <text x="230" y="254" text-anchor="middle" fill="var(--accent-amber)" font-size="12" font-weight="700">368.58 MIPS · DiffTest</text>
+                <text x="230" y="234" text-anchor="middle" fill="var(--accent-emerald)" font-size="12.5" font-weight="700">1..8 SMP · Sv39/48 · 4-OoO</text>
+                <text x="230" y="254" text-anchor="middle" fill="var(--accent-amber)" font-size="12" font-weight="700">167.49 MIPS · DiffTest</text>
 
                 <rect x="135" y="14" width="190" height="52" rx="12" fill="var(--bg-card-strong)" stroke="var(--accent-violet)" stroke-width="2" />
                 <text x="230" y="36" text-anchor="middle" fill="var(--accent-violet)" font-size="13.5" font-weight="800">编译技术维 · SysC -O3</text>
@@ -913,19 +913,19 @@
           <!-- 6 Flagship KPI Strip -->
           <div class="grid-6">
             <div class="stat-card">
-              <div class="stat-num mono">368.58 <span style="font-size:15px">MIPS</span></div>
+              <div class="stat-num mono">167.49 <span style="font-size:15px">MIPS</span></div>
               <div class="stat-lbl">宏操作融合超循环</div>
-              <div class="stat-sub">Sv39 分页 324.86 MIPS (17.30x)</div>
+              <div class="stat-sub">Sv39 分页 159.30 MIPS (22.51x)</div>
             </div>
             <div class="stat-card emerald">
-              <div class="stat-num mono">2.729 <span style="font-size:15px">IPC</span></div>
+              <div class="stat-num mono">2.721 <span style="font-size:15px">IPC</span></div>
               <div class="stat-lbl">4-Wide 乱序超标量</div>
-              <div class="stat-sub">相对 5 级顺序核 3.27x 加速</div>
+              <div class="stat-sub">相对 5 级顺序核 3.26x 加速</div>
             </div>
             <div class="stat-card violet">
-              <div class="stat-num mono">-26.9%</div>
+              <div class="stat-num mono">-29.0%</div>
               <div class="stat-lbl">SysC -O3 (RVA23)</div>
-              <div class="stat-sub">代码体积精简 / 周期 -26.5%</div>
+              <div class="stat-sub">代码体积精简 / 周期 -27.5%</div>
             </div>
             <div class="stat-card amber">
               <div class="stat-num mono">97.78%</div>
@@ -938,9 +938,9 @@
               <div class="stat-sub">节省 99.87% 内存 · 毫秒回退</div>
             </div>
             <div class="stat-card rose">
-              <div class="stat-num mono">87,939</div>
+              <div class="stat-num mono">91,570</div>
               <div class="stat-lbl">DiffTest 零偏差提交</div>
-              <div class="stat-sub">10+ 实验 100% 黄金锁步等价</div>
+              <div class="stat-sub">11 阶实验 100% 黄金锁步等价</div>
             </div>
           </div>
         </div>
@@ -1044,7 +1044,7 @@
 
                 <rect x="442" y="46" width="242" height="96" rx="14" fill="var(--bg-card-strong)" stroke="var(--accent-emerald)" stroke-width="3" />
                 <text x="563" y="74" text-anchor="middle" fill="var(--accent-emerald)" font-size="18" font-weight="900">★ SimCore 全栈白盒平台</text>
-                <text x="563" y="96" text-anchor="middle" fill="var(--text-primary)" font-size="12.5" font-weight="700">324.86–368.58 MIPS · 4-Wide OoO</text>
+                <text x="563" y="96" text-anchor="middle" fill="var(--text-primary)" font-size="12.5" font-weight="700">159.30–167.49 MIPS · 4-Wide OoO</text>
                 <text x="563" y="115" text-anchor="middle" fill="var(--text-secondary)" font-size="12">SysC -O3 + Sv39 CoW + 743.2x 逆向</text>
                 <text x="563" y="133" text-anchor="middle" fill="var(--accent-cyan)" font-size="11.5" font-weight="700">Web Studio + openEuler SSH TUI</text>
               </svg>
@@ -1083,7 +1083,7 @@
                 <th style="width:13%">Spike</th>
                 <th style="width:15%">gem5 (O3/Ruby)</th>
                 <th style="width:13%">Ripes</th>
-                <th class="simcore-col" style="width:31%">★ SimCore（复旦大学自主研发 9-Crate 平台）</th>
+                <th class="simcore-col" style="width:31%">★ SimCore（复旦大学自主研发 10-Crate 平台）</th>
               </tr>
             </thead>
             <tbody>
@@ -1093,7 +1093,7 @@
                 <td>C++（外部构建脚本）</td>
                 <td>C++/Python 庞大混合</td>
                 <td>C++（重度依赖 Qt6）</td>
-                <td class="simcore-col">100% Safe Rust（9 大 Crate 零第三方依赖，<code>#![forbid(unsafe_code)]</code>）</td>
+                <td class="simcore-col">100% Safe Rust（10 大 Crate 零第三方依赖，<code>#![forbid(unsafe_code)]</code>）</td>
               </tr>
               <tr>
                 <td><strong>现代 RVA23 规范</strong></td>
@@ -1101,7 +1101,7 @@
                 <td>标准扩展参考实现</td>
                 <td>跟进较慢、构建沉重</td>
                 <td>仅基础 RV32/64IM</td>
-                <td class="simcore-col">RV64IMAC + RVA23 (<code>Zba/Zbb/Zicond/Sstc</code>) + 16-PMP + Goldfish RTC</td>
+                <td class="simcore-col">RV64IMAC + 完整 B (<code>Zba/Zbb/Zbs</code>)/<code>Zicond/Sstc</code> + 16-PMP + RTC/RNG</td>
               </tr>
               <tr>
                 <td><strong>多核与虚存内省</strong></td>
@@ -1109,7 +1109,7 @@
                 <td>多核 Sv39（无映射重构）</td>
                 <td>多核 Sv39（启动缓慢）</td>
                 <td>单核用户态，无 MMU</td>
-                <td class="simcore-col">1..8 核 SMP + SimSBI + 无副作用 Sv39 区间重构 + CoW 缺页实验</td>
+                <td class="simcore-col">1..8 核 SMP + SimSBI + 无副作用 Sv39/Sv48 重构 + CoW 缺页实验</td>
               </tr>
               <tr>
                 <td><strong>仿真快路径吞吐</strong></td>
@@ -1117,7 +1117,7 @@
                 <td>解释 + 轻量译码缓存</td>
                 <td>离散事件仅 KIPS 级</td>
                 <td>GUI 步进吞吐受限</td>
-                <td class="simcore-col">耦合 SoftTLB + 宏操作融合超循环：<code>324.86 MIPS</code> (Sv39) / <code>368.58 MIPS</code> (Bare)</td>
+                <td class="simcore-col">耦合 SoftTLB + 宏操作融合超循环：<code>159.30 MIPS</code> (Sv39) / <code>167.49 MIPS</code> (Bare)</td>
               </tr>
               <tr>
                 <td><strong>内置系统编译链</strong></td>
@@ -1141,7 +1141,7 @@
                 <td>常作为被动参考端 REF</td>
                 <td>Python 探针耦合较深</td>
                 <td>无锁步验证与动态探针</td>
-                <td class="simcore-col">香山风格逐提交 <code>DiffTest</code> (<code>87,939</code> 提交 <code>0</code> 偏差) + 类 eBPF 安全探针 <code>SimProbe</code></td>
+                <td class="simcore-col">香山风格逐提交 <code>DiffTest</code> (<code>91,570</code> 实验 + <code>194,462</code> Fuzz <code>0</code> 偏差) + 类 eBPF <code>SimProbe</code></td>
               </tr>
               <tr>
                 <td><strong>时间旅行与多模界面</strong></td>
@@ -1155,7 +1155,7 @@
           </table>
 
           <div class="callout">
-            <span><strong>核心优势象限：</strong>在保持 <strong>零外部依赖轻量交付</strong> 的前提下，首次将 <strong>368.58 MIPS 高速全系统执行</strong> 与 <strong>乱序微架构/CoW 虚存白盒透视</strong> 融为一体。</span>
+            <span><strong>核心优势象限：</strong>在保持 <strong>零外部依赖轻量交付</strong> 的前提下，首次在纯 Linux/openEuler Safe Rust 引擎中将 <strong>167.49 MIPS 高速全系统执行</strong> 与 <strong>乱序微架构/CoW 虚存白盒透视</strong> 融为一体。</span>
             <span class="badge badge-emerald">全栈自研闭环</span>
           </div>
         </div>
@@ -1167,17 +1167,17 @@
       </section>
 
       <!-- ====================================================================
-           SLIDE 04: 9-CRATE DAG LAYERED ARCHITECTURE & TRI-MODAL GATEWAY
+           SLIDE 04: 10-CRATE DAG LAYERED ARCHITECTURE & TRI-MODAL GATEWAY
            ==================================================================== -->
-      <section class="slide" data-title="系统总体架构：9 大零依赖纯 Safe Rust Crate" data-section="Slide 04 · 总体架构设计">
+      <section class="slide" data-title="系统总体架构：10 大零依赖纯 Safe Rust Crate" data-section="Slide 04 · 总体架构设计">
         <header class="slide-header">
           <div>
             <div class="section-tag">02 · 系统总体架构设计</div>
-            <h2 class="slide-title">9 大零依赖纯 Safe Rust Crate 有向无环（DAG）分层架构</h2>
+            <h2 class="slide-title">10 大零依赖纯 Safe Rust Crate 有向无环（DAG）分层架构</h2>
             <p class="slide-subtitle">全仓顶层强制声明 <code class="mono">#![forbid(unsafe_code)]</code> · <code class="mono">crates.io</code> 外部依赖严格为 <code class="mono">0</code> · 共享统一协同仿真会话</p>
           </div>
           <div class="header-kpi-pill">
-            <span class="val mono">9 Crates · 0 Deps</span>
+            <span class="val mono">10 Crates · 0 Deps</span>
             <span class="lbl">100% 纯标准库 std 实现</span>
           </div>
         </header>
@@ -1197,11 +1197,11 @@
               <rect x="1075" y="40" width="335" height="40" rx="8" fill="var(--bg-card-strong)" stroke="var(--border-strong)" />
               <text x="1242" y="65" text-anchor="middle" fill="var(--text-primary)" font-size="13" font-weight="700">SVG 火焰图 · Roofline · Perfetto · Kanata</text>
 
-              <!-- Layer 4: Unified Gateway Crate 9 -->
+              <!-- Layer 4: Unified Gateway Crate 10 -->
               <rect x="12" y="108" width="1416" height="80" rx="12" fill="var(--accent-blue-soft)" stroke="var(--accent-blue)" stroke-width="1.8" />
-              <text x="30" y="131" fill="var(--accent-blue)" font-size="13" font-weight="800">L4 · 统一协同会话与协议门户层 — [Crate 9] simcore-cli</text>
+              <text x="30" y="131" fill="var(--accent-blue)" font-size="13" font-weight="800">L4 · 统一协同会话与协议门户层 — [Crate 10] simcore-cli</text>
               <rect x="30" y="140" width="465" height="38" rx="8" fill="var(--bg-card-strong)" stroke="var(--border-strong)" />
-              <text x="262" y="164" text-anchor="middle" fill="var(--text-primary)" font-size="13" font-weight="700">CLI 9 大子命令 (run / cc / asm / disasm / lab / bench / tui / gdb / serve)</text>
+              <text x="262" y="164" text-anchor="middle" fill="var(--text-primary)" font-size="12.5" font-weight="700">CLI 10 子命令 (run/cc/asm/disasm/lab/fuzz/bench/tui/gdb/serve)</text>
               <rect x="512" y="140" width="460" height="38" rx="8" fill="var(--bg-card-strong)" stroke="var(--border-strong)" />
               <text x="742" y="164" text-anchor="middle" fill="var(--text-primary)" font-size="13" font-weight="700">纯标准库 HTTP/1.1 服务 (18 个 /api/* JSON 与 SVG 矢量端点)</text>
               <rect x="988" y="140" width="422" height="38" rx="8" fill="var(--bg-card-strong)" stroke="var(--border-strong)" />
@@ -1221,44 +1221,47 @@
               <text x="716" y="227" fill="var(--accent-emerald)" font-size="13" font-weight="800">L3B · 多核全系统高速执行引擎层 — [Crate 5] simcore-core</text>
               <rect x="716" y="237" width="340" height="58" rx="8" fill="var(--bg-card-strong)" stroke="var(--border-strong)" />
               <text x="886" y="260" text-anchor="middle" fill="var(--text-primary)" font-size="13" font-weight="700">1..8 Hart SMP · SimSBI v1.0 · Sstc · 16-PMP</text>
-              <text x="886" y="281" text-anchor="middle" fill="var(--text-secondary)" font-size="12">Sv39 硬件 PTW + 无副作用页表区间合并内省</text>
+              <text x="886" y="281" text-anchor="middle" fill="var(--text-secondary)" font-size="12">Sv39/Sv48 硬件 PTW + 无副作用页表区间重构</text>
               <rect x="1070" y="237" width="340" height="58" rx="8" fill="var(--bg-card-strong)" stroke="var(--accent-emerald)" stroke-width="1.6" />
               <text x="1240" y="260" text-anchor="middle" fill="var(--accent-emerald)" font-size="13" font-weight="800">SoftTLB (uITLB/uDTLB) + 宏操作融合超循环</text>
-              <text x="1240" y="281" text-anchor="middle" fill="var(--text-secondary)" font-size="12">324.86 MIPS (Sv39) / 368.58 MIPS (Bare) · 17.30x</text>
+              <text x="1240" y="281" text-anchor="middle" fill="var(--text-secondary)" font-size="12">159.30 MIPS (Sv39) / 167.49 MIPS (Bare) · 22.51x</text>
 
-              <!-- Layer 2: Microarch, Frontier, Trace -->
+              <!-- Layer 2: Microarch, Frontier, Trace, Fuzz -->
               <rect x="12" y="324" width="1416" height="98" rx="12" fill="var(--accent-amber-soft)" stroke="var(--accent-amber)" stroke-width="1.8" />
-              <text x="30" y="347" fill="var(--accent-amber)" font-size="13" font-weight="800">L2 · 乱序超标量微架构仿真、前沿研究子系统与时间旅行可观测层</text>
-              <rect x="30" y="356" width="445" height="54" rx="8" fill="var(--bg-card-strong)" stroke="var(--border-strong)" />
-              <text x="252" y="377" text-anchor="middle" fill="var(--accent-amber)" font-size="13.5" font-weight="800">[Crate 6] simcore-pipeline</text>
-              <text x="252" y="397" text-anchor="middle" fill="var(--text-secondary)" font-size="12">5级顺序 / 2发射 / 4-Wide OoO (ROB=64, PRF=96, LSQ STLF) · SMP MESI</text>
-              <rect x="492" y="356" width="475" height="54" rx="8" fill="var(--bg-card-strong)" stroke="var(--border-strong)" />
-              <text x="729" y="377" text-anchor="middle" fill="var(--accent-amber)" font-size="13.5" font-weight="800">[Crate 8] simcore-frontier</text>
-              <text x="729" y="397" text-anchor="middle" fill="var(--text-secondary)" font-size="12">Seznec TAGE · Chen&amp;Baer RPT · DiffTest 引擎 · SimProbe VM · Roofline · Kanata</text>
-              <rect x="984" y="356" width="426" height="54" rx="8" fill="var(--bg-card-strong)" stroke="var(--border-strong)" />
-              <text x="1197" y="377" text-anchor="middle" fill="var(--accent-amber)" font-size="13.5" font-weight="800">[Crate 7] simcore-trace</text>
-              <text x="1197" y="397" text-anchor="middle" fill="var(--text-secondary)" font-size="12">4KB 稀疏脏页 Time-Travel (743.2x) · SVG 火焰图 · Perfetto · 故障注入</text>
+              <text x="30" y="347" fill="var(--accent-amber)" font-size="13" font-weight="800">L2 · 乱序超标量微架构仿真、前沿研究、时间旅行与随机差分压测层</text>
+              <rect x="30" y="356" width="332" height="54" rx="8" fill="var(--bg-card-strong)" stroke="var(--border-strong)" />
+              <text x="196" y="377" text-anchor="middle" fill="var(--accent-amber)" font-size="13" font-weight="800">[Crate 6] simcore-pipeline</text>
+              <text x="196" y="397" text-anchor="middle" fill="var(--text-secondary)" font-size="11">5级 / 2发射 / 4-OoO (ROB/PRF/LSQ) · MESI</text>
+              <rect x="374" y="356" width="356" height="54" rx="8" fill="var(--bg-card-strong)" stroke="var(--border-strong)" />
+              <text x="552" y="377" text-anchor="middle" fill="var(--accent-amber)" font-size="13" font-weight="800">[Crate 8] simcore-frontier</text>
+              <text x="552" y="397" text-anchor="middle" fill="var(--text-secondary)" font-size="11">TAGE · RPT · DiffTest · SimProbe · Roofline · Kanata</text>
+              <rect x="742" y="356" width="332" height="54" rx="8" fill="var(--bg-card-strong)" stroke="var(--border-strong)" />
+              <text x="908" y="377" text-anchor="middle" fill="var(--accent-amber)" font-size="13" font-weight="800">[Crate 7] simcore-trace</text>
+              <text x="908" y="397" text-anchor="middle" fill="var(--text-secondary)" font-size="11">4KB Time-Travel (743.2x) · SVG 火焰图 · 故障注入</text>
+              <rect x="1086" y="356" width="324" height="54" rx="8" fill="var(--bg-card-strong)" stroke="var(--border-strong)" />
+              <text x="1248" y="377" text-anchor="middle" fill="var(--accent-amber)" font-size="13" font-weight="800">[Crate 9] simcore-fuzz</text>
+              <text x="1248" y="397" text-anchor="middle" fill="var(--text-secondary)" font-size="11">受约束随机指令差分测试 · 200x1000 零偏差</text>
 
               <!-- Layer 1: HW + ISA + Labs -->
               <rect x="12" y="438" width="960" height="88" rx="12" fill="var(--bg-elevated)" stroke="var(--border-strong)" stroke-width="1.8" />
               <text x="30" y="460" fill="var(--accent-cyan)" font-size="13" font-weight="800">L1 · 硬件外设总线与现代 RISC-V 指令集规范基座层</text>
               <rect x="30" y="469" width="485" height="46" rx="8" fill="var(--bg-card-strong)" stroke="var(--border-strong)" />
               <text x="272" y="489" text-anchor="middle" fill="var(--accent-cyan)" font-size="13" font-weight="800">[Crate 2] simcore-hw</text>
-              <text x="272" y="507" text-anchor="middle" fill="var(--text-secondary)" font-size="11.5">SystemBus · DRAM · CLINT · PLIC · UART · VirtIO · Goldfish RTC · 16-PMP · DTB</text>
+              <text x="272" y="507" text-anchor="middle" fill="var(--text-secondary)" font-size="11.5">SystemBus · CLINT · PLIC · UART · VirtIO-Blk/RNG · RTC · 16-PMP · DTB</text>
               <rect x="530" y="469" width="424" height="46" rx="8" fill="var(--bg-card-strong)" stroke="var(--border-strong)" />
               <text x="742" y="489" text-anchor="middle" fill="var(--accent-cyan)" font-size="13" font-weight="800">[Crate 1] simcore-isa</text>
-              <text x="742" y="507" text-anchor="middle" fill="var(--text-secondary)" font-size="11.5">RV64IMAC + RVA23 (Zba/Zbb/Zicond) + RVC 16b 归一化 + Sstc/PMP CSR</text>
+              <text x="742" y="507" text-anchor="middle" fill="var(--text-secondary)" font-size="11.5">RV64IMAC + 完整 B (Zba/Zbb/Zbs)/Zicond + RVC 16b + Sstc/PMP CSR</text>
 
               <rect x="988" y="438" width="440" height="88" rx="12" fill="var(--accent-rose-soft)" stroke="var(--accent-rose)" stroke-width="1.8" />
               <text x="1208" y="465" text-anchor="middle" fill="var(--accent-rose)" font-size="14" font-weight="800">教学实验与系统生态套件</text>
-              <text x="1208" y="488" text-anchor="middle" fill="var(--text-primary)" font-size="12.5" font-weight="700">labs/lab1..lab10 · SimOS v1.0 综合微内核</text>
+              <text x="1208" y="488" text-anchor="middle" fill="var(--text-primary)" font-size="12.5" font-weight="700">labs/lab1..lab11 · SimOS v1.0 综合微内核</text>
               <text x="1208" y="508" text-anchor="middle" fill="var(--text-secondary)" font-size="12">packaging/openeuler/* (RPM Spec · 24.03 容器 · perf)</text>
             </svg>
           </div>
         </div>
 
         <footer class="slide-footer">
-          <div class="footer-brand"><span class="footer-dot"></span><span>复旦大学 · SimCore 团队（T2026102469913154）｜ 9-Crate 有向无环总体架构</span></div>
+          <div class="footer-brand"><span class="footer-dot"></span><span>复旦大学 · SimCore 团队（T2026102469913154）｜ 10-Crate 有向无环总体架构</span></div>
           <div class="footer-page mono">04 / 18</div>
         </footer>
       </section>
@@ -1369,18 +1372,18 @@
       </section>
 
       <!-- ====================================================================
-           SLIDE 06: COUPLED SOFTTLB & MACRO-OP FUSED SUPERLOOP (368.58 MIPS)
+           SLIDE 06: COUPLED SOFTTLB & MACRO-OP FUSED SUPERLOOP (167.49 MIPS)
            ==================================================================== -->
-      <section class="slide" data-title="极速全系统引擎：耦合式 SoftTLB 与宏操作融合超循环" data-section="Slide 06 · 368.58 MIPS 超循环引擎">
+      <section class="slide" data-title="极速全系统引擎：耦合式 SoftTLB 与宏操作融合超循环" data-section="Slide 06 · 167.49 MIPS 超循环引擎">
         <header class="slide-header">
           <div>
             <div class="section-tag">03 · 核心技术创新一（极速模拟快路径）</div>
-            <h2 class="slide-title">耦合式 <code class="mono">SoftTLB</code> + 宏操作融合超循环：<code class="mono">324.86–368.58 MIPS</code></h2>
-            <p class="slide-subtitle">在 100% 纯 Safe Rust（零 JIT、零 <code class="mono">unsafe</code> 裸指针）前提下，实现 <code class="mono">17.30x</code> Sv39 分页全系统加速且保持零语义偏差</p>
+            <h2 class="slide-title">耦合式 <code class="mono">SoftTLB</code> + 宏操作融合超循环：<code class="mono">159.30–167.49 MIPS</code></h2>
+            <p class="slide-subtitle">在 Ubuntu 24.04（Xeon 8259CL）/ openEuler 24.03 LTS 纯 Safe Rust 下，实现 <code class="mono">22.51x</code> Sv39 分页加速且零语义偏差</p>
           </div>
           <div class="header-kpi-pill">
-            <span class="val mono">17.30x 加速</span>
-            <span class="lbl">Sv39 分页 324.86 MIPS</span>
+            <span class="val mono">22.51x 加速</span>
+            <span class="lbl">Sv39 分页 159.30 MIPS</span>
           </div>
         </header>
 
@@ -1435,32 +1438,32 @@
               <div class="kpi-bars" style="margin-top:6px;">
                 <div class="kpi-row">
                   <div class="kpi-meta">
-                    <span class="kpi-name">Sv39 三级分页 · 无缓存黄金参考路径 (REF, 102.30 ms)</span>
-                    <span class="kpi-val mono">18.78 MIPS (1.00x)</span>
+                    <span class="kpi-name">Sv39 三级分页 · 无缓存黄金参考路径 (REF, 271.48 ms)</span>
+                    <span class="kpi-val mono">7.08 MIPS (1.00x)</span>
                   </div>
-                  <div class="kpi-track"><div class="kpi-fill fill-muted" style="--bar-w: 5.1%;"></div></div>
+                  <div class="kpi-track"><div class="kpi-fill fill-muted" style="--bar-w: 4.2%;"></div></div>
                 </div>
 
                 <div class="kpi-row">
                   <div class="kpi-meta">
-                    <span class="kpi-name strong">★ Sv39 三级分页 · SoftTLB + 宏操作融合超循环 (DUT, 5.91 ms)</span>
-                    <span class="kpi-val mono" style="color:var(--accent-cyan);">324.86 MIPS (17.30x 加速)</span>
+                    <span class="kpi-name strong">★ Sv39 三级分页 · SoftTLB + 宏操作融合超循环 (DUT, 12.06 ms)</span>
+                    <span class="kpi-val mono" style="color:var(--accent-cyan);">159.30 MIPS (22.51x 加速)</span>
                   </div>
-                  <div class="kpi-track"><div class="kpi-fill fill-cyan" style="--bar-w: 88.1%;"></div></div>
+                  <div class="kpi-track"><div class="kpi-fill fill-cyan" style="--bar-w: 95.1%;"></div></div>
                 </div>
 
                 <div class="kpi-row">
                   <div class="kpi-meta">
                     <span class="kpi-name">Bare M-Mode 裸机 · 无缓存参考路径 (REF)</span>
-                    <span class="kpi-val mono">22.46 MIPS (1.00x)</span>
+                    <span class="kpi-val mono">8.93 MIPS (1.00x)</span>
                   </div>
-                  <div class="kpi-track"><div class="kpi-fill fill-muted" style="--bar-w: 6.1%;"></div></div>
+                  <div class="kpi-track"><div class="kpi-fill fill-muted" style="--bar-w: 5.3%;"></div></div>
                 </div>
 
                 <div class="kpi-row">
                   <div class="kpi-meta">
                     <span class="kpi-name strong">★ Bare M-Mode 裸机 · 宏操作融合超循环 (100.00% 命中)</span>
-                    <span class="kpi-val mono" style="color:var(--accent-emerald);">368.58 MIPS (16.41x 加速)</span>
+                    <span class="kpi-val mono" style="color:var(--accent-emerald);">167.49 MIPS (18.75x 加速)</span>
                   </div>
                   <div class="kpi-track"><div class="kpi-fill fill-emerald" style="--bar-w: 100%;"></div></div>
                 </div>
@@ -1475,7 +1478,7 @@
               <ul class="bullet-list">
                 <li><strong>480,108 对动态融合执行：</strong>在 <code>1,920,795</code> 条 Sv39 分页内核指令中静态构建 311 个热块，消除约 25% 分发迭代。</li>
                 <li><strong>完备失效守卫：</strong>任意 <code>sfence.vma</code>、<code>fence.i</code>、<code>satp / mstatus / pmp*</code> 改写及命中代码页桶的物理写均在当拍即时失效快表与块纪元。</li>
-                <li><strong>十阶实验毫秒级完成：</strong>执行全部 10 个实验 <code>87,891</code> 条指令耗时 <strong><code>&lt; 0.3 ms</code></strong>。</li>
+                <li><strong>十一阶实验毫秒级完成：</strong>openEuler 24.03 LTS 容器实测同样达 <code>124.88 / 131.79 MIPS</code>；执行全部 11 阶实验 <code>91,522</code> 条指令耗时 <strong><code>&lt; 1 ms</code></strong>。</li>
               </ul>
             </div>
           </div>
@@ -1498,8 +1501,8 @@
             <p class="slide-subtitle">免除复杂宿主机交叉 GCC 环境配置，白盒透视 <code class="mono">-O0..-O3</code> 三地址码优化与 <code class="mono">Zba / Zicond</code> 无分支机器码生成</p>
           </div>
           <div class="header-kpi-pill">
-            <span class="val mono">-26.9% 体积</span>
-            <span class="lbl">IR -16.2% · 周期 -26.5%</span>
+            <span class="val mono">-29.0% 体积</span>
+            <span class="lbl">IR -18.6% · 周期 -27.5%</span>
           </div>
         </header>
 
@@ -1520,7 +1523,7 @@
               <path d="M513 52h26" stroke="var(--accent-violet)" stroke-width="2.5" />
               <rect x="542" y="10" width="350" height="84" rx="9" fill="var(--accent-violet-soft)" stroke="var(--accent-violet)" stroke-width="2" />
               <text x="717" y="38" text-anchor="middle" fill="var(--accent-violet)" font-size="14" font-weight="800">★ -O3 (RVA23) 深度优化遍</text>
-              <text x="717" y="60" text-anchor="middle" fill="var(--text-primary)" font-size="12" font-weight="700">基本块局部 CSE（消除 33 条冗余 TAC）</text>
+              <text x="717" y="60" text-anchor="middle" fill="var(--text-primary)" font-size="12" font-weight="700">基本块局部 CSE（精简 83 条冗余 TAC，-18.6%）</text>
               <text x="717" y="80" text-anchor="middle" fill="var(--accent-emerald)" font-size="12" font-weight="700">Zba sh1/2/3add + Zicond 无分支 If-Conversion</text>
 
               <path d="M895 52h26" stroke="var(--accent-emerald)" stroke-width="2.5" />
@@ -1577,31 +1580,31 @@
               <div class="kpi-bars" style="margin-top:4px;">
                 <div class="kpi-row">
                   <div class="kpi-meta">
-                    <span class="kpi-name">-O0 无优化直通基线（444 TAC · 1,446 行汇编）</span>
-                    <span class="kpi-val mono">5,372 B ｜ 24,831 cyc (0.0%)</span>
+                    <span class="kpi-name">-O0 无优化直通基线（446 TAC · 1,454 行汇编）</span>
+                    <span class="kpi-val mono">5,404 B ｜ 24,895 cyc (0.0%)</span>
                   </div>
                   <div class="kpi-track"><div class="kpi-fill fill-muted" style="--bar-w: 100%;"></div></div>
                 </div>
                 <div class="kpi-row">
                   <div class="kpi-meta">
-                    <span class="kpi-name">-O1 局部常量折叠 + 强度削减 + DCE（436 TAC, -1.8%）</span>
-                    <span class="kpi-val mono">4,908 B (-8.6%) ｜ 22,601 cyc (-9.0%)</span>
+                    <span class="kpi-name">-O1 局部常量折叠 + 强度削减 + DCE（438 TAC, -1.8%）</span>
+                    <span class="kpi-val mono">4,940 B (-8.6%) ｜ 22,665 cyc (-9.0%)</span>
                   </div>
                   <div class="kpi-track"><div class="kpi-fill fill-amber" style="--bar-w: 91.0%;"></div></div>
                 </div>
                 <div class="kpi-row">
                   <div class="kpi-meta">
-                    <span class="kpi-name">-O2 多遍不动点传播 + t6 活性窥孔（405 TAC, -8.8%）</span>
-                    <span class="kpi-val mono">4,148 B (-22.8%) ｜ 18,411 cyc (-25.9%)</span>
+                    <span class="kpi-name">-O2 多遍不动点传播 + t6 活性窥孔（396 TAC, -11.2%）</span>
+                    <span class="kpi-val mono">4,056 B (-24.9%) ｜ 18,215 cyc (-26.8%)</span>
                   </div>
-                  <div class="kpi-track"><div class="kpi-fill fill-cyan" style="--bar-w: 74.1%;"></div></div>
+                  <div class="kpi-track"><div class="kpi-fill fill-cyan" style="--bar-w: 73.2%;"></div></div>
                 </div>
                 <div class="kpi-row">
                   <div class="kpi-meta">
-                    <span class="kpi-name strong">★ -O3 (RVA23) 局部 CSE + Zba + Zicond + Zbb（372 TAC, -16.2%）</span>
-                    <span class="kpi-val mono" style="color:var(--accent-emerald);">3,928 B (-26.9%) ｜ 18,251 cyc (-26.5%)</span>
+                    <span class="kpi-name strong">★ -O3 (RVA23) 局部 CSE + Zba + Zicond + Zbb（363 TAC, -18.6%）</span>
+                    <span class="kpi-val mono" style="color:var(--accent-emerald);">3,836 B (-29.0%) ｜ 18,055 cyc (-27.5%)</span>
                   </div>
-                  <div class="kpi-track"><div class="kpi-fill fill-emerald" style="--bar-w: 73.1%;"></div></div>
+                  <div class="kpi-track"><div class="kpi-fill fill-emerald" style="--bar-w: 72.5%;"></div></div>
                 </div>
               </div>
             </div>
@@ -1621,11 +1624,11 @@
         <header class="slide-header">
           <div>
             <div class="section-tag">03 · 核心技术创新三（乱序超标量微架构）</div>
-            <h2 class="slide-title">从 5 级顺序、2 发射超标量到 <code class="mono">4-Wide OoO</code>：<code class="mono">2.729 IPC</code>（<code class="mono">3.27x</code> 加速）</h2>
+            <h2 class="slide-title">从 5 级顺序、2 发射超标量到 <code class="mono">4-Wide OoO</code>：<code class="mono">2.721 IPC</code>（<code class="mono">3.26x</code> 加速）</h2>
             <p class="slide-subtitle"><code class="mono">simcore-pipeline</code> 同台驱动三代微架构，定量揭示物理寄存器重命名（PRF）与存储到加载转发（STLF）的性能本质</p>
           </div>
           <div class="header-kpi-pill">
-            <span class="val mono">2.729 IPC</span>
+            <span class="val mono">2.721 IPC</span>
             <span class="lbl">ROB=64 · PRF=96 · LSQ=16</span>
           </div>
         </header>
@@ -1651,7 +1654,7 @@
                 <text x="309" y="100" text-anchor="middle" fill="var(--text-secondary)" font-size="12">前端 RAT + 退休 Arch-RAT</text>
                 <rect x="228" y="118" width="162" height="48" rx="7" fill="var(--accent-violet-soft)" />
                 <text x="309" y="139" text-anchor="middle" fill="var(--accent-violet)" font-size="12" font-weight="800">彻底消除 WAR / WAW</text>
-                <text x="309" y="157" text-anchor="middle" fill="var(--text-primary)" font-size="11.5">Lab 8 消除 7,791 次假相关</text>
+                <text x="309" y="157" text-anchor="middle" fill="var(--text-primary)" font-size="11.5">Lab 8 消除 7,720 次假相关</text>
 
                 <rect x="432" y="20" width="185" height="165" rx="10" fill="var(--bg-card-strong)" stroke="var(--accent-amber)" stroke-width="2" />
                 <text x="524" y="48" text-anchor="middle" fill="var(--accent-amber)" font-size="14" font-weight="800">派发与动态唤醒</text>
@@ -1685,7 +1688,7 @@
                 <rect x="454" y="298" width="348" height="96" rx="9" fill="var(--bg-card-strong)" stroke="var(--accent-emerald)" />
                 <text x="628" y="324" text-anchor="middle" fill="var(--accent-emerald)" font-size="13.5" font-weight="800">★ Store-to-Load Forwarding (STLF)</text>
                 <text x="628" y="348" text-anchor="middle" fill="var(--text-secondary)" font-size="12">当年轻 Load 命中尚未退休的同地址前序 Store 时，</text>
-                <text x="628" y="369" text-anchor="middle" fill="var(--text-primary)" font-size="12" font-weight="700">1 周期直接旁路转发数据（Lab 8 命中 2,380 次）</text>
+                <text x="628" y="369" text-anchor="middle" fill="var(--text-primary)" font-size="12" font-weight="700">1 周期直接旁路转发数据（Lab 8 命中 2,362 次）</text>
               </svg>
             </div>
 
@@ -1693,27 +1696,27 @@
               <div class="card">
                 <div class="card-title">
                   <span>三代微架构横向实测对决（<code class="mono">Lab 8 SysC -O3</code>）</span>
-                  <span class="badge badge-emerald">18,251 条指令</span>
+                  <span class="badge badge-emerald">18,055 条指令</span>
                 </div>
                 <div class="kpi-bars" style="margin-top:6px;">
                   <div class="kpi-row">
                     <div class="kpi-meta">
-                      <span class="kpi-name">5-Stage In-Order (单发射顺序 · 21,851 cyc)</span>
-                      <span class="kpi-val mono">0.835 IPC (1.00x)</span>
+                      <span class="kpi-name">5-Stage In-Order (单发射顺序 · 21,660 cyc)</span>
+                      <span class="kpi-val mono">0.834 IPC (1.00x)</span>
                     </div>
-                    <div class="kpi-track"><div class="kpi-fill fill-muted" style="--bar-w: 30.6%;"></div></div>
+                    <div class="kpi-track"><div class="kpi-fill fill-muted" style="--bar-w: 30.7%;"></div></div>
                   </div>
                   <div class="kpi-row">
                     <div class="kpi-meta">
-                      <span class="kpi-name">2-Wide Superscalar (双发射顺序 · 17,268 cyc)</span>
-                      <span class="kpi-val mono">1.057 IPC (1.27x)</span>
+                      <span class="kpi-name">2-Wide Superscalar (双发射顺序 · 17,106 cyc)</span>
+                      <span class="kpi-val mono">1.055 IPC (1.27x)</span>
                     </div>
-                    <div class="kpi-track"><div class="kpi-fill fill-amber" style="--bar-w: 38.7%;"></div></div>
+                    <div class="kpi-track"><div class="kpi-fill fill-amber" style="--bar-w: 38.8%;"></div></div>
                   </div>
                   <div class="kpi-row">
                     <div class="kpi-meta">
-                      <span class="kpi-name strong">★ 4-Wide Out-of-Order (乱序核 · 6,688 cyc)</span>
-                      <span class="kpi-val mono" style="color:var(--accent-emerald);">2.729 IPC (3.27x)</span>
+                      <span class="kpi-name strong">★ 4-Wide Out-of-Order (乱序核 · 6,635 cyc)</span>
+                      <span class="kpi-val mono" style="color:var(--accent-emerald);">2.721 IPC (3.26x)</span>
                     </div>
                     <div class="kpi-track"><div class="kpi-fill fill-emerald" style="--bar-w: 100%;"></div></div>
                   </div>
@@ -1722,17 +1725,17 @@
 
               <div class="grid-3">
                 <div class="stat-card violet">
-                  <div class="stat-num mono">7,791</div>
+                  <div class="stat-num mono">7,720</div>
                   <div class="stat-lbl">消除假相关</div>
                   <div class="stat-sub">PRF 重命名化解 WAR/WAW</div>
                 </div>
                 <div class="stat-card emerald">
-                  <div class="stat-num mono">2,380</div>
+                  <div class="stat-num mono">2,362</div>
                   <div class="stat-lbl">STLF 转发命中</div>
                   <div class="stat-sub">栈帧存取 1 周期直通</div>
                 </div>
                 <div class="stat-card">
-                  <div class="stat-num mono">8,378</div>
+                  <div class="stat-num mono">8,381</div>
                   <div class="stat-lbl">跨序动态发射</div>
                   <div class="stat-sub">绕过队头长延迟访存</div>
                 </div>
@@ -1741,7 +1744,7 @@
               <div class="card" style="padding:13px 16px;">
                 <div class="card-title" style="font-size:15px;"><span>微架构实验定量结论</span><span class="badge badge-amber">数据驱动对比</span></div>
                 <p style="font-size:13.5px; color:var(--text-secondary); line-height:1.48;">
-                  实测表明：单纯拓宽顺序发射宽度仅带来 <code>1.27x</code> 收益，而结合<strong>物理寄存器重命名 + LSQ 转发 + ROB 动态调度</strong>可将有效 IPC 提升至 <strong><code>3.27x</code></strong>。
+                  实测表明：单纯拓宽顺序发射宽度仅带来 <code>1.27x</code> 收益，而结合<strong>物理寄存器重命名 + LSQ 转发 + ROB 动态调度</strong>可将有效 IPC 提升至 <strong><code>3.26x</code></strong>。
                 </p>
               </div>
             </div>
@@ -1898,7 +1901,7 @@
             <p class="slide-subtitle">以逐提交黄金锁步消除快路径正确性疑虑，以宿主侧静态校验字节码探针消除客户机插桩“海森堡扰动”</p>
           </div>
           <div class="header-kpi-pill">
-            <span class="val mono">87,939 提交</span>
+            <span class="val mono">91,570 提交</span>
             <span class="lbl">DiffTest 0 比特偏差</span>
           </div>
         </header>
@@ -1916,11 +1919,11 @@
                   <rect x="10" y="14" width="240" height="84" rx="9" fill="var(--bg-card-strong)" stroke="var(--accent-cyan)" stroke-width="1.8" />
                   <text x="130" y="42" text-anchor="middle" fill="var(--accent-cyan)" font-size="13" font-weight="800">DUT 被测高速引擎</text>
                   <text x="130" y="64" text-anchor="middle" fill="var(--text-secondary)" font-size="11.5">SoftTLB + 宏操作融合超循环</text>
-                  <text x="130" y="82" text-anchor="middle" fill="var(--accent-cyan)" font-size="11.5" font-weight="700">324.86–368.58 MIPS</text>
+                  <text x="130" y="82" text-anchor="middle" fill="var(--accent-cyan)" font-size="11.5" font-weight="700">159.30–167.49 MIPS</text>
 
                   <rect x="410" y="14" width="240" height="84" rx="9" fill="var(--bg-card-strong)" stroke="var(--accent-amber)" stroke-width="1.8" />
                   <text x="530" y="42" text-anchor="middle" fill="var(--accent-amber)" font-size="13" font-weight="800">REF 黄金参考解释器</text>
-                  <text x="530" y="64" text-anchor="middle" fill="var(--text-secondary)" font-size="11.5">无缓存逐拍三级 PTW 步进</text>
+                  <text x="530" y="64" text-anchor="middle" fill="var(--text-secondary)" font-size="11.5">无缓存逐拍多级 PTW 步进</text>
                   <text x="530" y="82" text-anchor="middle" fill="var(--accent-amber)" font-size="11.5" font-weight="700">严格特权规范语义基准</text>
 
                   <rect x="268" y="24" width="124" height="64" rx="9" fill="var(--accent-emerald-soft)" stroke="var(--accent-emerald)" stroke-width="2" />
@@ -1928,7 +1931,7 @@
                   <text x="330" y="71" text-anchor="middle" fill="var(--text-primary)" font-size="11">GPR+PC+Priv+CSR</text>
                 </svg>
                 <p style="font-size:13px; color:var(--text-secondary);">
-                  覆盖 PMP 锁定、<code>Sstc</code> 直通中断与动态改写叶 PTE 的 <code>Lab 10 CoW</code>，累计 <strong><code>87,939</code> 次提交 <code>0</code> 偏差</strong>。
+                  覆盖 PMP 锁定、<code>Sstc</code>、<code>Sv39 CoW</code> 与 <code>Lab 11 Sv48/RNG</code>，累计 <strong><code>91,570</code> 次实验提交 + <code>194,462</code> 次 Fuzz <code>0</code> 偏差</strong>。
                 </p>
               </div>
 
@@ -1975,13 +1978,13 @@
                 <text x="292" y="192" fill="var(--accent-amber)" font-size="11.5" font-weight="700" transform="rotate(-48 292 192)">DRAM 带宽斜坡</text>
 
                 <circle cx="315" cy="226" r="9" fill="var(--accent-rose)" />
-                <text x="332" y="230" fill="var(--accent-rose)" font-size="12" font-weight="700">优化前 (5-Stage 顺序: 0.835 IPC)</text>
+                <text x="332" y="230" fill="var(--accent-rose)" font-size="12" font-weight="700">优化前 (5-Stage 顺序: 0.834 IPC)</text>
 
                 <path d="M315 214 L 315 112" fill="none" stroke="var(--accent-emerald)" stroke-width="2.5" stroke-dasharray="5 3" />
                 <polygon points="315,106 309,116 321,116" fill="var(--accent-emerald)" />
 
                 <circle cx="315" cy="98" r="10" fill="var(--accent-emerald)" stroke="#ffffff" stroke-width="2" />
-                <text x="333" y="102" fill="var(--accent-emerald)" font-size="12.5" font-weight="800">★ 启用 4-Wide OoO + TAGE + RPT (2.729 IPC)</text>
+                <text x="333" y="102" fill="var(--accent-emerald)" font-size="12.5" font-weight="800">★ 启用 4-Wide OoO + TAGE + RPT (2.721 IPC)</text>
 
                 <text x="357" y="346" text-anchor="middle" fill="var(--text-primary)" font-size="12.5" font-weight="700">算术强度 Operational Intensity (Ops / DRAM Byte, Log10) →</text>
                 <text x="24" y="168" text-anchor="middle" fill="var(--text-primary)" font-size="12.5" font-weight="700" transform="rotate(-90 24 168)">有效吞吐率 (IPC, Log10) →</text>
@@ -2117,8 +2120,8 @@
           <div class="col-stack" style="gap:10px;">
             <div class="card highlight" style="flex-direction:row; align-items:center; justify-content:space-between; padding:12px 18px;">
               <div style="max-width:57%;">
-                <div class="card-title" style="font-size:15.5px;"><span style="color:var(--accent-cyan);">实机幕 1（08:30–09:30）十阶实验 DiffTest 锁步全绿与 368.58 MIPS 基准</span></div>
-                <p style="font-size:13px; color:var(--text-secondary); margin-top:3px;">一键秒跑全部 10 个实验签发 <code>87,939</code> 次提交 <code>0</code> 偏差证书，实测打印 <code>324.86 / 368.58 MIPS</code> 与 <code>2.729 IPC</code>。</p>
+                <div class="card-title" style="font-size:15.5px;"><span style="color:var(--accent-cyan);">实机幕 1（08:30–09:30）十一阶实验 DiffTest 锁步全绿与 167.49 MIPS 基准</span></div>
+                <p style="font-size:13px; color:var(--text-secondary); margin-top:3px;">一键秒跑全部 11 个实验签发 <code>91,570</code> 次提交 <code>0</code> 偏差证书，实测打印 <code>159.30 / 167.49 MIPS</code> 与 <code>2.721 IPC</code>。</p>
               </div>
               <div class="code-box mono" style="width:41%; padding:7px 11px;">
                 <span class="kw">$</span> ./target/release/simcore lab --verify-all --difftest<br/>
@@ -2129,7 +2132,7 @@
             <div class="card highlight" style="flex-direction:row; align-items:center; justify-content:space-between; padding:12px 18px;">
               <div style="max-width:57%;">
                 <div class="card-title" style="font-size:15.5px;"><span style="color:var(--accent-violet);">实机幕 2（09:30–10:40）SimCore Studio 在线 SysC -O0 vs -O3 (RVA23) 透视</span></div>
-                <p style="font-size:13px; color:var(--text-secondary); margin-top:3px;">并排观察局部 CSE 将 TAC IR 从 <code>444</code> 压至 <code>372 (-16.2%)</code>，生成 <code>sh2add/sh3add</code> 与 <code>czero.eqz/nez</code>（体积 <code>-26.9%</code>）。</p>
+                <p style="font-size:13px; color:var(--text-secondary); margin-top:3px;">并排观察局部 CSE 将 TAC IR 从 <code>446</code> 压至 <code>363 (-18.6%)</code>，生成 <code>sh2add/sh3add</code> 与 <code>czero.eqz/nez</code>（体积 <code>-29.0%</code>）。</p>
               </div>
               <div class="code-box mono" style="width:41%; padding:7px 11px;">
                 <span class="kw">127.0.0.1:8080</span> -&gt; <span class="hl">#tabSysC</span> 面板<br/>
@@ -2198,34 +2201,34 @@
           <div class="grid-3" style="flex:1;">
             <div class="card highlight" style="justify-content:space-between;">
               <div>
-                <div class="card-title"><span>1. SoftTLB + 宏融合超循环</span><span class="badge badge-cyan">17.30x 加速</span></div>
-                <div class="stat-num mono" style="font-size:32px; color:var(--accent-cyan); margin:6px 0;">368.58 MIPS</div>
+                <div class="card-title"><span>1. SoftTLB + 宏融合超循环</span><span class="badge badge-cyan">22.51x 加速</span></div>
+                <div class="stat-num mono" style="font-size:32px; color:var(--accent-cyan); margin:6px 0;">167.49 MIPS</div>
               </div>
               <ul class="bullet-list" style="font-size:13px;">
-                <li><strong>Sv39 三级分页：</strong><code>18.78 → 324.86 MIPS</code>（<code>17.30x</code>，<code>99.98%</code> 命中，执行 <code>480,108</code> 对融合宏指令）</li>
-                <li><strong>Bare 裸机模式：</strong><code>22.46 → 368.58 MIPS</code>（<code>16.41x</code>，<code>100.00%</code> 命中）</li>
+                <li><strong>Sv39 三级分页：</strong><code>7.08 → 159.30 MIPS</code>（<code>22.51x</code>，<code>99.98%</code> 命中，容器 <code>124.88 MIPS</code>）</li>
+                <li><strong>Bare 裸机模式：</strong><code>8.93 → 167.49 MIPS</code>（<code>18.75x</code>，<code>100.00%</code> 命中，容器 <code>131.79 MIPS</code>）</li>
               </ul>
             </div>
 
             <div class="card highlight" style="justify-content:space-between;">
               <div>
-                <div class="card-title"><span>2. 4-Wide OoO 乱序超标量</span><span class="badge badge-emerald">3.27x 加速</span></div>
-                <div class="stat-num mono" style="font-size:32px; color:var(--accent-emerald); margin:6px 0;">2.729 IPC</div>
+                <div class="card-title"><span>2. 4-Wide OoO 乱序超标量</span><span class="badge badge-emerald">3.26x 加速</span></div>
+                <div class="stat-num mono" style="font-size:32px; color:var(--accent-emerald); margin:6px 0;">2.721 IPC</div>
               </div>
               <ul class="bullet-list" style="font-size:13px;">
-                <li>同负载对比：5级顺序 <code>0.835 IPC</code> → 双发射 <code>1.057 IPC</code> → <strong>4-Wide OoO <code>2.729 IPC</code></strong>（<code>6,688</code> 周期）</li>
-                <li>PRF 消除 <code>7,791</code> 次假相关，LSQ STLF 命中 <code>2,380</code> 次</li>
+                <li>同负载对比：5级顺序 <code>0.834 IPC</code> → 双发射 <code>1.055 IPC</code> → <strong>4-Wide OoO <code>2.721 IPC</code></strong>（<code>6,635</code> 周期）</li>
+                <li>PRF 消除 <code>7,720</code> 次假相关，LSQ STLF 命中 <code>2,362</code> 次</li>
               </ul>
             </div>
 
             <div class="card highlight" style="justify-content:space-between;">
               <div>
-                <div class="card-title"><span>3. SysC -O3 (RVA23) 编译器</span><span class="badge badge-violet">-26.9% 体积</span></div>
-                <div class="stat-num mono" style="font-size:32px; color:var(--accent-violet); margin:6px 0;">-26.5% 周期</div>
+                <div class="card-title"><span>3. SysC -O3 (RVA23) 编译器</span><span class="badge badge-violet">-29.0% 体积</span></div>
+                <div class="stat-num mono" style="font-size:32px; color:var(--accent-violet); margin:6px 0;">-27.5% 周期</div>
               </div>
               <ul class="bullet-list" style="font-size:13px;">
-                <li>局部 CSE 精简 TAC IR <code>444 → 372 (-16.2%)</code></li>
-                <li><code>Zba sh1/2/3add</code> + <code>Zicond czero.*</code> 无分支生成，代码段 <code>5,372 B → 3,928 B (-26.9%)</code></li>
+                <li>局部 CSE 精简 TAC IR <code>446 → 363 (-18.6%)</code></li>
+                <li><code>Zba sh1/2/3add</code> + <code>Zicond czero.*</code> 无分支生成，代码段 <code>5,404 B → 3,836 B (-29.0%)</code></li>
               </ul>
             </div>
 
@@ -2258,7 +2261,7 @@
               </div>
               <ul class="bullet-list" style="font-size:13px;">
                 <li>58 个检查点全量需 <code>928.00 MiB</code>，稀疏脏页仅占 <strong><code>1.25 MiB</code></strong>（均 <code>22.04 KiB</code>/点）</li>
-                <li>配合十阶实验 <strong><code>87,939</code> 次 DiffTest 提交 <code>0</code> 偏差</strong></li>
+                <li>配合十一阶实验 <strong><code>91,570</code> 次 DiffTest 提交 <code>0</code> 偏差</strong></li>
               </ul>
             </div>
           </div>
@@ -2273,21 +2276,21 @@
       <!-- ====================================================================
            SLIDE 14: 10-LAB PROGRESSIVE CURRICULUM & SIMOS V1.0 ECOSYSTEM
            ==================================================================== -->
-      <section class="slide" data-title="十阶递进式实验课程体系与 SimOS v1.0 微内核生态" data-section="Slide 14 · 十阶实验与 SimOS v1.0">
+      <section class="slide" data-title="十一阶递进式实验课程体系与 SimOS v1.0 微内核生态" data-section="Slide 14 · 十一阶实验与 SimOS v1.0">
         <header class="slide-header">
           <div>
             <div class="section-tag">06 · 操作系统与全栈课程教学落地</div>
-            <h2 class="slide-title">十阶递进式贯通实验（<code class="mono">10/10</code> 锁步通过）与 <code class="mono">SimOS v1.0</code> 微内核</h2>
+            <h2 class="slide-title">十一阶递进式贯通实验（<code class="mono">11/11</code> 锁步通过）与 <code class="mono">SimOS v1.0</code> 微内核</h2>
             <p class="slide-subtitle">配套完整实验指导书 <code class="mono">docs/teaching-guide.md</code>、一键自动判分与独立多子系统微内核 <code class="mono">SimOS v1.0</code></p>
           </div>
           <div class="header-kpi-pill">
-            <span class="val mono">10 Labs + SimOS</span>
-            <span class="lbl">87,939 次锁步 0 偏差</span>
+            <span class="val mono">11 Labs + SimOS</span>
+            <span class="lbl">91,570 次锁步 0 偏差</span>
           </div>
         </header>
 
         <div class="slide-body" style="justify-content:space-between;">
-          <svg viewBox="0 0 1480 78" width="100%" height="72">
+          <svg viewBox="0 0 1480 78" width="100%" height="66">
             <rect x="4" y="6" width="350" height="66" rx="10" fill="var(--accent-cyan-soft)" stroke="var(--accent-cyan)" stroke-width="1.8" />
             <text x="179" y="32" text-anchor="middle" fill="var(--accent-cyan)" font-size="13.5" font-weight="800">基础特权篇 (Labs 1–3)</text>
             <text x="179" y="54" text-anchor="middle" fill="var(--text-secondary)" font-size="12">UART 轮询 → M/S 中断委托 → Sv39 高半核映射</text>
@@ -2299,8 +2302,8 @@
 
             <path d="M755 39h24" stroke="var(--accent-violet)" stroke-width="2.5" />
             <rect x="783" y="6" width="375" height="66" rx="10" fill="var(--accent-violet-soft)" stroke="var(--accent-violet)" stroke-width="1.8" />
-            <text x="970" y="32" text-anchor="middle" fill="var(--accent-violet)" font-size="13.5" font-weight="800">编译、RVA23 与高阶虚存篇 (Labs 7–10)</text>
-            <text x="970" y="54" text-anchor="middle" fill="var(--text-secondary)" font-size="12">TAGE/RPT 局部性 → SysC -O3 → Sstc → Sv39 CoW</text>
+            <text x="970" y="32" text-anchor="middle" fill="var(--accent-violet)" font-size="13.5" font-weight="800">编译、RVA23 与高阶虚存篇 (Labs 7–11)</text>
+            <text x="970" y="54" text-anchor="middle" fill="var(--text-secondary)" font-size="12">TAGE/RPT 局部性 → SysC -O3 → Sstc/CoW → Sv48/RNG</text>
 
             <path d="M1162 39h24" stroke="var(--accent-emerald)" stroke-width="2.5" />
             <rect x="1190" y="6" width="286" height="66" rx="10" fill="var(--accent-emerald-soft)" stroke="var(--accent-emerald)" stroke-width="2" />
@@ -2308,7 +2311,7 @@
             <text x="1333" y="54" text-anchor="middle" fill="var(--text-primary)" font-size="12">Sv39+Sstc+RTC+SimFS+SysC 应用集</text>
           </svg>
 
-          <table class="data-table" style="font-size:12.3px;">
+          <table class="data-table" style="font-size:11.6px;">
             <thead>
               <tr>
                 <th style="width:9%">实验阶次</th>
@@ -2342,7 +2345,7 @@
                 <td><strong>Lab 7</strong></td><td class="mono">lab7_branch_locality</td><td>分支可预测性与缓存步长局部性</td><td>对比 LFSR 分支与 Stride-64B 下的 TAGE MPKI、RPT 与 Roofline</td><td class="mono">16,967</td><td class="simcore-col mono">16,967 (0 差)</td>
               </tr>
               <tr>
-                <td><strong>Lab 8</strong></td><td class="mono">lab8_sysc_shell</td><td>SysC 编译内核诊断 Shell 剖析</td><td>结构体/指针/CSR 编写诊断终端，对比 -O0..-O3 编译收益</td><td class="mono">18,411</td><td class="simcore-col mono">18,411 (0 差)</td>
+                <td><strong>Lab 8</strong></td><td class="mono">lab8_sysc_shell</td><td>SysC 编译内核诊断 Shell 剖析</td><td>结构体/指针/CSR 编写诊断终端，对比 -O0..-O3 编译收益</td><td class="mono">18,215</td><td class="simcore-col mono">18,215 (0 差)</td>
               </tr>
               <tr>
                 <td><strong>Lab 9</strong></td><td class="mono">lab9_rva23_sstc</td><td>RVA23 位操作/Zicond 与 Sstc 时钟</td><td>配置 PMP 与 stimecmp 完成 3 次 S 态中断且 M 陷入次数 = 0</td><td class="mono">7,400</td><td class="simcore-col mono">7,400 (0 差)</td>
@@ -2350,17 +2353,20 @@
               <tr>
                 <td><strong>Lab 10</strong></td><td class="mono">lab10_cow_demand_paging</td><td>Sv39 按需调页与写时复制 (CoW)</td><td>LoadPF(13) 分配零页 + StorePF(15) 写时分裂私有页恢复</td><td class="mono">10,579</td><td class="simcore-col mono">10,579 (0 差)</td>
               </tr>
+              <tr>
+                <td><strong>Lab 11</strong></td><td class="mono">lab11_sv48_virtio_rng</td><td>Sv48 四级页表、Zbs 位图与 VirtIO-RNG</td><td>Zbs 单比特物理页框分配、Sv48 高半核映射与熵源握手校验</td><td class="mono">3,827</td><td class="simcore-col mono">3,827 (0 差)</td>
+              </tr>
               <tr class="total-row">
-                <td colspan="4"><strong>总计：十阶实验全自动锁步验证 + 独立微内核 <code>SimOS v1.0</code>（含 <code>mkfs_simfs.py</code> 磁盘镜像、GEMM Roofline、SipHash RVA23 与伙伴分配器）</strong></td>
-                <td class="mono">86,715 cyc</td>
-                <td class="simcore-col mono">87,939 / 0 偏差</td>
+                <td colspan="4"><strong>总计：十一阶实验全自动锁步验证 + 独立微内核 <code>SimOS v1.0</code>（含 <code>mkfs_simfs.py</code> 磁盘镜像、GEMM Roofline、SipHash RVA23 与伙伴分配器）</strong></td>
+                <td class="mono">90,346 cyc</td>
+                <td class="simcore-col mono">91,570 / 0 偏差</td>
               </tr>
             </tbody>
           </table>
         </div>
 
         <footer class="slide-footer">
-          <div class="footer-brand"><span class="footer-dot"></span><span>复旦大学 · SimCore 团队（T2026102469913154）｜ 十阶递进式实验课程与 SimOS v1.0 生态</span></div>
+          <div class="footer-brand"><span class="footer-dot"></span><span>复旦大学 · SimCore 团队（T2026102469913154）｜ 十一阶递进式实验课程与 SimOS v1.0 生态</span></div>
           <div class="footer-page mono">14 / 18</div>
         </footer>
       </section>
@@ -2390,7 +2396,7 @@
                   <span class="badge badge-cyan">--offline 秒级编译</span>
                 </div>
                 <ul class="bullet-list">
-                  <li>仅依赖 openEuler 官方源原生 <code>dnf install rust cargo gcc</code>，无需外网即可完成 9-Crate Release 构建与测试。</li>
+                  <li>仅依赖 openEuler 官方源原生 <code>dnf install rust cargo gcc</code>，无需外网即可完成 10-Crate Release 构建与测试。</li>
                   <li>显式大小端字节序列化（<code>from_le_bytes</code> / <code>to_be_bytes</code>），确保鲲鹏 <code>aarch64</code> 与 <code>x86_64</code> 模拟结果比特级一致。</li>
                 </ul>
               </div>
@@ -2426,12 +2432,12 @@
                 <rect x="20" y="14" width="720" height="98" rx="11" fill="var(--accent-cyan-soft)" stroke="var(--accent-cyan)" stroke-width="2" />
                 <text x="380" y="40" text-anchor="middle" fill="var(--accent-cyan)" font-size="14.5" font-weight="800">上层：RISC-V 客户机内核与微架构白盒视图（SimCore 内置剖析器）</text>
                 <text x="380" y="64" text-anchor="middle" fill="var(--text-primary)" font-size="12.5">交互式 SVG 热点火焰图 + Berkeley L1/L2/DRAM Roofline 屋顶图 + Kanata v0004 流水线图</text>
-                <text x="380" y="88" text-anchor="middle" fill="var(--text-secondary)" font-size="12">4-Wide OoO (2.729 IPC) · Seznec TAGE MPKI · RPT 污染率 · SimProbe 零开销延迟直方图</text>
+                <text x="380" y="88" text-anchor="middle" fill="var(--text-secondary)" font-size="12">4-Wide OoO (2.721 IPC) · Seznec TAGE MPKI · RPT 污染率 · SimProbe 零开销延迟直方图</text>
 
                 <path d="M380 114v24" stroke="var(--accent-emerald)" stroke-width="3" />
                 <rect x="65" y="140" width="630" height="72" rx="10" fill="var(--bg-card-strong)" stroke="var(--accent-emerald)" stroke-width="2" />
                 <text x="380" y="168" text-anchor="middle" fill="var(--accent-emerald)" font-size="14" font-weight="800">中间层：SimCore 执行引擎（运行于 openEuler 24.03 LTS 用户态）</text>
-                <text x="380" y="192" text-anchor="middle" fill="var(--text-secondary)" font-size="12.5">耦合式 SoftTLB (uITLB/uDTLB) + 宏操作融合超循环（324.86–368.58 MIPS，17.30x 加速）</text>
+                <text x="380" y="192" text-anchor="middle" fill="var(--text-secondary)" font-size="12">SoftTLB + 宏操作融合超循环（159.30–167.49 MIPS / 容器 124.88–131.79 MIPS）</text>
 
                 <path d="M380 214v24" stroke="var(--accent-amber)" stroke-width="3" />
                 <rect x="20" y="240" width="720" height="96" rx="11" fill="var(--accent-amber-soft)" stroke="var(--accent-amber)" stroke-width="2" />
@@ -2464,7 +2470,7 @@
           </div>
           <div class="header-kpi-pill">
             <span class="val mono">0 Unsafe · 0 Warn</span>
-            <span class="lbl">294+ 自动化测试全绿</span>
+            <span class="lbl">369 自动化测试全绿</span>
           </div>
         </header>
 
@@ -2473,7 +2479,7 @@
             <div class="stat-card">
               <div class="stat-num mono">0</div>
               <div class="stat-lbl">unsafe 代码块</div>
-              <div class="stat-sub">9 个 Crate 顶层强制声明 #![forbid(unsafe_code)]</div>
+              <div class="stat-sub">10 个 Crate 顶层强制声明 #![forbid(unsafe_code)]</div>
             </div>
             <div class="stat-card emerald">
               <div class="stat-num mono">0</div>
@@ -2486,9 +2492,9 @@
               <div class="stat-sub">通过 cargo check / test / doc -D warnings 门禁</div>
             </div>
             <div class="stat-card amber">
-              <div class="stat-num mono">294+</div>
+              <div class="stat-num mono">369</div>
               <div class="stat-lbl">单元/文档/锁步测试</div>
-              <div class="stat-sub">含十阶实验 87,939 次 DiffTest 锁步验证</div>
+              <div class="stat-sub">含十一阶实验 91,570 次 DiffTest 锁步验证</div>
             </div>
           </div>
 
@@ -2496,11 +2502,11 @@
             <div class="card highlight">
               <div class="card-title">
                 <span>全套设计文档与真实缺陷拦截日志（<code class="mono">docs/*</code>）</span>
-                <span class="badge badge-cyan">可复现 · 可审计</span>
+                <span class="badge badge-cyan">可复现 · 可核验</span>
               </div>
               <ul class="bullet-list">
-                <li><strong>六部核心技术文档：</strong>总体大纲 <code>OUTLINE.md</code>、详细设计书 <code>design.md</code>、前沿微架构研究报告 <code>frontier-research.md</code>、十阶实验指导书 <code>teaching-guide.md</code>、同类对比基准报告 <code>comparison-and-benchmarks.md</code>、openEuler 适配与答辩指南。</li>
-                <li><strong>多阶段过程与边界缺陷排查记录（<code class="mono">docs/process/01..06</code>）：</strong>忠实记录由 DiffTest 与单元测试拦截修复的真实硬件边界问题（如锁定 PMP 稀疏快照恢复顺序、跨 4KiB 页边界 RVC 取指拼接、SysC <code>t6</code> 窥孔前向活性扫描等）。</li>
+                <li><strong>六部核心技术文档：</strong>总体大纲 <code>OUTLINE.md</code>、详细设计书 <code>design.md</code>、前沿微架构研究报告 <code>frontier-research.md</code>、十一阶实验指导书 <code>teaching-guide.md</code>、同类对比基准报告 <code>comparison-and-benchmarks.md</code>、openEuler 适配与答辩指南。</li>
+                <li><strong>多阶段过程与边界缺陷排查记录（<code class="mono">docs/process/01..07</code>）：</strong>忠实记录由 DiffTest 与单元测试拦截修复的真实硬件边界问题（如锁定 PMP 稀疏快照恢复顺序、跨 4KiB 页边界 RVC 取指拼接、<code>SysC</code> 右移/<code>u32</code> 宽度边界等）。</li>
               </ul>
             </div>
 
@@ -2510,9 +2516,9 @@
                 <span class="badge badge-emerald">MulanPSL-2.0 + CC-BY-SA 4.0</span>
               </div>
               <ul class="bullet-list">
-                <li><strong>自动化质量门禁：</strong>提供 <code>Makefile</code>、四阶段 <code>.gitlab-ci.yml</code> 与一键合规审计脚本 <code>scripts/verify_contest_ready.py</code>。</li>
+                <li><strong>自动化质量门禁：</strong>提供 <code>Makefile</code>、四阶段 <code>.gitlab-ci.yml</code> 与一键合规校验脚本 <code>scripts/verify_contest_ready.py</code>。</li>
                 <li><strong>双协议开源合规：</strong>源代码采用木兰宽松许可证 <code>MulanPSL-2.0 / Apache-2.0</code>（<code>LICENSE</code>），全部文档与教学实验指导书采用 <code>CC-BY-SA 4.0</code>（<code>LICENSE-DOCS</code>）。</li>
-                <li><strong>洁净提交历史：</strong>20+ 语义化演进提交，零编译产物污染、零个人敏感隐私信息、零失效链接。</li>
+                <li><strong>洁净提交历史：</strong>按模块依赖有序演进的语义化提交，零编译产物污染、零个人敏感隐私信息、零失效链接。</li>
               </ul>
             </div>
           </div>
@@ -2562,31 +2568,31 @@
               <tr>
                 <td><strong>1. 代码实现</strong><br/>（工具与实验设计）</td>
                 <td class="mono"><strong>30%</strong></td>
-                <td>9 大零依赖纯 Safe Rust Crate：涵盖 RVA23 (<code>Zba/Zbb/Zicond/Sstc</code>) + 16-PMP 引擎（<code>324.86–368.58 MIPS</code> 宏融合超循环）、<code>SysC -O3</code> 编译器、<code>4-Wide OoO</code> (<code>2.729 IPC</code>)、TAGE/RPT/MESI/Roofline、DiffTest、SimProbe、743.2x 时间旅行及 Web/TUI/GDB，294+ 测试全绿。</td>
-                <td class="simcore-col mono">crates/simcore-*/<br/>web/* · simos/*<br/>labs/lab1..lab10/</td>
+                <td>10 大零依赖纯 Safe Rust Crate：涵盖 RVA23 (<code>Zba/Zbb/Zbs/Zicond/Sstc</code>) + 16-PMP 引擎（<code>159.30–167.49 MIPS</code> 宏融合超循环）、<code>SysC -O3</code> 编译器、<code>4-Wide OoO</code> (<code>2.721 IPC</code>)、TAGE/RPT/MESI/Roofline、DiffTest、<code>simcore-fuzz</code>、743.2x 时间旅行及 Web/TUI/GDB，369 测试全绿。</td>
+                <td class="simcore-col mono">crates/simcore-*/<br/>web/* · simos/*<br/>labs/lab1..lab11/</td>
               </tr>
               <tr>
                 <td><strong>2. 设计文档</strong><br/>（方案与实验指导）</td>
                 <td class="mono"><strong>30%</strong></td>
-                <td>提供架构总体大纲、系统详细设计书、前沿微架构数学与状态机推导报告、同类系统深度横向对比与六大实测基准报告、openEuler 24.03 适配指南及十阶完整教学指导手册。</td>
+                <td>提供架构总体大纲、系统详细设计书、前沿微架构数学与状态机推导报告、同类系统深度横向对比与六大实测基准报告、openEuler 24.03 适配指南及十一阶完整教学指导手册。</td>
                 <td class="simcore-col mono">OUTLINE.md · README.md<br/>docs/{design,frontier-research,<br/>teaching-guide,comparison*}.md</td>
               </tr>
               <tr>
                 <td><strong>3. 有助于 OS 教学</strong></td>
                 <td class="mono"><strong>10%</strong></td>
-                <td>化解传统黑盒痛点：白盒直观透视 <strong>Sv39 按需调页与 CoW 写时复制分裂</strong>、<strong>Sstc 零陷入时钟</strong>、双核自旋锁 MESI 乒乓、<code>-O0..-O3</code> 编译 IR 演进与乱序 IPC 提升，支持一键自动评分。</td>
-                <td class="simcore-col mono">labs/lab1..lab10/<br/>simos/ · web/<br/>docs/teaching-guide.md</td>
+                <td>化解传统黑盒痛点：白盒直观透视 <strong>Sv39/Sv48 虚存与 CoW 写时复制分裂</strong>、<strong>Sstc 零陷入时钟</strong>、双核自旋锁 MESI 乒乓、<code>-O0..-O3</code> 编译 IR 演进与乱序 IPC 提升，支持一键自动评分。</td>
+                <td class="simcore-col mono">labs/lab1..lab11/<br/>simos/ · web/<br/>docs/teaching-guide.md</td>
               </tr>
               <tr>
                 <td><strong>4. 软件工程规范</strong><br/>（注释与过程资料）</td>
                 <td class="mono"><strong>10%</strong></td>
-                <td>严格 9-Crate 无环解耦；全仓强制 <code>#![forbid(unsafe_code)]</code> 与 <code>cargo doc -D warnings</code> 零警告；多阶段开发与缺陷拦截日志完备；源码 <code>MulanPSL-2.0</code> + 文档 <code>CC-BY-SA 4.0</code> 双协议合规。</td>
-                <td class="simcore-col mono">LICENSE · LICENSE-DOCS<br/>docs/process/01..06*<br/>.gitlab-ci.yml · Makefile</td>
+                <td>严格 10-Crate 无环解耦；全仓强制 <code>#![forbid(unsafe_code)]</code> 与 <code>cargo doc -D warnings</code> 零警告；多阶段开发与缺陷拦截日志完备；源码 <code>MulanPSL-2.0</code> + 文档 <code>CC-BY-SA 4.0</code> 双协议合规。</td>
+                <td class="simcore-col mono">LICENSE · LICENSE-DOCS<br/>docs/process/01..07*<br/>.gitlab-ci.yml · Makefile</td>
               </tr>
               <tr>
                 <td><strong>5. 现场演示 + 答辩</strong></td>
                 <td class="mono"><strong>20%</strong></td>
-                <td>100% 离线自包含展示：同台演示离线 Web Studio（<code>SysC -O3</code>、<code>CoW</code> 缺页追踪、时间旅行倒退、火焰图 + Roofline 双 SVG）、openEuler SSH <code>simcore tui</code> 及十阶实验秒级锁步通关。</td>
+                <td>100% 离线自包含展示：同台演示离线 Web Studio（<code>SysC -O3</code>、<code>CoW</code> 缺页追踪、时间旅行倒退、火焰图 + Roofline 双 SVG）、openEuler SSH <code>simcore tui</code> 及十一阶实验秒级锁步通关。</td>
                 <td class="simcore-col mono">presentation/*<br/>docs/demo-guide.md<br/>simcore serve / tui / bench</td>
               </tr>
             </tbody>
@@ -2625,11 +2631,11 @@
               <ul class="bullet-list" style="gap:12px; font-size:14.5px;">
                 <li>
                   <strong>1. 跨学科三维白盒贯通：</strong><br/>
-                  首次在同一零依赖平台内打通 <code>SysC -O3 (RVA23)</code> 编译优化（<code>-26.9%</code> 体积）、<code>324.86–368.58 MIPS</code> 宏融合超循环、<code>4-Wide OoO</code> 乱序微架构（<code>2.729 IPC</code>）、TAGE/RPT/MESI/Roofline 与多核 <code>Sv39 CoW</code> 操作系统教学闭环。
+                  首次在同一零依赖平台内打通 <code>SysC -O3 (RVA23)</code> 编译优化（<code>-29.0%</code> 体积）、<code>159.30–167.49 MIPS</code> 宏融合超循环、<code>4-Wide OoO</code> 乱序微架构（<code>2.721 IPC</code>）、TAGE/RPT/MESI/Roofline 与多核 <code>Sv39/Sv48</code> 操作系统教学闭环。
                 </li>
                 <li>
                   <strong>2. 纯 Safe Rust 与形式化锁步等价认证：</strong><br/>
-                  全仓 9 大 Crate <code>0</code> 第三方依赖、<code>100% #![forbid(unsafe_code)]</code>；通过香山风格逐提交 <code>DiffTest</code> 完成十阶实验 <strong><code>87,939</code> 次锁步比对 <code>0</code> 偏差认证</strong>，配合 <code>743.2x</code> 压缩时间旅行实现 0.1ms 级逆向排障。
+                  全仓 10 大 Crate <code>0</code> 第三方依赖、<code>100% #![forbid(unsafe_code)]</code>；通过香山风格逐提交 <code>DiffTest</code> 完成十一阶实验 <strong><code>91,570</code> 次锁步比对（+ <code>194,462</code> Fuzz）<code>0</code> 偏差认证</strong>，配合 <code>743.2x</code> 压缩时间旅行实现毫秒级逆向排障。
                 </li>
                 <li>
                   <strong>3. 原生融入 openEuler 开源与云原生课堂：</strong><br/>
@@ -2647,7 +2653,7 @@
                 <div class="stat-card emerald">
                   <div class="stat-lbl">✓ 当前已就绪全系统硬件底座</div>
                   <div class="stat-sub" style="font-size:13px; color:var(--text-secondary); margin-top:3px;">
-                    RV64IMAC + RVA23 (<code>Zba/Zbb/Zicond/Sstc</code>) · M/S/U 特权级 · 16-Entry PMP · Sv39 分页与原子 A/D · SimSBI v1.0 · CLINT / PLIC / UART / VirtIO-Blk / Goldfish RTC · 动态 FDT v17 (<code>.dtb</code>) · <strong><code>324.86 MIPS</code></strong> 分页仿真吞吐率。
+                    RV64IMAC + 完整 B (<code>Zba/Zbb/Zbs</code>)/<code>Zicond/Sstc</code> · M/S/U 特权级 · 16-Entry PMP · Sv39/Sv48 分页 · SimSBI v1.0 · CLINT / PLIC / UART / VirtIO-Blk / VirtIO-RNG / Goldfish RTC · 动态 FDT v17 (<code>.dtb</code>) · <strong><code>159.30 MIPS</code></strong> 分页仿真吞吐率（openEuler 容器 <code>124.88 MIPS</code>）。
                   </div>
                 </div>
                 <div class="stat-card blue">

@@ -2,6 +2,14 @@
 
 本文件记录 SimCore 各阶段主要功能演进与缺陷修复。版本号遵循语义化版本（SemVer）约定。
 
+## [0.4.1] - 2026-12-06
+
+### Linux / openEuler 实测强化与边界修复
+- **核心模拟与虚存修复**：修正 `simcore-core` 超循环 `record_l1d_fast` MRU 脏行切换判定顺序、Sv48 非叶 PTE 保留位（`D`/`A`/`U`）检查、SMP 同核普通写清除 `LR/SC` 保留标记及 `SimSBI` IPI/RFENCE 核心掩码边界校验。
+- **汇编、编译与微架构优化器加固**：修复 `simcore-asm` 局部数值标号 `0b`、UTF-8 线性词法与重定位校验；完善 `simcore-compiler` 有符号右移/三目常量折叠、`u32` 运算宽度语义及 `-O3` 常量偏移/幂等转换合并；细化 `simcore-pipeline` `LSQ` 原子边界、`MESI` 伪共享归因与顺序流水线栅栏阻塞。
+- **追踪剖析、Fuzz 与全端接口增强**：扩展 `simcore-trace` 符号表前缀最大结束地址索引与时间旅行重绕保护；强化 `simcore-fuzz` 同步校验 `Machine::run_steps` 融合超循环与 Golden Ref 一致性；修复 GDB RSP 与 HTTP `/api/memory` 跨 4 KiB 页 Sv39/Sv48 访问偏移及 RFC 8259 UTF-16 代理对解码。
+- **openEuler 24.03 LTS 容器实测**：在 `openeuler/openeuler:24.03-lts`（原生 `rustc 1.82.0`）容器内完成 `--offline` 全量编译与 `369` 项测试、`11/11` 实验 DiffTest（`91,570` 次提交 `0` 偏差）及 `200×1000` 差分 Fuzz 验证。
+
 ## [0.4.0] - 2026-11-18
 
 ### 新增特性
@@ -22,7 +30,7 @@
 ## [0.3.0] - 2026-11-18
 
 ### 新增特性
-- **Coupled `SoftTLB + Macro-Op` 融合超循环**：在 `simcore-core` 中引入按权限快照标记的 `uITLB`/`uDTLB` 与宏操作融合超循环，Sv39 S 态实测吞吐提升至 `324.86–329.77 MIPS`。
+- **Coupled `SoftTLB + Macro-Op` 融合超循环**：在 `simcore-core` 中引入按权限快照标记的 `uITLB`/`uDTLB` 与宏操作融合超循环，实现分页与裸机双模式高速全系统执行并支持写码/TLB 即时失效。
 - **四发射乱序微架构模型**：在 `simcore-pipeline` 中新增 `OooCoreSim`（`ROB=64, PRF=96, IQ=32, LSQ=16`），支持寄存器重命名、动态唤醒与 Store-to-Load Forwarding，并提供 5 级顺序 / 2 发射 / 4 发射乱序横向对比。
 - **`SysC -O3` 优化后端与 Roofline 分析**：支持基本块局部 CSE 与 `Zba`/`Zbb`/`Zicond` 代码生成；`simcore-frontier` 新增 Berkeley 对数坐标 `Roofline` 分析器与 `<svg>` 导出。
 - **Sstc、PMP 与 Goldfish RTC**：支持 `menvcfg.STCE` 与 `stimecmp` 零 M 态陷入时钟、16 项硬件 `PMP` 与 `Goldfish RTC`（`0x0010_1000`）。

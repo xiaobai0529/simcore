@@ -29,7 +29,7 @@
 
 **SimCore 的适配设计取舍**：
 - **纯标准库 Safe Rust（`#![forbid(unsafe_code)]`）**：10 个工作空间 Crate 仅依赖 openEuler 官方源提供的原生 `rust` 与 `cargo` 软件包，可在无网络环境下直接通过 `--offline` 构建。
-- **跨架构确定性访存**：全部整数、ELF64、VirtIO 与大端序 FDT 设备树编码均通过标准库 `from_le_bytes` / `to_be_bytes` 实现，在 `x86_64`、`aarch64` 与 `riscv64` 上保持一致的执行结果；耦合式 `SoftTLB + 宏指令融合超循环` 实测达到 **`324.86–368.58 MIPS`** 的模拟吞吐率。
+- **跨架构确定性访存**：全部整数、ELF64、VirtIO 与大端序 FDT 设备树编码均通过标准库 `from_le_bytes` / `to_be_bytes` 实现，在 `x86_64`、`aarch64` 与 `riscv64` 上保持一致的执行结果；耦合式 `SoftTLB + 宏指令融合超循环` 在 2 vCPU Xeon Platinum 8259CL Linux 上实测达到 **`159.30–167.49 MIPS`**（`openEuler 24.03 LTS` 容器内实测 **`124.88–131.79 MIPS`**）。
 - **双态零依赖交互界面（`SimCore Studio` Web + `simcore tui` 纯 SSH 终端座舱）**：既可通过 HTTP 端口提供零外部 CDN 浏览器工作台（支持 `/usr/share/simcore/web` RPM 标准路径自动解析），也可在仅开放 SSH 的远程节点中直接运行 **`simcore tui`** 多窗格终端调试器。
 
 ---
@@ -45,15 +45,15 @@ cat /etc/os-release && uname -m
 # 2. 从 openEuler 官方软件源安装原生 Rust 工具链与性能剖析组件
 sudo dnf -y install rust cargo gcc make binutils perf gdb
 
-# 3. 在离线模式 (--offline) 下编译 Release 二进制并运行全部 327 项单元/集成/文档测试
+# 3. 在离线模式 (--offline) 下编译 Release 二进制并运行全部 369 项单元/集成/文档测试
 cargo build --workspace --release --offline --bin simcore
 cargo test --workspace --release --offline
 
-# 4. 运行十一阶教学实验全系统验证 + DiffTest 逐提交黄金锁步比对 (91,766 次提交 0 偏差)
+# 4. 运行十一阶教学实验全系统验证 + DiffTest 逐提交黄金锁步比对 (91,570 次提交 0 偏差)
 ./target/release/simcore lab --verify-all --difftest
 
-# 5. 运行受约束随机指令流差分模糊测试
-./target/release/simcore fuzz --cases 25 --steps 300
+# 5. 运行受约束随机指令流差分模糊测试 (200x1000: 194,462 条退休指令 0 偏差)
+./target/release/simcore fuzz --cases 200 --steps 1000
 ```
 
 ---
@@ -126,13 +126,17 @@ flowchart LR
 docker build -f packaging/openeuler/Dockerfile.openeuler -t simcore:openeuler-24.03 .
 docker run --rm -p 8080:8080 -p 1234:1234 simcore:openeuler-24.03
 docker run --rm simcore:openeuler-24.03 lab --verify-all --difftest
+docker run --rm simcore:openeuler-24.03 fuzz --cases 200 --steps 1000
+docker run --rm simcore:openeuler-24.03 bench
 ```
+
+> **`openEuler 24.03 LTS` 容器离线实测记录**：在 `openeuler/openeuler:24.03-lts` 容器内通过官方源原生 `rustc 1.82.0` / `cargo 1.82.0` 执行 `cargo test --workspace --release --offline`、`cargo build --release --offline --bin simcore` 与 `simcore lab --verify-all --difftest` 一次性通过（`11/11` 实验、`91,570` 锁步提交 `0` 偏差、`200x1000` 差分 Fuzz `194,462` 指令 `0` 偏差，容器内 `simcore bench` 实测 Sv39 超循环 `124.88 MIPS` / `17.00x`、Bare 超循环 `131.79 MIPS` / `14.34x`）。
 
 ---
 
 ## 6. 自动化构建与评测工具链 (`install_openeuler.sh` & `Makefile`)
 
-仓库根目录 [`Makefile`](../Makefile) 与 [`packaging/openeuler/install_openeuler.sh`](../packaging/openeuler/install_openeuler.sh) 封装了常用工程目标（`make release`、`make test`、`make labs`、`make bench`、`make tui`、`make audit`、`make rpm`、`make docker`），配合 [`packaging/openeuler/run_benchmarks.py`](../packaging/openeuler/run_benchmarks.py) 与 [`scripts/verify_contest_ready.py`](../scripts/verify_contest_ready.py) 支持本地与 `.gitlab-ci.yml` 持续集成流水线自动核验。
+仓库根目录 [`Makefile`](../Makefile) 与 [`packaging/openeuler/install_openeuler.sh`](../packaging/openeuler/install_openeuler.sh) 封装了常用工程目标（`make release`、`make test`、`make labs`、`make bench`、`make tui`、`make verify`、`make rpm`、`make docker`），配合 [`packaging/openeuler/run_benchmarks.py`](../packaging/openeuler/run_benchmarks.py) 与 [`scripts/verify_contest_ready.py`](../scripts/verify_contest_ready.py) 支持本地与 `.gitlab-ci.yml` 持续集成流水线自动核验。
 
 ---
 
@@ -144,12 +148,12 @@ SimCore 支持将 **openEuler 宿主机硬件 PMU（Linux `perf`）** 与 **客�
 flowchart TB
     subgraph GUEST["上层：RISC-V 客户机内核与微架构白盒视图 (SimCore 内置剖析)"]
         G1["ExecutionProfiler & Roofline: SVG 火焰图 + L1/L2/DRAM 双对数 Roofline 屋顶图"]
-        G2["Pipeline & Frontier: 4-Wide OoO (2.729 IPC) / TAGE MPKI / RPT 污染率 / Kanata v0004"]
+        G2["Pipeline & Frontier: 4-Wide OoO (2.721 IPC) / TAGE MPKI / RPT 污染率 / Kanata v0004"]
         G3["SimProbe VM: 零客户机开销采集 Trap / CoW 缺页 / Syscall 对数延迟直方图"]
     end
 
     subgraph ENGINE["中间层：SimCore 执行引擎 (运行于 openEuler 24.03 LTS 用户态)"]
-        E1["Coupled SoftTLB (uITLB/uDTLB) + 宏指令融合超循环 (324.86-368.58 MIPS)"]
+        E1["Coupled SoftTLB (uITLB/uDTLB) + 宏指令融合超循环 (124.88-167.49 MIPS)"]
     end
 
     subgraph HOST["下层：openEuler 宿主机内核与硬件 PMU 视图 (Linux perf 子系统)"]

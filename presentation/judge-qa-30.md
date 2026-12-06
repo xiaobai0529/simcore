@@ -16,24 +16,24 @@
 | | **Q03** | RVA23 `Sstc` 监管态直通定时器与零 M 态陷入硬件闭环 | `simcore-core/src/csr_file.rs` | `Lab 9` 3 次时钟中断、`0` 次 M-Trap |
 | | **Q04** | 三级特权中断仲裁、`WFI` 唤醒条件与 `SimSBI v1.0` 共存边界 | `simcore-core/src/{hart,sbi}.rs` | 8 类 SBI 扩展族、零 ROM 占用 |
 | | **Q05** | RVC 16 位归一化、跨 4KB 页两段式取指异常与无副作用页表重构 | `simcore-isa/src/decode.rs`、`mmu.rs` | 精确 `pc+2` `stval`、零 `A/D` 污染 |
-| **二、368 MIPS SoftTLB 与宏操作融合超循环一致性保障** | **Q06** | 纯 Safe Rust 无 JIT 达成 `324.86–368.58 MIPS` 的设计原理与取舍 | `simcore-core/src/{exec,machine}.rs` | Sv39 `324.86 MIPS` (`17.30x`) / 裸机 `368.58 MIPS` (`16.41x`) |
+| **二、SoftTLB 与宏操作融合超循环一致性保障** | **Q06** | 纯 Safe Rust 无 JIT 达成 Linux `159.30–167.49 MIPS` 的设计原理与取舍 | `simcore-core/src/{exec,machine}.rs` | Linux Sv39 `159.30 MIPS` (`22.51x`) / 裸机 `167.49 MIPS` (`18.75x`) |
 | | **Q07** | 4 类宏操作融合（`FusedOp`）寄存器别名防护与精确 PC/周期还原 | `simcore-core/src/decode_cache.rs` | Sv39 动态执行 `480,108` 对融合指令 |
 | | **Q08** | 读写分离 `uDTLB` 对 `PTE.D`/CoW 的保护及亚页级 PMP 退避准则 | `simcore-core/src/{hart,mmu}.rs` | `pmp_allows_full_4k_page` 边界检查 |
 | | **Q09** | 自修改代码（SMC）、动态改页表与多核 SMP `DecodeCache` 双纪元协议 | `simcore-core/src/decode_cache.rs` | `2048` 槽 + `1024` 页桶 $O(1)$ 失效 |
 | | **Q10** | 超循环快路径下硬件缓存/TLB 计数器的驻留代次（Generation）统计 | `simcore-hw/src/cache.rs`、`decode_cache.rs` | 缓存计数与单步路径保持一致 |
-| **三、四发射乱序 ROB/PRF/LSQ STLF 与 TAGE/RPT/MESI 微架构** | **Q11** | `4-Wide OoO` 物理寄存器重命名（`RAT+PRF=96`）与按序回收机制 | `simcore-pipeline/src/ooo.rs` | `2.729` IPC (`3.27x`)、消除 `7,791` 次假相关 |
-| | **Q12** | `LSQ=16` 动态地址消歧、原子指令屏障与 1 周期 `STLF` 转发 | `simcore-pipeline/src/ooo.rs` | 命中 `2,380` 次 `STLF`、乱序发射 `8,378` 条 |
+| **三、四发射乱序 ROB/PRF/LSQ STLF 与 TAGE/RPT/MESI 微架构** | **Q11** | `4-Wide OoO` 物理寄存器重命名（`RAT+PRF=96`）与按序回收机制 | `simcore-pipeline/src/ooo.rs` | `2.721` IPC (`3.26x`)、消除 `7,720` 次假相关 |
+| | **Q12** | `LSQ=16` 动态地址消歧、原子指令屏障与 1 周期 `STLF` 转发 | `simcore-pipeline/src/ooo.rs` | 命中 `2,362` 次 `STLF`、乱序发射 `8,381` 条 |
 | | **Q13** | Seznec `TAGE` 几何历史 `[4,12,32,96]` 循环折叠哈希与 `altpred` 仲裁 | `simcore-frontier/src/tage.rs` | `97.78%` 准确率、`4.60` MPKI (`-97.3%`) |
 | | **Q14** | Chen & Baer 四状态 `RPT` 步长预取与影子缓存污染率量化方法 | `simcore-frontier/src/prefetcher.rs` | `98.86%` 准确率、`97.75%` 覆盖、`0.38%` 污染 |
 | | **Q15** | 多核 `SMP MESI` 64B 伪共享识别与双对数 `Berkeley Roofline` 归因 | `mesi.rs`、`roofline.rs`、`kanata.rs` | `BusRdX=934`、`1,123` 次乒乓、三级屋顶 SVG |
 | **四、SysC 多遍优化编译器与 Zba/Zbb/Zicond 代码生成** | **Q16** | `SysC` 自然对齐结构体、指针缩放、副作用屏障与子集范围边界 | `simcore-compiler/src/{sema,ir}.rs` | 免外部交叉 GCC 编译裸机/OS 内核 |
-| | **Q17** | 24 轮不动点支配常量/偏移传播与 `-O3` 局部 `CSE` 值编号算法 | `simcore-compiler/src/opt.rs` | TAC IR `-16.2%`、`.text` `-26.9%`、周期 `-26.5%` |
+| | **Q17** | 24 轮不动点支配常量/偏移传播与 `-O3` 局部 `CSE` 值编号算法 | `simcore-compiler/src/opt.rs` | TAC IR `-18.6%`、`.text` `-29.0%`、周期 `-27.5%` |
 | | **Q18** | `-O3` RVA23 `Zicond` 安全无分支转换（防范空指针与除零投机陷阱） | `simcore-compiler/src/{opt,codegen}.rs` | `czero.eqz + czero.nez + or` 纯值守卫 |
 | | **Q19** | `-O3` RVA23 `Zba` 变址融合与完整 `B (Zba+Zbb+Zbs)` 位操作内建原语 | `simcore-compiler/src/{opt,codegen}.rs` | 严格对应 `rd = rs2 + (rs1 << N)` |
 | | **Q20** | 大栈帧（`>=2048B`）`t6` 前向活性窥孔校验与双向 `ELF64` 符号解析 | `codegen.rs`、`simcore-asm/src/{assembler,elf}.rs` | `-O0 == -O1 == -O2 == -O3` 锁步一致 |
 | **五、4KB 稀疏脏页 Time-Travel、DiffTest 与 SimProbe 静态验证** | **Q21** | `743.2x` 压缩比 4KB 稀疏脏页检查点与防未来脏页残留的重放机制 | `simcore-trace/src/timetravel.rs` | `928 MiB -> 1.25 MiB`（节省 `99.87%`） |
 | | **Q22** | Studio、SSH `TUI` 与 `GDB RSP`（`$bs/$bc`）三端无副作用逆向调试协同 | `simcore-cli/src/{gdb,session}.rs` | `peek_bytes` 避免外设读清除副作用 |
-| | **Q23** | 香山/NEMU 风格 `DiffTest` 逐提交锁步比对粒度与按位异或诊断报告 | `simcore-frontier/src/difftest.rs` | 10+ 实验 `87,939+` 次提交 `0` 偏差 |
+| | **Q23** | 香山/NEMU 风格 `DiffTest` 逐提交锁步比对粒度与按位异或诊断报告 | `simcore-frontier/src/difftest.rs` | 11 阶实验 `91,570` 次提交 `0` 偏差 |
 | | **Q24** | 类 eBPF 动态探针 `SimProbeVm` 有界停机证明与操作数栈深度静态推导 | `simcore-frontier/src/simprobe.rs` | 零客户机周期扰动、最坏 $\le 64$ 步终止 |
 | | **Q25** | 异常嵌套感知影子调用栈 `SVG 火焰图`、Perfetto 与确定性故障注入 | `simcore-trace/src/{profiler,fault}.rs` | 零 Perl/Python 依赖、5 类硬件故障注入 |
 | **六、操作系统教学落地与 openEuler 生态适配** | **Q26** | `Lab 10` 按需调页 + `fork` CoW 缺页分裂实现与常见内核缺陷定位 | `labs/lab10_cow_demand_paging` | `LoadPF(13)` + `StorePF(15)` 闭环恢复 |
@@ -140,12 +140,12 @@
 
 ---
 
-## 类别二：368 MIPS SoftTLB 与宏操作融合超循环一致性保障（Q06 – Q10）
+## 类别二：SoftTLB 与宏操作融合超循环一致性保障（Q06 – Q10）
 
-### Q06：在 100% 纯 Safe Rust（`#![forbid(unsafe_code)]`）且无 JIT 动态翻译的前提下，你们是如何将全系统吞吐率提升至 Sv39 `324.86 MIPS`、裸机 `368.58 MIPS` 的？
+### Q06：在 100% 纯 Safe Rust（`#![forbid(unsafe_code)]`）且无 JIT 动态翻译的前提下，你们是如何将全系统吞吐率提升至 Linux `159.30 / 167.49 MIPS` 的？
 
 - **【核心应答结论】**  
-  常规全系统解释器的主要开销集中在每条取指/访存的三层 Sv39 页表查表，以及逐条指令分发循环的宿主分支预测缺失。SimCore 在 `crates/simcore-core/src/exec.rs` 与 `decode_cache.rs` 中将 **每核 `SoftTLB (uITLB/uDTLB)`**、**单页有界预解码基本块（`DecodedBlock`）** 与 **宏操作融合寄存器常驻超循环（Superloop）** 结合，在不引入平台相关 JIT 与 `unsafe` 代码的前提下，实测实现 **`17.30x`（Sv39 分页）** 与 **`16.41x`（Bare 裸机）** 的吞吐提升。
+  常规全系统解释器的主要开销集中在每条取指/访存的三层 Sv39 页表查表，以及逐条指令分发循环的宿主分支预测缺失。SimCore 在 `crates/simcore-core/src/exec.rs` 与 `decode_cache.rs` 中将 **每核 `SoftTLB (uITLB/uDTLB)`**、**单页有界预解码基本块（`DecodedBlock`）** 与 **宏操作融合寄存器常驻超循环（Superloop）** 结合，在不引入平台相关 JIT 与 `unsafe` 代码的前提下，在 2 vCPU Linux 云主机实测实现 **`22.51x`（Sv39 分页）** 与 **`18.75x`（Bare 裸机）** 的吞吐提升。
 
 - **【源码实现与边界取舍】**  
   1. **内联定长预解码基本块**：`DecodeCache` 采用 `2048` 个直接映射槽位（`slot = (paddr >> 1) & 2047`），每个 `DecodedBlock` 使用定长数组内联存放最多 `MAX_BLOCK_INSTRS = 16` 条指令及其融合后的 `FusedOp` 序列，运行期命中无堆内存分配开销。
@@ -153,7 +153,7 @@
   3. **突发超循环与工程取舍**：在 `Machine::run_steps` 中，当距离下次 `CLINT` 时钟到期仍有充足周期预算且无挂起中断/断点时，超循环在局部寄存器数组中连续执行基本块并按块批量更新计数器；一旦遇到 MMIO 访问、CSR 读写、系统指令或周期预算耗尽，立即返回 `BurstOutcome::FallbackSingleStep` 切换回精确单步路径。相比 QEMU TCG 动态二进制翻译，该方案峰值吞吐低于原生 JIT，但换取了跨 `x86_64/aarch64/riscv64` 零移植成本、全仓内存安全与逐块可验证的硬件缓存计数。
 
 - **【实测指标与复现命令】**  
-  - `simcore bench` Release 实测（`1,920,795` 条退休指令）：Sv39 模式从无缓存 `18.78 MIPS` (`102.30 ms`) 提升至 **`324.86 MIPS` (`5.91 ms`，命中率 `99.98%`，`17.30x`)**；裸机模式从 `22.46 MIPS` 提升至 **`368.58 MIPS`（命中率 `100.00%`，`16.41x`）**：
+  - 2 vCPU Xeon Platinum 8259CL Linux `simcore bench` Release 实测（`1,920,795` 条退休指令）：Sv39 模式从无缓存 `7.08 MIPS` (`271.48 ms`) 提升至 **`159.30 MIPS` (`12.06 ms`，命中率 `99.98%`，`22.51x`)**；裸机模式从 `8.93 MIPS` 提升至 **`167.49 MIPS`（命中率 `100.00%`，`18.75x`）**；`openEuler 24.03 LTS` 容器实测分别为 **`124.88 MIPS` (`17.00x`)** 与 **`131.79 MIPS` (`14.34x`)**：
   ```bash
   ./target/release/simcore bench
   ```
@@ -216,7 +216,7 @@
 
 ---
 
-### Q10：开启超循环快路径后，SimCore 如何在保持 `324.86 MIPS` 吞吐率的同时维护 L1/L2 缓存与硬件 TLB 剖析器的命中/缺失计数一致性？
+### Q10：开启超循环快路径后，SimCore 如何在保持高吞吐率的同时维护 L1/L2 缓存与硬件 TLB 剖析器的命中/缺失计数一致性？
 
 - **【核心应答结论】**  
   若超循环每条指令都执行组相联 LRU 查找，吞吐率会明显回落；若直接跳过，缓存剖析面板的统计结果就会偏离真实访存行为。我们在 `crates/simcore-hw/src/cache.rs` 与 `decode_cache.rs` 中引入了 **驻留代次计数器（Residency Generations: `l1i_gen / l1d_gen / hw_tlb_gen`）**，在热块确认驻留且未发生驱逐期间以 $O(1)$ 加法累计命中数，保证统计值与单步慢路径一致。
@@ -234,10 +234,10 @@
 
 ## 类别三：四发射乱序 ROB/PRF/LSQ STLF 与 TAGE/RPT/MESI 微架构建模（Q11 – Q15）
 
-### Q11：四发射乱序核心 `OooCoreSim` 如何建模物理寄存器重命名（`RAT + PRF`）、消除 `7,791` 次假相关并保证空闲物理寄存器队列不发生死锁或提前释放？
+### Q11：四发射乱序核心 `OooCoreSim` 如何建模物理寄存器重命名（`RAT + PRF`）、消除 `7,720` 次假相关并保证空闲物理寄存器队列不发生死锁或提前释放？
 
 - **【核心应答结论】**  
-  `crates/simcore-pipeline/src/ooo.rs` 参考超标量乱序核后端结构，实现了 **4 路取指/重命名/派发/按序提交、64 项 ROB、96 个物理寄存器（PRF）、32 项动态发射队列（IQ）与多端口执行单元（3 ALU + 2 MEM + 1 MDU）**。在 `Lab 8` 内核负载上消除 **`7,791` 次 `WAR/WAW` 假数据相关**，实测 IPC 达到 **`2.729`（相对五级顺序流水线 `0.835` IPC 提升 `3.27x`）**。
+  `crates/simcore-pipeline/src/ooo.rs` 参考超标量乱序核后端结构，实现了 **4 路取指/重命名/派发/按序提交、64 项 ROB、96 个物理寄存器（PRF）、32 项动态发射队列（IQ）与多端口执行单元（3 ALU + 2 MEM + 1 MDU）**。在 `Lab 8 -O3` 内核负载上消除 **`7,720` 次 `WAR/WAW` 假数据相关**，实测 IPC 达到 **`2.721`（相对五级顺序流水线 `0.834` IPC 提升 `3.26x`）**。
 
 - **【源码实现与边界取舍】**  
   1. **RAT 重命名与假相关统计**：`OooCoreSim` 维护 32 项寄存器别名表 `rat: [usize; 32]`（`x0` 固定映射至 `p0` 且恒就绪）。写非零目标寄存器 `rd` 时，先按 `rat[rs1]/rat[rs2]` 绑定源物理寄存器以保留真数据依赖 `RAW`，再从 `free_list` 分配新物理寄存器 `p_new` 更新 `rat[rd]`；同步对比未重命名条件下的 `arch_last_write_wb[rd]` 与 `arch_last_read_issue[rd]`，当指令提前于旧读写完成拍发射时计入 `stats.war_waw_eliminated`。
@@ -255,7 +255,7 @@
 ### Q12：`OooCoreSim` 中的 16 项加载存储队列（`LSQ`）是如何实现动态地址消歧、原子指令屏障保护与 1 周期 Store-to-Load Forwarding（`STLF`）的？
 
 - **【核心应答结论】**  
-  在栈帧保存恢复与结构体操作中，大量 `Load` 紧邻同地址 `Store` 出现。`OooCoreSim` 在 `crates/simcore-pipeline/src/ooo.rs` 中维护容量为 `16` 的滑动窗口访存队列 `lsq_entries`，支持年轻 `Load` 从在途最近的同地址 `Store` 以 **1 周期延迟** 直接转发数据（`STLF`），在 `Lab 8` 上命中 **`2,380` 次转发**，同时严格遵守原子指令与未知地址写的内存序屏障。
+  在栈帧保存恢复与结构体操作中，大量 `Load` 紧邻同地址 `Store` 出现。`OooCoreSim` 在 `crates/simcore-pipeline/src/ooo.rs` 中维护容量为 `16` 的滑动窗口访存队列 `lsq_entries`，支持年轻 `Load` 从在途最近的同地址 `Store` 以 **1 周期延迟** 直接转发数据（`STLF`），在 `Lab 8` 上命中 **`2,362` 次转发**，同时严格遵守原子指令与未知地址写的内存序屏障。
 
 - **【源码实现与边界取舍】**  
   1. **逆向最近写搜索与 `STLF` 时序收敛**：访存指令派发时按程序序推入 `lsq_entries`（满则产生 `lsq_full_stalls`）。当年轻 `Load` 解析出地址 `load_addr` 后，从队尾向队头逆序扫描在途年长表项：若命中同地址 `Store`，则跳过外部缓存附加停顿 `extra_mem_stall`，直接令写回周期等于 $\max(t_{\text{issue}}, t_{\text{store\_data\_ready}}) + 1$，并置位 `stlf_hit = true`、递增 `stats.stlf_hits`。
@@ -343,10 +343,10 @@
 
 ---
 
-### Q17：`SysC` 在未引入完整 SSA（\(\phi\) 函数）图的情况下，如何在 `-O2/-O3` 中安全实现跨循环常量/地址传播与局部公共子表达式消除（`CSE`），削减 `26.9%` 代码体积？
+### Q17：`SysC` 在未引入完整 SSA（\(\phi\) 函数）图的情况下，如何在 `-O2/-O3` 中安全实现跨循环常量/地址传播与局部公共子表达式消除（`CSE`），削减 `29.0%` 代码体积？
 
 - **【核心应答结论】**  
-  `crates/simcore-compiler/src/opt.rs` 采用 **「最多 24 轮不动点迭代 + 函数级单定义入口支配传播 + 基本块值编号（Local Value Numbering CSE）」** 方案，在保持 TAC IR 直观可读的同时，将 `Lab 8` 内核终端的 TAC IR 从 `444` 条降至 **`372` 条（`-16.2%`）**、`.text` 代码段从 `5,372 B` 降至 **`3,928 B`（`-26.9%`）**、执行周期从 `24,831` 降至 **`18,251`（`-26.5%`）**。
+  `crates/simcore-compiler/src/opt.rs` 采用 **「最多 24 轮不动点迭代 + 函数级单定义入口支配传播 + 基本块值编号（Local Value Numbering CSE）」** 方案，在保持 TAC IR 直观可读的同时，将 `Lab 8` 内核终端的 TAC IR 从 `446` 条降至 **`363` 条（`-18.6%`）**、`.text` 代码段从 `5,404 B` 降至 **`3,836 B`（`-29.0%`）**、执行周期从 `24,895` 降至 **`18,055`（`-27.5%`）**。
 
 - **【源码实现与边界取舍】**  
   1. **保证循环安全的入口支配单定义传播（`pass_propagate_constants_and_copies`）**：不引入 $\phi$ 节点时，若把基本块变量盲目跨标号传播，容易覆盖循环回边重定义的值。我们的算法先扫描全函数统计每个虚拟寄存器 `VReg` 的静态定义次数 `def_count`；仅从**函数入口基本块（首条 `Label/Jump/Br` 之前，支配函数内所有块）且满足全局唯一定义 `def_count[v] == 1`** 的指令提取全局不变量 `dom_val`、`dom_slot_addr` 与 `dom_glob_addr`，再结合各基本块内部的局部传播与地址偏移合并（`AddrOfSlot(s, off0) + delta -> AddrOfSlot(s, off0 + delta)`），避免循环回边数据流污染。
@@ -452,13 +452,13 @@
 
 ---
 
-### Q23：香山（XiangShan）/ NEMU 风格的 `DiffTest` 锁步验证引擎在什么粒度比对哪些架构状态？10+ 阶实验 `87,939+` 次锁步零偏差验证了哪些不变量？
+### Q23：香山（XiangShan）/ NEMU 风格的 `DiffTest` 锁步验证引擎在什么粒度比对哪些架构状态？11 阶实验 `91,570` 次锁步零偏差验证了哪些不变量？
 
 - **【核心应答结论】**  
-  `crates/simcore-frontier/src/difftest.rs` 实现了逐指令退休与陷阱提交边界的架构级协同仿真引擎 `DiffTestEngine`。开启 `--difftest` 后，启用 `SoftTLB + 宏操作融合超循环` 的被测机（DUT）与禁用一切快表/译码缓存的黄金参考机（REF）锁步推进，每步比对 **42 项架构状态**，在十阶核心实验（`87,939` 次提交）及新增实验/`SimOS` 负载上保持 **`0` 偏差（`0 divergences`）**。
+  `crates/simcore-frontier/src/difftest.rs` 实现了逐指令退休与陷阱提交边界的架构级协同仿真引擎 `DiffTestEngine`。开启 `--difftest` 后，启用 `SoftTLB + 宏操作融合超循环` 的被测机（DUT）与禁用一切快表/译码缓存的黄金参考机（REF）锁步推进，每步比对 **42 项架构状态**，在 11 阶教学实验（`91,570` 次提交）、`200×1000` 差分 Fuzz（`194,462` 指令）及 `SimOS` 套件（合计 **`690,239` 次提交**）上保持 **`0` 偏差（`0 divergences`）**。
 
 - **【源码实现与边界取舍】**  
-  1. **`ArchStateFrame` 锁步比对集合**：在每次指令提交或同步异常/异步中断陷入边界，逐字段比对 `hart_id`、`instret`、`pc`、`priv_mode`、32 个通用寄存器 `gpr[0..32]`，以及 7 个核心特权 CSR（`mstatus`、`sstatus`、`satp`、`mepc`、`sepc`、`mcause`、`scause`）。例如在十阶实验中，累计退休指令 `87,891` 条，叠加精确锁步比对的 `48` 次陷阱提交事件，合计完成 **`87,939`** 次完整状态帧核对。
+  1. **`ArchStateFrame` 锁步比对集合**：在每次指令提交或同步异常/异步中断陷入边界，逐字段比对 `hart_id`、`instret`、`pc`、`priv_mode`、32 个通用寄存器 `gpr[0..32]`，以及 7 个核心特权 CSR（`mstatus`、`sstatus`、`satp`、`mepc`、`sepc`、`mcause`、`scause`）。例如在 11 阶教学实验中，累计退休指令 `91,522` 条，叠加精确锁步比对的 `48` 次陷阱提交事件，合计完成 **`91,570`** 次完整状态帧核对。
   2. **按位异或差异定位与随机差分模糊测试补充**：一旦出现单比特不一致，引擎立即停止运行并输出 `DiffMismatchReport`，通过 `FieldDiff::xor_mask = expected ^ actual` 与 `flipped_bits()`（`popcount`）指出翻转比特位，附带最近退休指令环形轨迹；针对外设异步输入提供单次豁免接口 `skip_gpr_diff_once(rd)`。除固定实验外，仓库还结合随机指令序列差分测试验证解码器与快路径在角落输入下的一致性。
 
 - **【实测指标与复现命令】**  
@@ -587,7 +587,7 @@
      - `crates/simcore-asm/src/elf.rs` 解析外部 ELF64 时，对段头偏移、符号表索引与分配尺寸均使用 `checked_add`、`saturating_add` 与切片 `.get(..)` 校验，遇到畸形或截断文件直接返回 `Err(String)`；
      - `crates/simcore-cli/src/server.rs` 与 `json.rs` 面向本地单机/容器教学场景实现精简 HTTP/1.1 子集（正确处理 `HEAD` 空响应体、限制最大 `Content-Length` 防溢出、严格转义 JSON/SVG 输出），而非替代公网高并发反向代理；前端 `web/` 不引用任何外部 CDN 资源，支持完全离线运行。
   2. **引导标准 Linux / openEuler RISC-V 内核的现状与后续路线**：
-     - **已完成的基础设施**：① `RV64IMAC` + 批准版 `B (Zba/Zbb/Zbs)` + `Zicond` + `Zicsr/Zifencei`；② `M/S/U` 特权级、异常/中断委托与 `Sstc` 监管态直通时钟；③ 16 项硬件 `PMP`；④ `Sv39` 与 `Sv48` 分页 MMU（含巨页校验、`SUM/MXR/MPRV`、原子 `A/D`）；⑤ `SimSBI v1.0`（含多核 `HSM`、`RFENCE`、`sPI`、`TIME`、`SRST`、`DBCN`）；⑥ QEMU `virt` 兼容总线上的 `CLINT`、`PLIC`、`NS16550A UART`、`VirtIO-Blk v2`、`VirtIO-RNG` 硬件熵源（`0x1000_2000`, IRQ 2）、`Goldfish RTC` 实时钟（`0x0010_1000`, IRQ 11）以及动态生成的 FDT v17 `.dtb`（包含 `rv64imac_zba_zbb_zbs_zicond_zicsr_zifencei_sstc` ISA 字符串）；⑦ `324.86 MIPS` 的分页执行速度。
+     - **已完成的基础设施**：① `RV64IMAC` + 批准版 `B (Zba/Zbb/Zbs)` + `Zicond` + `Zicsr/Zifencei`；② `M/S/U` 特权级、异常/中断委托与 `Sstc` 监管态直通时钟；③ 16 项硬件 `PMP`；④ `Sv39` 与 `Sv48` 分页 MMU（含巨页校验、`SUM/MXR/MPRV`、原子 `A/D`）；⑤ `SimSBI v1.0`（含多核 `HSM`、`RFENCE`、`sPI`、`TIME`、`SRST`、`DBCN`）；⑥ QEMU `virt` 兼容总线上的 `CLINT`、`PLIC`、`NS16550A UART`、`VirtIO-Blk v2`、`VirtIO-RNG` 硬件熵源（`0x1000_2000`, IRQ 2）、`Goldfish RTC` 实时钟（`0x0010_1000`, IRQ 11）以及动态生成的 FDT v17 `.dtb`（包含 `rv64imac_zba_zbb_zbs_zicond_zicsr_zifencei_sstc` ISA 字符串）；⑦ Linux 下 `159.30 MIPS`（`openEuler 24.03 LTS` 容器 `124.88 MIPS`）的分页仿真吞吐率。
      - **明确尚未覆盖的后续增量**：① 实现 `RV64FD` IEEE-754 单双精度浮点寄存器组（`f0..f31`、`fcsr`）及 `mstatus.FS` 脏状态联动，以运行常规带硬浮点编译的 Linux 用户态程序；② 在启动加载器与设备树 `/chosen` 节点中增加外部 CPIO `initramfs` 镜像地址注入（`linux,initrd-start/end`）。
 
 - **【实测指标与复现命令】**  

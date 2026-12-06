@@ -318,7 +318,7 @@ sequenceDiagram
    ./target/release/simcore cc labs/lab8_sysc_shell/kernel.sc -O0 --emit-ir --emit-asm
    ./target/release/simcore cc labs/lab8_sysc_shell/kernel.sc -O3 --emit-ir --emit-asm
    ```
-2. 在 `SimCore Studio` 左侧切换至 **`SysC 编译器 (#tabSysC)`** 面板：依次切换 `-O0`、`-O1`、`-O2` 与 **`-O3 (RVA23)`** 并点击 **`编译 SysC 并加载`**，界面并排展示 TAC IR 从 `444` 条降至 `372` 条（`-16.2%`）、生成包含 `sh2add/sh3add` 与 `czero.eqz/nez` 的汇编代码（`.text` 缩减 `-26.9%`），并在 **`#tabMicroarch`** 观察 `4-Wide OoO` 将有效 IPC 提升至 `2.729`（`3.27x` 加速）。
+2. 在 `SimCore Studio` 左侧切换至 **`SysC 编译器 (#tabSysC)`** 面板：依次切换 `-O0`、`-O1`、`-O2` 与 **`-O3 (RVA23)`** 并点击 **`编译 SysC 并加载`**，界面并排展示 TAC IR 从 `446` 条降至 `363` 条（`-18.6%`）、生成包含 `sh2add/sh3add` 与 `czero.eqz/nez` 的汇编代码（`.text` 缩减 `-29.0%`，周期缩减 `-27.5%`），并在 **`#tabMicroarch`** 观察 `4-Wide OoO` 将有效 IPC 提升至 `2.721`（`3.26x` 加速）。
 
 ### 11.4 自动评测准则与拓展思考
 - **自动评分判定**：`SysC` 源码零错误编译汇编，裸机执行完成全部硬件 CSR 探针与内存哈希自检，输出 `[PASS] Lab8: SysC Optimizing Compiler Kernel Shell & Diagnostics Verified!` 且 `exit_code == 0`。
@@ -395,7 +395,7 @@ sequenceDiagram
 为减轻大班教学的实验批改工作量并保证评测客观性，SimCore 提供了三层自动化验证机制：
 
 1. **批量回归与 `DiffTest` 锁步核验**：
-   执行 `simcore lab --verify-all --difftest` 可在短时间内完成全部 **11 个实验**（共 `91,718` 条指令、`91,766` 次锁步状态帧比对）的编译/汇编、全系统执行、UART 通关标识核对与零偏差验证；同时可通过 `simcore fuzz --cases 25 --steps 300` 对模拟器本身做随机指令差分自检。
+   执行 `simcore lab --verify-all --difftest` 可在短时间内完成全部 **11 个实验**（共 `91,522` 条指令、`91,570` 次锁步状态帧比对）的编译/汇编、全系统执行、UART 通关标识核对与零偏差验证；同时可通过 `simcore fuzz --cases 200 --steps 1000` 对模拟器本身做随机指令差分自检。
 2. **基于 `SimProbe` 的非侵入式过程性评分**：
    针对硬编码串口输出字符串的投机做法，助教可通过 `simcore-frontier::SimProbeVm` 在宿主侧挂载零侵入探针：例如在 `Lab 3` / `Lab 11` 挂载 `OnPc` 验证 `Sv39/Sv48` 高半核入口确被执行；在 `Lab 9` 核查 M 态陷阱计数为 `0`；在 `Lab 10` 挂载 `OnTrap` 核验 `scause = 13` 与 `scause = 15` 确被触发并恢复。
 3. **基于 `FaultInjector` 的内核容错拓展实验**：
@@ -442,7 +442,7 @@ sequenceDiagram
 | :--- | :---: | :--- |
 | **1. 基础功能通关（自动化评测）** | **50 分** | 通过 `simcore lab <id>` 验证：在规定 `max_cycles` 内正常退出（`exit_code == 0`），无未处理异常，UART 输出匹配验证标志 |
 | **2. 锁步语义严谨性（`DiffTest`）** | **15 分** | 通过 `simcore lab <id> --difftest`：确保未依赖未初始化内存或非法特权级副作用，通过锁步一致性检查 |
-| **3. 过程性行为审计（`SimProbe`）** | **15 分** | 助教脚本通过 `SimProbeVm` 核查关键内核函数调用次数、高半核 PC 覆盖、缺页恢复次数与双核并发度 |
+| **3. 过程性行为核查（`SimProbe`）** | **15 分** | 助教脚本通过 `SimProbeVm` 核查关键内核函数调用次数、高半核 PC 覆盖、缺页恢复次数与双核并发度 |
 | **4. 微架构与性能剖析实验报告** | **20 分** | 学生提交导出的 **SVG 火焰图**、**Berkeley Roofline 屋顶图**、**Perfetto 时序图** 或 **OoO / TAGE / RPT / MESI / TAC IR 分析报告** |
 
 ### 17.2 面向不同专业课程的模块化裁剪组合方案

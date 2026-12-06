@@ -815,7 +815,7 @@ def _cargo_warning_env(root: Path) -> dict[str, str]:
 
 def _run_dynamic_step(name: str, cmd: list[str], root: Path, env: dict[str, str]) -> CheckResult:
     t0 = time.perf_counter()
-    print(f"[SimCore Audit] Running: {' '.join(cmd)}", flush=True)
+    print(f"[SimCore Check] Running: {' '.join(cmd)}", flush=True)
     proc = subprocess.run(
         cmd,
         cwd=str(root),
@@ -851,7 +851,7 @@ def _run_dynamic_step(name: str, cmd: list[str], root: Path, env: dict[str, str]
 def main() -> int:
     configure_stdio()
     parser = argparse.ArgumentParser(
-        description="SimCore 1-Click Contest Readiness, Safety, Hygiene & Compliance Verifier"
+        description="SimCore 1-Click Contest Readiness, Safety, Hygiene & Compliance Checker"
     )
     parser.add_argument(
         "--fast",
@@ -872,7 +872,7 @@ def main() -> int:
     args = parser.parse_args()
 
     root = resolve_project_root()
-    mode_label = "FAST STATIC AUDIT (--fast)" if args.fast else "FULL END-TO-END AUDIT"
+    mode_label = "FAST STATIC CHECK (--fast)" if args.fast else "FULL END-TO-END CHECK"
     t_start = time.perf_counter()
 
     print("========================================================================================")

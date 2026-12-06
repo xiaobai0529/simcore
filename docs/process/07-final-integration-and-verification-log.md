@@ -15,7 +15,7 @@
    - 配套编写了三个由 `SysC -O3` 编译运行的裸机系统剖析程序（`matrix_roofline.sc` 分块矩阵乘、`rva23_crypto_hash.sc` 位操作哈希校验、`buddy_alloc_sim.sc` 物理页帧分配模拟）以及 `SimFS` 512B 扇区镜像打包校验脚本 `mkfs_simfs.py`。
 2. **随机指令流差分模糊测试（`crates/simcore-fuzz`）**：
    - 单元测试与固定教学实验往往难以覆盖全部寄存器别名组合与边界立即数。`simcore-fuzz` 基于确定性伪随机种子生成包含 RV64I/M/A、16 位 RVC 压缩指令及 42 条 `B + Zicond` 扩展指令的合法程序片段，将开启 `SoftTLB + 宏指令融合` 的快路径实例与关闭所有缓存的参考解释器置于逐指令锁步比对下运行。
-   - 默认及扩展批次测试（`simcore fuzz --cases 25 --steps 300`）与 11 阶教学实验、`SimOS v1.0` 及三个系统应用合计完成了 **`506,728` 次指令级 `DiffTest` 状态比对**，未出现寄存器或 CSR 失配。
+   - 默认及实机压力测试（`simcore fuzz --cases 200 --steps 1000`）与 11 阶教学实验、`SimOS v1.0` 及三个系统应用合计完成了 **`690,239` 次指令级 `DiffTest` 状态比对**（含融合超循环 `run_steps` 与 Scratch DRAM 端到端校验），未出现寄存器或 CSR 失配。
 
 ---
 
@@ -33,9 +33,9 @@
 
 ---
 
-## 3. 质量门禁终检结果
+## 3. 质量门禁终检与 openEuler/Linux 实测结果
 
-全工作空间通过以下构建与静态审计门禁：
-- `cargo test --workspace`（开启 `-D warnings`）：十个 Crate 共 **`327 / 327` 项测试通过**，零编译警告；
-- `cargo doc --workspace --no-deps`（开启 `-D warnings`）：零文档生成警告；
-- `python scripts/verify_contest_ready.py --fast`：5 项静态门禁（交付文件与双协议完整性、零第三方外部依赖与 `#![forbid(unsafe_code)]`、Git 追踪列表零隐私文件、Markdown 相对链接与 Mermaid 纯语法检查、`web/app.js` 语法检查）全部通过。
+全工作空间通过以下构建、容器与静态质量门禁：
+- `cargo clippy --workspace --all-targets -- -D warnings`、`RUSTFLAGS="-D warnings" cargo test --workspace` 与 `RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps`（Ubuntu 24.04 x86_64 `rustc 1.100.1`）：十个 Crate 共 **`369` 项测试（363 项单元/集成测试 + 6 项文档测试）全部通过**，编译与文档生成零警告；
+- `openeuler/openeuler:24.03-lts` 多阶段 Docker 容器离线构建与实测（原生 `rustc 1.82.0` / `cargo 1.82.0` `--release --offline`）：全部 `369` 项工作空间测试通过，`simcore lab --verify-all --difftest`（`11/11` 实验，`90,346` 周期 / `91,522` 指令 / `91,570` 次锁步提交 `0` 偏差）及 `simcore fuzz --cases 200 --steps 1000`（`194,462` 条退休指令 `0` 偏差）全部通过；
+- `python3 -B scripts/verify_contest_ready.py`：8 项全量质量门禁（交付文件与双协议完整性、零第三方外部依赖与 `#![forbid(unsafe_code)]`、Git 追踪列表零隐私文件、Markdown 相对链接与 Mermaid 纯语法检查、`web/app.js` 语法检查、测试与文档零警告及 11 阶 `DiffTest`）全部通过。

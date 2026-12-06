@@ -28,7 +28,7 @@ const CSR_MHARTID   = 0xF14;
 const ARENA_WORDS   = 8;
 const EXPECTED_HASH = 0x2026A55A;
 
-// 单条诊断命令执行审计记录（自然对齐：code@0, status@4, metric@8, total=16B）
+// 单条诊断命令执行校验记录（自然对齐：code@0, status@4, metric@8, total=16B）
 struct DiagRecord {
     int cmd_id;
     int passed;
@@ -150,7 +150,7 @@ u64 verify_stack_arena() {
 }
 
 // -----------------------------------------------------------------------------
-// 3. 内核诊断 Shell 命令执行器与审计记录器
+// 3. 内核诊断 Shell 命令执行器与校验记录器
 // -----------------------------------------------------------------------------
 
 int str_eq(char* a, char* b) {

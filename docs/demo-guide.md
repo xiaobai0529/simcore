@@ -37,7 +37,7 @@
 
 ```mermaid
 flowchart LR
-    M1["00:00-01:30\n背景定位与零依赖结构"] --> M2["01:30-03:30\n十一阶 DiffTest + Fuzz\n与 368 MIPS / OoO 基准"]
+    M1["00:00-01:30\n背景定位与零依赖结构"] --> M2["01:30-03:30\n十一阶 DiffTest + Fuzz\n与 167 MIPS / OoO 基准"]
     M2 --> M3["03:30-05:30\nSysC -O0 vs -O3 (RVA23)\nCSE 与无分支代码对比"]
     M3 --> M4["05:30-07:15\nSv39/Sv48 + Sstc\n+ Lab 10 CoW 缺页恢复"]
     M4 --> M5["07:15-09:00\n743x 压缩 Time-Travel\n+ SSH TUI 与 GDB 逆向"]
@@ -59,14 +59,14 @@ flowchart LR
 
 ### 第 2 部分（`01:30 – 03:30`）：十一阶实验 `DiffTest`、差分 `Fuzz` 与基准评测
 
-- **讲解要点**：演示耦合式 `SoftTLB (uITLB/uDTLB)` + 宏指令融合超循环与无缓存多级页表参考机之间的逐提交 `DiffTest` 比对，涵盖 **11 个教学实验（`91,766` 次提交）** 与 **随机指令差分模糊测试 `simcore fuzz`（`7,500` 条指令）**。
+- **讲解要点**：演示耦合式 `SoftTLB (uITLB/uDTLB)` + 宏指令融合超循环与无缓存多级页表参考机之间的逐提交 `DiffTest` 比对，涵盖 **11 个教学实验（`91,570` 次提交）** 与 **随机指令差分模糊测试 `simcore fuzz`（`200` 用例 / `194,462` 条指令）**。
 - **实机终端命令**：
   ```bash
   ./target/release/simcore lab --verify-all --difftest
-  ./target/release/simcore fuzz --cases 25 --steps 300
+  ./target/release/simcore fuzz --cases 200 --steps 1000
   ./target/release/simcore bench
   ```
-- **观测重点**：`11/11 Labs PASSED`（`0` 偏差）、`simcore fuzz` `25/25` 用例通过，以及 `simcore bench` 输出的 Sv39 `324.86 MIPS`（`17.30x`）、裸机 `368.58 MIPS`（`16.41x`）、`4-Wide OoO` `2.729` IPC（`3.27x`）与 `743.2x` 快照压缩比。
+- **观测重点**：`11/11 Labs PASSED`（`0` 偏差）、`simcore fuzz` `200/200` 用例通过，以及 `simcore bench` 输出的 Linux 宿主机 Sv39 `159.30 MIPS`（`22.51x`）、裸机 `167.49 MIPS`（`18.75x`）、`4-Wide OoO` `2.721` IPC（`3.26x`）与 `743.2x` 快照压缩比。
 
 ---
 
@@ -74,7 +74,7 @@ flowchart LR
 
 - **实机交互步骤**：
   1. 终端启动服务：`./target/release/simcore serve --addr 127.0.0.1:8080 &`
-  2. 在浏览器 `#tabSysC` 先以 **`-O0`** 编译 `Lab 8`（`444` 条 TAC IR，`5,372 B`），随后切换至 **`-O3 (RVA23)`** 重新编译：并排检视局部 `CSE` 将 TAC IR 减少至 `372` 条（`-16.2%`），后端生成 `Zba`（`sh2add/sh3add`）变址加法与 `Zicond`（`czero.eqz/nez`）无分支选择序列，代码段缩减 `26.9%`、运行周期缩短 `26.5%`。
+  2. 在浏览器 `#tabSysC` 先以 **`-O0`** 编译 `Lab 8`（`446` 条 TAC IR，`5,404 B`），随后切换至 **`-O3 (RVA23)`** 重新编译：并排检视局部 `CSE` 将 TAC IR 减少至 `363` 条（`-18.6%`），后端生成 `Zba`（`sh2add/sh3add`）变址加法与 `Zicond`（`czero.eqz/nez`）无分支选择序列，`.text` 代码段缩减 `29.0%`、运行周期缩短 `27.5%`。
 
 ---
 
@@ -102,7 +102,7 @@ flowchart LR
 
 - **实机交互步骤**：
   1. 加载 **`Lab 6`（双核 SMP 原子自旋锁）** 运行：切换 `Hart 0 / Hart 1`，在 `#tabMicroarch` 查看双核争用 `amoswap.w.aq/rl` 锁产生的 `934` 次 `BusRdX` 与 `1,123` 次 `MESI` 64B 乒乓失效；
-  2. 在 `Lab 7 / Lab 8` 下对比 5 级顺序（`0.835` IPC）、双发射（`1.057` IPC）与 **`4-Wide OoO`（`2.729` IPC，消除 `7,791` 次 `WAR/WAW` 假相关、命中 `2,380` 次 `LSQ STLF` 转发）**，以及 Seznec `TAGE` `4.60` MPKI 与 Chen & Baer `RPT` `0.38%` 缓存污染率。
+  2. 在 `Lab 7 / Lab 8` 下对比 5 级顺序（`0.834` IPC）、双发射（`1.055` IPC）与 **`4-Wide OoO`（`2.721` IPC，消除 `7,720` 次 `WAR/WAW` 假相关、命中 `2,362` 次 `LSQ STLF` 转发）**，以及 Seznec `TAGE` `4.60` MPKI 与 Chen & Baer `RPT` `0.38%` 缓存污染率。
 
 ---
 
@@ -119,7 +119,7 @@ flowchart LR
 | 演示功能项 | 实机复现命令 |
 | :--- | :--- |
 | **1. 十一阶实验 + DiffTest 锁步验证** | `./target/release/simcore lab --verify-all --difftest` |
-| **2. 受约束随机指令差分模糊测试** | `./target/release/simcore fuzz --cases 25 --steps 300` |
+| **2. 受约束随机指令差分模糊测试** | `./target/release/simcore fuzz --cases 200 --steps 1000` |
 | **3. 六项微架构与模拟吞吐率基准** | `./target/release/simcore bench --markdown bench_live.md` |
 | **4. SysC `-O3 (RVA23)` 编译 IR 对比** | `./target/release/simcore cc labs/lab8_sysc_shell/kernel.sc -O3 -o lab8.elf --emit-ir --emit-asm` |
 | **5. 启动可视化工作台 (`Lab 10 CoW`)** | `./target/release/simcore serve --addr 127.0.0.1:8080 --lab lab10_cow_demand_paging` |
@@ -135,14 +135,14 @@ flowchart LR
 ### Q1：相比成熟的 QEMU 和教学工具 Ripes，SimCore 的定位差异在哪里？
 **答**：QEMU 侧重全系统快速虚拟化但隐藏了流水线、重命名、MESI 与页表遍历过程；Ripes 侧重单核用户态五级流水线教学，不包含 M/S/U 特权级、Sv39/Sv48 硬件 MMU、缺页异常与多核 SMP。SimCore 面向高校“编译 + 体系结构 + OS”贯通教学需求，在支持 11 阶多核/CoW/Sv48 内核实验与 `SimOS v1.0` 运行的同时，白盒呈现 `SysC -O3` 编译 IR、4 发射乱序时序、多核 MESI 状态与时间旅行逆向回退。
 
-### Q2：在纯 Safe Rust（`#![forbid(unsafe_code)]`）且无 JIT 的条件下，Sv39 分页模拟是如何达到 `324.86 MIPS` 的？
+### Q2：在纯 Safe Rust（`#![forbid(unsafe_code)]`）且无 JIT 的条件下，Sv39 分页模拟是如何达到 Linux `159.30 MIPS`（`22.51x` 加速）的？
 **答**：主要消除两项开销：一是每核引入 `uITLB` 与读写分离 `uDTLB`，在硬件 PTW 完成权限、PMP 与 `A/D` 位更新后缓存页帧基址，避免每次访存重复遍历三级/四级物理内存页表；二是在基本块译码缓存构建时识别相邻惯用指令对融合为 `FusedOp`（`LiConst`、`AuipcAddi`、`ShiftLeftAdd`、`AddiBranchZero`），在超循环内批量顺序推进并统一结算时钟与缓存驻留世代统计。
 
 ### Q3：引入 `SoftTLB`、宏指令融合与 `DecodeCache` 后，如何验证没有引入特权级、PMP 或缺页恢复偏差？
-**答**：除在 `sfence.vma`、`fence.i`、`satp/mstatus/pmp*` 写入、特权级切换与代码页桶写命中时同步冲刷对应快表/纪元外，项目内置了 `DiffTest` 锁步引擎与 `simcore-fuzz` 随机差分测试器。在 11 阶教学实验（`91,766` 次提交）、随机差分 Fuzz（`7,500` 条指令）及 `SimOS` 套件（合计 **`506,728` 次提交**）上，快路径与禁用缓存的黄金参考解释器保持 `0` 偏差。
+**答**：除在 `sfence.vma`、`fence.i`、`satp/mstatus/pmp*` 写入、特权级切换与代码页桶写命中时同步冲刷对应快表/纪元外，项目内置了 `DiffTest` 锁步引擎与 `simcore-fuzz` 随机差分测试器。在 11 阶教学实验（`91,570` 次提交）、`200×1000` 随机差分 Fuzz（`194,462` 条指令，覆盖 `step_cycle` 与 `run_steps` 超循环）及 `SimOS` 套件（合计 **`690,239` 次提交**）上，快路径与禁用缓存的黄金参考解释器保持 `0` 偏差。
 
 ### Q4：4 发射乱序模型（`OooCoreSim`）建模了哪些硬件结构？其适用边界是什么？
-**答**：`OooCoreSim` 建模了 96 项物理寄存器重命名（PRF + RAT）、64 项顺序退休 ROB、32 项动态发射队列（IQ）以及带存储到加载 1 周期旁路转发（STLF）和原子栅栏的 16 项 LSQ。在 `Lab 8` 负载上消除了 `7,791` 次 `WAR/WAW` 假相关、命中 `2,380` 次 STLF 转发，使 IPC 从 5 级流水的 `0.835` 提升至 `2.729`。需说明的是，该模型基于退休轨迹估算时序，不模拟错误分支路径上的投机访存副作用，定位于教学对比与算法瓶颈分析。
+**答**：`OooCoreSim` 建模了 96 项物理寄存器重命名（PRF + RAT）、64 项顺序退休 ROB、32 项动态发射队列（IQ）以及带存储到加载 1 周期旁路转发（STLF）和原子栅栏的 16 项 LSQ。在 `Lab 8` 负载上消除了 `7,720` 次 `WAR/WAW` 假相关、命中 `2,362` 次 STLF 转发，使 IPC 从 5 级流水的 `0.834` 提升至 `2.721`。需说明的是，该模型基于退休轨迹估算时序，不模拟错误分支路径上的投机访存副作用，定位于教学对比与算法瓶颈分析。
 
 ### Q5：`SysC` 编译器的 `-O3 (RVA23)` 做了哪些优化？如何防止优化破坏 MMIO 或栈帧正确性？
 **答**：`-O3` 在跨块常量传播与强度削减基础上增加了基本块局部公共子表达式消除（`pass_local_cse`）、`Zba` 变址加法合成（`sh1/2/3add`）、无内存解引用/除零风险条件下的 `Zicond` 无分支选择转换（`czero.eqz/nez`）以及完整 `B` 扩展（`Zbb/Zbs`）内建原语。所有 `mmio_*` 与 `csr_*` 在 IR 中带有副作用屏障，且汇编窥孔器在大栈帧（$\ge 2048\text{B}$）下对 `t6` 执行前向活性扫描，避免误删有效地址加载。

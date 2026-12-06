@@ -25,16 +25,16 @@
 
 ### 1.2 与主流模拟器及开源验证工具的定位对比
 
-**SimCore** 定位于面向高校系统课程教学与微架构实验剖析的白盒 RVA23 多核全系统模拟器——在零第三方外部依赖的纯 Safe Rust 模块化代码库之上，整合多核全系统模拟（`SoftTLB + 宏指令融合超循环` 实测达 **Sv39 分页模式 `324.86 MIPS` / 裸机模式 `368.58 MIPS`**）、`SysC -O3` RVA23 编译器、4 发射乱序时序模型（`2.729 IPC`）与 TAGE/RPT/MESI/Roofline 分析、香山/NEMU 风格 `DiffTest` 锁步验证与差分模糊测试（`simcore-fuzz`）、类 eBPF `SimProbe` 动态探针、时间旅行逆向调试及 Web/TUI/GDB 三种交互界面，并在 **openEuler 24.03 LTS** 上支持原生离线构建与打包。
+**SimCore** 定位于面向高校系统课程教学与微架构实验剖析的白盒 RVA23 多核全系统模拟器——在零第三方外部依赖的纯 Safe Rust 模块化代码库之上，整合多核全系统模拟（`SoftTLB + 宏指令融合超循环` 在 2 vCPU Xeon Linux 上实测达 **Sv39 分页模式 `159.30 MIPS` / 裸机模式 `167.49 MIPS`**，`openEuler 24.03 LTS` 容器实测 **`124.88 / 131.79 MIPS`**）、`SysC -O3` RVA23 编译器、4 发射乱序时序模型（`2.721 IPC`）与 TAGE/RPT/MESI/Roofline 分析、香山/NEMU 风格 `DiffTest` 锁步验证与差分模糊测试（`simcore-fuzz`）、类 eBPF `SimProbe` 动态探针、时间旅行逆向调试及 Web/TUI/GDB 三种交互界面，并在 **openEuler 24.03 LTS** 上支持原生离线构建与容器验证。
 
 | 对比维度 | QEMU (`TCG` + Plugin) | Spike (`riscv-isa-sim`) | gem5 (`O3` / `Ruby`) | Ripes | 香山 / NEMU `DiffTest` | **SimCore（本项目）** |
 | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
 | **核心定位** | 动态二进制翻译虚拟化 | RISC-V 官方功能参考模型 | 离散事件微架构科研模拟 | 单核用户态流水线 GUI | 乱序核 RTL 锁步验证框架 | **编译 × 体系结构 × OS 教学与系统剖析工具** |
 | **实现与安全依赖** | C（百万行级，依赖 GLib） | C++（依赖外部构建链） | C++/Python 庞大混合构建 | C++（重度依赖 Qt6） | Chisel/C++ 跨语言动态库 | **纯 Safe Rust 2021（全仓零第三方运行时依赖）** |
 | **RVA23 与特权硬件** | 支持 RVA23 / PMP / RTC | 标准扩展参考实现 | 逐步跟进 RVA23（运行较慢） | **仅 RV32/64IM 用户态** | 昆明湖面向 RVA23 | **RV64IMAC + 完整 `B (Zba/Zbb/Zbs)` + `Zicond` + `Sstc` + 16-PMP** |
-| **多核与虚存内省** | 多核 + Sv39/48（TCG 封装） | 多核 + Sv39/48（无图形透视） | 多核 + Sv39/48（配置繁琐） | **单核、无 MMU 页表** | RTL 页表遍历 | **1..8 核 SMP + SimSBI + Sv39/Sv48 硬件遍历与可视化 (`324.86 MIPS`)** |
+| **多核与虚存内省** | 多核 + Sv39/48（TCG 封装） | 多核 + Sv39/48（无图形透视） | 多核 + Sv39/48（配置繁琐） | **单核、无 MMU 页表** | RTL 页表遍历 | **1..8 核 SMP + SimSBI + Sv39/Sv48 硬件遍历与可视化 (`159.30 MIPS`)** |
 | **内置编译工具链** | 无（需外部 GCC/LLVM） | 无（需外部 GCC/LLVM） | 无（需外部交叉工具链） | 仅基础用户态汇编器 | 无内置编译器 | **内置 `SysC -O0..-O3` RVA23 交叉编译器 + 双遍汇编 + ELF64** |
-| **流水线与乱序核** | 无原生流水线时序模型 | 无流水线时序模型 | O3CPU（全系统耗时较长） | 单发射五级（无乱序） | 依赖 RTL 波形查看器 | **5 级顺序 / 2 发射超标量 / 4 发射乱序 (`ROB/PRF/LSQ`, `2.729 IPC`)** |
+| **流水线与乱序核** | 无原生流水线时序模型 | 无流水线时序模型 | O3CPU（全系统耗时较长） | 单发射五级（无乱序） | 依赖 RTL 波形查看器 | **5 级顺序 / 2 发射超标量 / 4 发射乱序 (`ROB/PRF/LSQ`, `2.721 IPC`)** |
 | **预测、预取与 Roofline** | 无预测/预取/Roofline | 仅基础缓存命中计数 | LTAGE / Stride（无内建 SVG） | 仅静态/2-bit 简单预测 | RTL TAGE-SC + SMS | **Seznec TAGE `[4,12,32,96]` + RPT 预取 + SMP MESI + Berkeley Roofline SVG** |
 | **锁步验证与动态探针** | C 插件需编译 `.so`，无锁步 | 常作被动参考端 | Python Probe 耦合较深 | 无系统探针与锁步验证 | **原生逐指令 `DiffTest`** | **内置 `DiffTest` + 差分 Fuzz + 类 eBPF 静态校验探针 `SimProbe`** |
 | **逆向调试与多端交互** | 录制重放配置复杂，无 Web | 纯命令行调试 | 无时间旅行与内置火焰图 | 桌面 GUI（无 SSH TUI） | GB 级波形转储 | **4KB 脏页时间旅行 (`743.2x`) + SVG 火焰图/Perfetto + Web / `TUI` / GDB** |
@@ -59,7 +59,7 @@ flowchart TB
         C1["SysC 系统语言前端与 TAC IR 优化器 (-O0..-O2 常量折叠/强度削减/DCE/窥孔活性分析)"]
         C2["SysC -O3 RVA23 后端: 局部 CSE + Zba 移位寻址 (sh1/2/3add) + Zicond 无分支条件选择 (czero.*)"]
         C3["双遍 RVA23 汇编器 (完整 B=Zba/Zbb/Zbs + Zicond + Sstc CSR) 与带符号表双向 ELF64 工具链"]
-        C4["宏指令融合超循环 + 耦合 SoftTLB (uITLB/uDTLB): Sv39 324.86 MIPS / Bare 368.58 MIPS"]
+        C4["宏指令融合超循环 + 耦合 SoftTLB (uITLB/uDTLB): Sv39 159.30 MIPS / Bare 167.49 MIPS"]
     end
 
     subgraph ARCH["第二维：计算机体系结构与前沿微架构 (simcore-isa + simcore-hw + simcore-pipeline + simcore-frontier)"]
@@ -157,7 +157,7 @@ flowchart TD
 | `crates/simcore-asm` | 双遍 RVA23 汇编与 ELF64 链 | 支持全量 RV64IMAC + 42 条 `Zba/Zbb/Zbs/Zicond` 助记符、`stimecmp`/`menvcfg` CSR、任意 64 位 `li` 展开、`%hi/%lo/%pcrel` 重定位及带符号表的双向 `ELF64` 构建解析 | **0（纯 `std`）** |
 | `crates/simcore-trace` | 时间旅行、火焰图与故障注入 | 基于 4KB 稀疏脏页快照实现 **`743.2x` 内存压缩**与毫秒级逆向回退（`step_back` / `reverse_to_last_trap`）；纯 Rust 渲染交互式 **SVG 火焰图**、导出 **Chrome/Perfetto JSON** 并驱动硬件故障注入 | **0（纯 `std`）** |
 | `crates/simcore-frontier` | 前沿微架构、Roofline 与探针 | 实现 **Seznec TAGE `[4,12,32,96]`**、**Chen & Baer 四状态 RPT 预取器**、**Berkeley 双对数 Roofline `<svg>` 分析器**、**香山风格 `DiffTest` 引擎**、类 eBPF **`SimProbe` 虚拟机**及 **`Kanata v0004` 导出器** | **0（纯 `std`）** |
-| `crates/simcore-core` | 多核超循环引擎与 Sv39/Sv48 | 驱动 `1..8` 核 SMP、`SimSBI`、**`Sstc` 监管态直通定时器**、**16 项 PMP**、**`Sv39` 三级与 `Sv48` 四级硬件页表遍历**及 **耦合 `SoftTLB` + 宏指令融合超循环（`324.86 / 368.58 MIPS`）** | **0（纯 `std`）** |
+| `crates/simcore-core` | 多核超循环引擎与 Sv39/Sv48 | 驱动 `1..8` 核 SMP、`SimSBI`、**`Sstc` 监管态直通定时器**、**16 项 PMP**、**`Sv39` 三级与 `Sv48` 四级硬件页表遍历**及 **耦合 `SoftTLB` + 宏指令融合超循环（Linux `159.30 / 167.49 MIPS`）** | **0（纯 `std`）** |
 | `crates/simcore-fuzz` | 随机化差分模糊验证引擎 | 生成随机合法 RV64IMAC+B+Zicond 指令流、边界立即数、访存与 SysC 表达式，对快路径超循环与未缓存黄金参考模型执行高强度锁步差分 Fuzz 验证 | **0（纯 `std`）** |
 | `crates/simcore-cli` | CLI、TUI、Web 后端与 GDB 桩 | 提供统一 `simcore` 二进制：涵盖 `run`/`cc`/`asm`/`disasm`/`lab`/`bench`、**openEuler 无头终端驾驶舱 `simcore tui`**、18 端点 HTTP Studio 服务与支持逆向执行的 GDB RSP 桩 | **0（纯 `std`）** |
 | `web/`、`labs/`、`simos/` | 可视化工作台、十一阶实验与 SimOS | 零外部 CDN Web Studio、覆盖裸机到 `Sv48 + VirtIO-RNG` 的 **11 阶教学实验**，以及包含 `SimOS v1.0` 内核、3 个 `SysC` 应用与 `SimFS` 镜像工具的完整微内核套件 | **0（零外部依赖）** |
@@ -181,10 +181,10 @@ flowchart TD
 ## 四、关键技术设计与实现特点
 
 1. **零外部依赖纯 Safe Rust 模块化工程**：全仓启用 `#![forbid(unsafe_code)]`，第三方运行时依赖为 **0**，适配 openEuler `rpmbuild --offline` 无网络构建沙箱，利用 Rust 类型系统避免内存越界等未定义行为。
-2. **耦合 `SoftTLB (uITLB/uDTLB)` + 宏指令融合超循环（实测 `324.86 / 368.58 MIPS`）**：在完整保留 Sv39/Sv48 页权限、`PMP` 物理保护、PTE `A/D` 位更新与微架构缓存计数一致性的前提下，缓存热页转换并在 `DecodeCache` 构建期融合高频相邻指令对（`LiConst`、`AuipcAddi`、`ShiftLeftAdd`、`AddiBranchZero`），在 Sv39 S 态实测达 **`324.86 MIPS`（`17.30x` 加速）**、裸机 M 态达 **`368.58 MIPS`（`16.41x` 加速）**，并通过 `DiffTest` 逐指令锁步验证。
+2. **耦合 `SoftTLB (uITLB/uDTLB)` + 宏指令融合超循环（Linux `159.30 / 167.49 MIPS`）**：在完整保留 Sv39/Sv48 页权限、`PMP` 物理保护、PTE `A/D` 位更新与微架构缓存计数一致性的前提下，缓存热页转换并在 `DecodeCache` 构建期融合高频相邻指令对（`LiConst`、`AuipcAddi`、`ShiftLeftAdd`、`AddiBranchZero`），在 2 vCPU Intel Xeon Linux 主机 Sv39 S 态实测达 **`159.30 MIPS`（`22.51x` 加速）**、裸机 M 态达 **`167.49 MIPS`（`18.75x` 加速）**，在 `openEuler 24.03 LTS` 容器实测达 **`124.88 / 131.79 MIPS`**，并通过 `DiffTest` 逐指令锁步验证。
 3. **支持 RISC-V RVA23 位操作（`B = Zba+Zbb+Zbs`）、`Zicond`、`Sstc`、`Sv48` 与 16 项硬件 PMP**：实现全部 40 条标准 `B` 扩展指令、2 条 `Zicond` 条件清零指令、`stimecmp` 零陷入监管态定时器、48 位四级页表 `Sv48`（`512GiB/1GiB/2MiB/4KiB` 多粒度页）与 16 项硬件 PMP 保护。
-4. **自研 `SysC -O3` RVA23 优化交叉编译器**：在三地址码层引入局部公共子表达式消除（`CSE`）、条件分支无分支化（在无访存/除零副作用约束下生成 `czero.eqz` + `czero.nez`）及变址寻址强度削减（生成 `sh1add`/`sh2add`/`sh3add`），相比 `-O0` 缩减 **`26.9%`** 代码体积与 **`26.5%`** 执行周期。
-5. **三类微架构时序模型对比（5 级顺序 vs 2 发射超标量 vs 4 发射乱序 `OoO`）**：`OooCoreSim` 建模 64 项重排序缓冲（`ROB`）、96 个物理寄存器重命名（`RAT/PRF`）、32 项动态唤醒发射队列（`IQ`）与 1 周期存储到加载转发（`LSQ STLF`），在测试内核上实测乱序 IPC 为 **`2.729`（相对 5 级顺序流水线 `3.27x`）**。
+4. **自研 `SysC -O3` RVA23 优化交叉编译器**：在三地址码层引入局部公共子表达式消除（`CSE`）、条件分支无分支化（在无访存/除零副作用约束下生成 `czero.eqz` + `czero.nez`）及变址寻址强度削减（生成 `sh1add`/`sh2add`/`sh3add`），在 `Lab 8` 上相比 `-O0` 缩减 **`29.0%`** `.text` 代码体积（`-27.9%` 汇编行数）与 **`27.5%`** 执行周期。
+5. **三类微架构时序模型对比（5 级顺序 vs 2 发射超标量 vs 4 发射乱序 `OoO`）**：`OooCoreSim` 建模 64 项重排序缓冲（`ROB`）、96 个物理寄存器重命名（`RAT/PRF`）、32 项动态唤醒发射队列（`IQ`）与 1 周期存储到加载转发（`LSQ STLF`），在测试内核上实测乱序 IPC 为 **`2.721`（相对 5 级顺序流水线 `3.26x`）**。
 6. **分支预测、步长预取与 Berkeley Roofline 瓶颈分析**：集成 **Seznec TAGE `[4,12,32,96]`（`97.78%` 准确率，`4.60 MPKI`）**、**Chen & Baer 四状态 RPT 步长预取器（`98.86%` 准确率，`97.75%` 覆盖率）**、**多核 SMP MESI 伪共享检测**及纯 Rust 生成的**双对数 Berkeley Roofline `<svg>` 图谱**。
 7. **`DiffTest` 黄金锁步验证 + `simcore-fuzz` 差分模糊测试 + 类 eBPF `SimProbe` 探针**：逐退休指令比对快路径与未缓存参考模型的架构状态帧；`SimProbe` 通过加载期静态无环与栈深度验证保证有界步数停机，实现非侵入式内核事件计数与延迟直方图统计。
 8. **4KB 稀疏时间旅行调试 + Web / openEuler TUI / GDB 三模交互**：以 **`743.2x` 内存压缩率**支持低开销逆向单步与异常现场回退，同时提供浏览器离线 Studio、SSH 服务器原生 ANSI 多窗格 `simcore tui` 及支持 `$bs`/`$bc` 的 GDB RSP 调试桩。
@@ -258,7 +258,7 @@ flowchart LR
 
 | 评分维度 | 官方权重 | 核心评审关注点 | SimCore 对应工程实现与验证支撑 | 仓库核心交付物路径 |
 | :--- | :---: | :--- | :--- | :--- |
-| **1. 代码实现**<br>（工具实现与实验设计） | **30%** | 系统完整性、跨学科融合度、架构特性覆盖与测试质量 | 纯 Safe Rust 零依赖实现完整模拟器工具链：涵盖 RVA23（`B=Zba/Zbb/Zbs`、`Zicond`、`Sstc`）+ `Sv39/Sv48` + 16-PMP 多核引擎（`324.86 / 368.58 MIPS` 宏融合超循环）、`SysC -O3` 编译器、4 发射乱序核（`2.729 IPC`）、TAGE/RPT/MESI/Roofline、DiffTest + Fuzz、SimProbe、4KB 时间旅行（`743.2x`）及 Web/TUI/GDB 交互，配备 **300+ 项单元/集成/模糊测试** | `crates/simcore-*/`<br>`web/`、`simos/`<br>`labs/lab1..lab11/` |
+| **1. 代码实现**<br>（工具实现与实验设计） | **30%** | 系统完整性、跨学科融合度、架构特性覆盖与测试质量 | 纯 Safe Rust 零依赖实现完整模拟器工具链：涵盖 RVA23（`B=Zba/Zbb/Zbs`、`Zicond`、`Sstc`）+ `Sv39/Sv48` + 16-PMP 多核引擎（Linux `159.30 / 167.49 MIPS` 宏融合超循环）、`SysC -O3` 编译器、4 发射乱序核（`2.721 IPC`）、TAGE/RPT/MESI/Roofline、DiffTest + Fuzz、SimProbe、4KB 时间旅行（`743.2x`）及 Web/TUI/GDB 交互，配备 **369 项单元/集成/文档测试** | `crates/simcore-*/`<br>`web/`、`simos/`<br>`labs/lab1..lab11/` |
 | **2. 设计文档**<br>（设计方案与实验指导） | **30%** | 架构设计思路、算法与状态机说明、同类对比及实验指导书质量 | 提供总体大纲、系统详细设计书、体系结构与观测机制研究报告、实测性能与同类工具横向对比报告、openEuler 适配指南、演示指南及十一阶实验指导书 | `OUTLINE.md`、`README.md`<br>`docs/{design,frontier-research,teaching-guide,comparison-and-benchmarks,openeuler-adaptation,demo-guide}.md` |
 | **3. 有助于操作系统教学** | **10%** | 对课程实验痛点的改进、内核状态可视化与课程内容覆盖度 | 支持白盒观察 **Sv39 CoW 写时复制**、**Sv48 四级页表**、**Sstc 零陷入时钟**、双核自旋锁 MESI 交互、`-O0..-O3` 编译优化及顺序/超标量/乱序 IPC 变化，提供批量自动验证子命令 | `web/`、`simcore tui`<br>`labs/lab1..lab11/`、`simos/`<br>`docs/teaching-guide.md` |
 | **4. 软件工程规范**<br>（文档撰写与代码注释） | **10%** | 模块解耦、`#![forbid(unsafe_code)]`、文档注释、CI 与开源合规 | 无环分层模块设计；全仓 `cargo doc -D warnings` 零警告；`.gitlab-ci.yml` + `verify_contest_ready.py` 自动化检查；7 篇开发与排障记录；代码 `MulanPSL-2.0` + 文档 `CC-BY-SA 4.0` 双协议声明 | `LICENSE`、`LICENSE-DOCS`<br>`Makefile`、`.gitlab-ci.yml`<br>`docs/process/01..07` |

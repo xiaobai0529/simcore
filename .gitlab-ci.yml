@@ -6,7 +6,7 @@
 # ==============================================================================
 
 stages:
-  - audit
+  - check
   - test
   - verify-labs
   - benchmark
@@ -45,10 +45,10 @@ variables:
     - target/
 
 # ------------------------------------------------------------------------------
-# Stage 1: Zero-Dependency, Safety, License, Privacy & Documentation Audit
+# Phase 1: Zero-Dependency, Safety, License, Privacy & Documentation Check
 # ------------------------------------------------------------------------------
-hygiene-and-license-audit:
-  stage: audit
+hygiene-and-license-check:
+  stage: check
   before_script:
     - |
       if ! command -v python3 >/dev/null 2>&1 || ! command -v git >/dev/null 2>&1; then
@@ -63,12 +63,12 @@ hygiene-and-license-audit:
     - python3 scripts/verify_contest_ready.py --fast
 
 # ------------------------------------------------------------------------------
-# Stage 2: Workspace Unit, Integration & Rustdoc Zero-Warning Gate
+# Phase 2: Workspace Unit, Integration & Rustdoc Zero-Warning Gate
 # ------------------------------------------------------------------------------
 workspace-unit-and-doc-tests:
   stage: test
   needs:
-    - hygiene-and-license-audit
+    - hygiene-and-license-check
   cache:
     <<: *cargo_target_cache
   before_script:
@@ -78,7 +78,7 @@ workspace-unit-and-doc-tests:
     - RUSTDOCFLAGS="-D warnings" cargo doc --workspace --no-deps
 
 # ------------------------------------------------------------------------------
-# Stage 3: Full-System Built-in Labs Verification + Lockstep DiffTest Gate
+# Phase 3: Full-System Built-in Labs Verification + Lockstep DiffTest Gate
 # ------------------------------------------------------------------------------
 difftest-labs-cosim:
   stage: verify-labs
@@ -92,7 +92,7 @@ difftest-labs-cosim:
     - cargo run --release -p simcore-cli -- lab --verify-all --difftest
 
 # ------------------------------------------------------------------------------
-# Stage 4: Quantitative Throughput & Microarchitectural Release Benchmarks
+# Phase 4: Quantitative Throughput & Microarchitectural Release Benchmarks
 # ------------------------------------------------------------------------------
 release-benchmarks:
   stage: benchmark
